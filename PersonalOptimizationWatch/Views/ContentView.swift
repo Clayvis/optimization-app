@@ -73,7 +73,10 @@ struct ContentView: View {
 /// Shown when the watch's store could not open. Logging is off so nothing is
 /// entered into a store that would not keep it. A workout watchOS kept
 /// running across the relaunch can still be ended here: Health keeps it with
-/// its heart rate (the session cannot be written to this store).
+/// its heart rate (the session cannot be written to this store). Its result
+/// and context stay stored, so the next launch with a working store reopens
+/// the workout's screen attached to that result and End saves the session;
+/// when its session row is gone, the next launch clears the result.
 struct WatchStorageUnavailableView: View {
     @State private var live = LiveWorkoutSessionService.shared
     @State private var ending = false

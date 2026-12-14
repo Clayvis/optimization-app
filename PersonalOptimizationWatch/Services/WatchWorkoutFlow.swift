@@ -19,6 +19,9 @@ import os
 ///    so End can retry without losing it.
 /// 4. Rating: 1-10 effort (or Skip) goes on the effort record and, related
 ///    to the HKWorkout, into Health.
+/// A workout reopened after a relaunch attaches instead of starting: one
+/// watchOS kept running, or one that ended before it was saved (End then
+/// saves the stored result; no new Health workout starts).
 /// Start and end are sent to the phone live and queued.
 @Observable
 @MainActor
@@ -54,7 +57,6 @@ final class WatchWorkoutFlow {
 
     @ObservationIgnored private var summary: LiveSessionSummary?
     @ObservationIgnored private var ended: EndedLiveWorkout?
-    @ObservationIgnored private var endedAt: Date?
     @ObservationIgnored private var handoff: NSUserActivity?
     @ObservationIgnored private let live = LiveWorkoutSessionService.shared
     @ObservationIgnored private let logger = Logger(subsystem: BuildConfig.loggingSubsystem, category: "watch-workout")
@@ -83,11 +85,15 @@ final class WatchWorkoutFlow {
         return false
     }
 
-    /// Active seconds at `date`: the live builder's (pauses excluded), else
-    /// wall clock from the session start, frozen once the workout ended.
+    /// Active seconds at `date`: the live builder's (pauses excluded) while
+    /// Health records, frozen at the measured active time once the workout
+    /// ended (End ran, or watchOS stopped it, including a result restored
+    /// after a relaunch), else wall clock from the session start.
     func elapsed(at date: Date) -> TimeInterval {
         if isRecordingHealth { return live.elapsedTime(at: date) }
-        return max(0, (endedAt ?? date).timeIntervalSince(sessionStart))
+        return LiveSessionSummary.clockSeconds(ended: summary ?? (usesHealth ? live.pendingSummary : nil),
+                                               sessionStart: sessionStart,
+                                               at: date)
     }
 
     // MARK: - Start
@@ -99,6 +105,9 @@ final class WatchWorkoutFlow {
                modelContext: ModelContext,
                create: () throws -> (workoutID: UUID, start: Date)) async {
         guard stage == .starting || isFailed else { return }
+        // This screen took the recovery even when it starts instead of
+        // attaching, so a Cancel does not reopen it.
+        live.markRecoveryHandled()
         stage = .starting
         notice = nil
         usesHealth = false
@@ -137,11 +146,13 @@ final class WatchWorkoutFlow {
 
     /// Reopens a workout watchOS kept running across a relaunch, or one that
     /// ended before it was saved (`LiveWorkoutSessionService.restorePendingResult`):
-    /// End then saves the result measured before the relaunch.
+    /// End then saves the result measured before the relaunch. `workoutID`
+    /// is the original one (the lift's sessionID, else the stored context's
+    /// ledger id), so the ledger event and the phone's session keep it.
     func attach(workoutID: UUID, start: Date) {
         self.workoutID = workoutID
         sessionStart = start
-        usesHealth = live.isActive || live.hasPendingResult
+        usesHealth = live.hasAttachableWorkout
         live.markRecoveryHandled()
         if usesHealth { live.setContext(context) }
         handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
@@ -169,7 +180,6 @@ final class WatchWorkoutFlow {
         if summary == nil {
             let finished = usesHealth ? await live.end() : nil
             let endDate = Date()
-            endedAt = endDate
             ended = finished
             savedToHealth = finished?.summary.hkWorkoutUUID != nil
             summary = finished?.summary ?? .wallClock(start: sessionStart, end: endDate)
@@ -210,7 +220,9 @@ final class WatchWorkoutFlow {
     // MARK: - Rating
 
     /// Saves the 1-10 rating on the effort record and, related to the saved
-    /// HKWorkout, in Health; nil skips. Problems are shown before closing.
+    /// HKWorkout, in Health; nil skips. A result restored after a relaunch
+    /// has only the workout's UUID, so the HKWorkout is looked up first.
+    /// Problems are shown before closing.
     func rate(_ effort: Int?, modelContext: ModelContext) async {
         guard stage == .rating, !ratingSettled else { return }
         guard let effort else {
@@ -245,7 +257,20 @@ final class WatchWorkoutFlow {
             WKInterfaceDevice.current().play(.failure)
             return
         }
-        if let workout = ended?.workout {
+        var workout = ended?.workout
+        if workout == nil, let uuid = summary?.hkWorkoutUUID {
+            do {
+                workout = try await live.savedWorkout(id: uuid)
+            } catch {
+                logger.error("Looking up the saved workout failed: \(error.localizedDescription, privacy: .public)")
+            }
+            if workout == nil {
+                notice = "Rating saved on your watch. The workout wasn't found in Health, so Health didn't get it."
+                ratingSettled = true
+                return
+            }
+        }
+        if let workout {
             do {
                 try await LiveHealthKitService.shared.saveEffortScore(value, relatedTo: workout)
             } catch {

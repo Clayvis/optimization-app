@@ -205,6 +205,30 @@ final class WatchWorkoutSummaryTests: XCTestCase {
         XCTAssertNil(unmeasured.hkWorkoutUUID)
     }
 
+    // MARK: - Clock once the workout ended
+
+    /// A result restored after a relaunch (or one watchOS stopped while the
+    /// screen was open) keeps the clock at its measured active time, the
+    /// value End saves, however much later the reopened screen shows it.
+    func test_clock_freezesAtTheRestoredResultsActiveTime() throws {
+        let stored = LiveSessionSummary(start: at(0), end: at(3_000), activeSeconds: 2_700, averageHR: 140,
+                                        hkWorkoutUUID: UUID())
+        let restored = try JSONDecoder().decode(LiveSessionSummary.self, from: JSONEncoder().encode(stored))
+        for shownAt in [3_000.0, 3_600, 86_400] {
+            XCTAssertEqual(LiveSessionSummary.clockSeconds(ended: restored, sessionStart: at(5), at: at(shownAt)), 2_700,
+                           "Frozen at the end, not wall clock from the session start")
+        }
+        XCTAssertEqual(restored.durationMinutes, 45, "End writes the same 45 minutes the clock shows")
+    }
+
+    func test_clock_runsFromTheSessionStartUntilTheWorkoutEnds() {
+        XCTAssertEqual(LiveSessionSummary.clockSeconds(ended: nil, sessionStart: at(0), at: at(125)), 125)
+        XCTAssertEqual(LiveSessionSummary.clockSeconds(ended: nil, sessionStart: at(10), at: at(0)), 0, "Never negative")
+        let wallClock = LiveSessionSummary.wallClock(start: at(0), end: at(600))
+        XCTAssertEqual(LiveSessionSummary.clockSeconds(ended: wallClock, sessionStart: at(0), at: at(9_000)), 600,
+                       "A workout without Health stays at its End time after a failed save")
+    }
+
     // MARK: - Elapsed text
 
     func test_clockText_secondsAwakeMinutesWhenDimmed() {

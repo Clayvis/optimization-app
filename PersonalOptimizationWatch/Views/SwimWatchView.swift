@@ -75,11 +75,16 @@ struct SwimWatchView: View {
         }
     }
 
+    /// A reopened unfinished swim attaches to the recovered workout (still
+    /// recording, or ended and restored after a relaunch) under the stored
+    /// context's id, the ledger and presence id it started with; starting
+    /// would record a second Health workout and replace the result.
     private func beginOrAttach() async {
-        if let resume, LiveWorkoutSessionService.shared.isActive, resume.durationMinutes == 0 {
+        let live = LiveWorkoutSessionService.shared
+        if let resume, resume.durationMinutes == 0, live.hasAttachableWorkout {
             session = resume
             service = SwimService(modelContext: modelContext)
-            flow.attach(workoutID: LiveWorkoutSessionService.shared.context?.workoutID ?? UUID(), start: resume.date)
+            flow.attach(workoutID: live.context?.workoutID ?? UUID(), start: resume.date)
             return
         }
         await begin(withHealth: true)

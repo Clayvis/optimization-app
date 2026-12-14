@@ -107,6 +107,15 @@ struct LiveSessionSummary: Sendable, Equatable, Codable {
                            activeSeconds: Swift.max(0, end.timeIntervalSince(start)))
     }
 
+    /// The watch workout clock while no live Health session records: an
+    /// ended workout (End ran, or watchOS stopped it, including a result
+    /// restored after a relaunch) stays at its measured active time, the
+    /// value End saves; otherwise wall clock from the session start.
+    static func clockSeconds(ended: LiveSessionSummary?, sessionStart: Date, at date: Date) -> TimeInterval {
+        if let ended { return ended.activeSeconds }
+        return Swift.max(0, date.timeIntervalSince(sessionStart))
+    }
+
     private static func plausible(_ value: Double?) -> Double? {
         guard let value, value.isFinite, TrainingLoad.plausibleHeartRate.contains(value) else { return nil }
         return value

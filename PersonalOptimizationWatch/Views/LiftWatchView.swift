@@ -243,8 +243,12 @@ struct LiftWatchView: View {
 
     // MARK: - Start
 
+    /// A reopened unfinished lift attaches to the recovered workout (still
+    /// recording, or ended and restored after a relaunch) under its own id;
+    /// starting would record a second Health workout and replace the result.
     private func beginOrAttach() async {
-        if case .resume(let resumed) = start, LiveWorkoutSessionService.shared.isActive, resumed.durationMinutes == 0 {
+        if case .resume(let resumed) = start, resumed.durationMinutes == 0,
+           LiveWorkoutSessionService.shared.hasAttachableWorkout {
             service = makeService(templates: [])
             session = resumed
             let id: UUID

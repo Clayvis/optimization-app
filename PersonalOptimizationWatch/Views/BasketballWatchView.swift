@@ -81,11 +81,16 @@ struct BasketballWatchView: View {
         }
     }
 
+    /// A reopened unfinished session attaches to the recovered workout (still
+    /// recording, or ended and restored after a relaunch) under the stored
+    /// context's id, the ledger and presence id it started with; starting
+    /// would record a second Health workout and replace the result.
     private func beginOrAttach() async {
-        if let resume, LiveWorkoutSessionService.shared.isActive, resume.startTime == resume.endTime {
+        let live = LiveWorkoutSessionService.shared
+        if let resume, resume.startTime == resume.endTime, live.hasAttachableWorkout {
             session = resume
             service = BasketballService(modelContext: modelContext)
-            flow.attach(workoutID: LiveWorkoutSessionService.shared.context?.workoutID ?? UUID(), start: resume.startTime)
+            flow.attach(workoutID: live.context?.workoutID ?? UUID(), start: resume.startTime)
             refreshWater()
             return
         }

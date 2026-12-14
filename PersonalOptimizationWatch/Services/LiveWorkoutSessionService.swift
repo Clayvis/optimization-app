@@ -9,6 +9,7 @@ import os
 enum LiveWorkoutError: LocalizedError, Equatable {
     case healthUnavailable
     case anotherWorkoutActive
+    case pendingResult
     case notAuthorized
     case startFailed(String)
 
@@ -18,6 +19,8 @@ enum LiveWorkoutError: LocalizedError, Equatable {
             return "Health isn't available on this watch, so heart rate and calories can't be recorded."
         case .anotherWorkoutActive:
             return "Another workout is running. End it first."
+        case .pendingResult:
+            return "A finished workout is waiting to be saved. End it first."
         case .notAuthorized:
             return "Health access is off, so heart rate and calories can't be recorded."
         case .startFailed(let reason):
@@ -62,12 +65,14 @@ struct EndedLiveWorkout {
 ///   and max heart rate, energy and distance go into a `LiveSessionSummary`.
 /// - End sequence (Apple's order): stopActivity, wait for `.stopped`,
 ///   endCollection, finishWorkout, end. The saved HKWorkout is returned.
-/// - One session at a time: `start` refuses while one is active, and delegate
-///   callbacks from any other session are ignored.
+/// - One session at a time: `start` refuses while one is active or while an
+///   ended workout's result waits for End to save it, and delegate callbacks
+///   from any other session are ignored.
 /// - Recovery: `recoverActiveWorkout` (called from the app delegate's
 ///   `handleActiveWorkoutRecovery`) reattaches to a session watchOS kept
-///   running after a relaunch; `recoveredContext` tells the UI which screen
-///   to reopen.
+///   running after a relaunch, and `restorePendingResult` brings back one
+///   that ended before it was saved; `recoveredContext` tells the UI which
+///   screen to reopen, and that screen attaches (`hasAttachableWorkout`).
 /// - Battery: no timers. Screens read `elapsedTime(at:)` from a TimelineView
 ///   that ticks once a minute while Always On dims the display.
 @Observable
@@ -137,17 +142,34 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     /// True while an ended workout's result waits for End to save it.
     var hasPendingResult: Bool { interruptedResult != nil }
 
+    /// What the ended workout waiting for End measured (its active time
+    /// freezes the screen's clock).
+    var pendingSummary: LiveSessionSummary? { interruptedResult?.summary }
+
+    /// True when a reopened workout screen must attach instead of starting:
+    /// a session watchOS kept running across a relaunch, or an ended result
+    /// waiting for End. Starting then would record a second Health workout
+    /// and replace the result.
+    var hasAttachableWorkout: Bool { isActive || hasPendingResult }
+
     // MARK: - Start
 
     /// Starts a live workout. `profile` (max and resting heart rate) places
     /// heart-rate readings in zones; it is cached for a recovery.
     /// - Throws: `LiveWorkoutError` when Health is unavailable, access is off,
-    ///   another workout is running, or the session or collection fails.
+    ///   another workout is running, an ended workout still waits for End to
+    ///   save it, or the session or collection fails.
     func start(activityType: HKWorkoutActivityType,
                locationType: HKWorkoutSessionLocationType,
                profile: TrainingLoad.HeartRateProfile) async throws {
         guard HKHealthStore.isHealthDataAvailable() else { throw LiveWorkoutError.healthUnavailable }
         guard phase == .idle, session == nil else { throw LiveWorkoutError.anotherWorkoutActive }
+        // Starting clears the stored result below, and Health may already
+        // hold its workout: only its screen's End (or Discard) may end it.
+        guard interruptedResult == nil else {
+            logger.error("Start refused: an ended workout is waiting for End to save it")
+            throw LiveWorkoutError.pendingResult
+        }
 
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = activityType
@@ -271,6 +293,19 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         recoveredContext = nil
     }
 
+    /// The HKWorkout Health saved for an ended workout, found by its UUID (a
+    /// result restored after a relaunch keeps only the UUID). Nil when Health
+    /// has no such workout. Without read access to workouts this app still
+    /// reads the workouts it saved.
+    /// - Throws: the HealthKit query's error.
+    func savedWorkout(id: UUID) async throws -> HKWorkout? {
+        guard HKHealthStore.isHealthDataAvailable() else { return nil }
+        let query = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForObject(with: id))],
+                                            sortDescriptors: [],
+                                            limit: 1)
+        return try await query.result(for: store).first
+    }
+
     private func storedContext() -> LiveWorkoutContext? {
         guard let data = defaults.data(forKey: Self.contextKey) else { return nil }
         do {
@@ -391,7 +426,9 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
                                                     workoutID: UUID(),
                                                     title: Self.title(for: activityType),
                                                     start: startedAt ?? Date())
-        context = restored
+        // Persisted even when rebuilt here, so a workout ended from the
+        // storage-recovery screen is restored (or cleared) at the next launch.
+        setContext(restored)
         recoveredContext = restored
         logger.notice("Recovered a live workout type=\(self.activityType.rawValue, privacy: .public)")
     }
