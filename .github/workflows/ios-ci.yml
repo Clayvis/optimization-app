@@ -4,7 +4,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    # claude/** lets an agent branch prove itself on CI before it reaches main
+    # (and, through main, Xcode Cloud and TestFlight).
+    branches: [main, 'claude/**']
   workflow_dispatch:
 
 # A newer push supersedes an older run for the same PR/branch. This avoids
@@ -19,18 +21,23 @@ permissions:
 jobs:
   test:
     name: Build and test
-    runs-on: macos-26
+    # Xcode 27 lives on its own image; macos-26 has no Xcode 27. Building with
+    # the iOS 27.x SDK is what lets the app resize on the iPhone Duo's inner
+    # display, so CI compiles and tests with the same SDK the app ships with.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      # project.yml declares Xcode 26.4. Pin the runner instead of accepting
-      # macos-26's moving default, which is currently newer than the project.
-      - name: Select Xcode 26.4.1
+      # The app is built and type-checked with Xcode 27.2 (iOS 27.2 SDK).
+      # Pin it: the image's default is 27.1. project.yml's xcodeVersion only
+      # stamps the generated project and is not what selects the toolchain.
+      - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.4.1.app
+          sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
+          command -v xcbeautify >/dev/null 2>&1 || brew install xcbeautify
 
       - name: Run repository guards
         run: |
@@ -64,7 +71,7 @@ jobs:
           xcodebuild test \
             -project PersonalOptimization.xcodeproj \
             -scheme PersonalOptimization \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.4.1' \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/PersonalOptimization.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -76,10 +83,13 @@ jobs:
         if: always()
         run: |
           WARNINGS=""
-          if test -f "$RUNNER_TEMP/xcodebuild.log"; then
-            WARNINGS=$(grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/xcodebuild.log" \
-              | grep -v 'appintentsmetadataprocessor.*Metadata extraction skipped. No AppIntents.framework dependency found.' || true)
-          fi
+          # Both logs: the Release build is what Xcode Cloud archives.
+          for LOG in "$RUNNER_TEMP/xcodebuild.log" "$RUNNER_TEMP/release-xcodebuild.log"; do
+            if test -f "$LOG"; then
+              WARNINGS="$WARNINGS$(grep -E '(^|[[:space:]])warning:' "$LOG" \
+                | grep -v 'appintentsmetadataprocessor.*Metadata extraction skipped. No AppIntents.framework dependency found.' || true)"
+            fi
+          done
           if test -n "$WARNINGS"; then
             echo "$WARNINGS"
             echo '::error::Build produced warnings. This repository enforces a zero-warning policy.'
