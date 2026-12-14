@@ -312,8 +312,8 @@ enum TrainingLoad {
     /// Builds the summary for `asOf`. With `includeToday` false the windows end
     /// yesterday, which is what a readiness check before today's training wants.
     ///
-    /// `historyStart` is the start of the earliest tracked workout (every
-    /// record, not just this window's). The ratio, and so spike and
+    /// `historyStart` is when load tracking began (`trackingStart`, over
+    /// every record, not just this window's). The ratio, and so spike and
     /// detraining, needs tracked history across the whole chronic window:
     /// right after an install or the upgrade that added effort records, the
     /// chronic window is mostly empty, so a steady week read as up to 4x the
@@ -384,6 +384,34 @@ enum TrainingLoad {
         guard let historyStart else { return true }
         guard let firstDay = window.last else { return false }
         return calendar.startOfDay(for: historyStart) <= firstDay
+    }
+
+    /// One effort record as `trackingStart` sees it.
+    struct TrackedWorkout: Sendable, Equatable {
+        let start: Date
+        let createdAt: Date
+        /// True for a record imported from Health (origin healthImport).
+        let imported: Bool
+
+        init(start: Date, createdAt: Date, imported: Bool) {
+            self.start = start
+            self.createdAt = createdAt
+            self.imported = imported
+        }
+    }
+
+    /// When load tracking began: the `historyStart` every summary of stored
+    /// records uses. A session logged in the app or on the watch gets its
+    /// record as it ends, so its start counts. A Health import can describe a
+    /// workout from before tracking began (the first launch imports a week
+    /// back, while that week's sessions in the app were never recorded), so
+    /// it counts from when it was written (`createdAt`). Never earlier than
+    /// the oldest workout, so a missing creation time (`.distantPast`) falls
+    /// back to it. Nil without records.
+    static func trackingStart(_ records: [TrackedWorkout]) -> Date? {
+        guard let oldestWorkout = records.map(\.start).min() else { return nil }
+        let firstWritten = records.map { $0.imported ? $0.createdAt : $0.start }.min() ?? oldestWorkout
+        return max(oldestWorkout, firstWritten)
     }
 
     // MARK: - Duplicate resolution

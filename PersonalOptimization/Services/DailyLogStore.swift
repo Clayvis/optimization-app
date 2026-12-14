@@ -169,14 +169,14 @@ final class DailyLogStore {
         return result
     }
 
-    /// Metadata keys with a merge rule of their own (see `mergeMetadata`).
+    /// Metadata key for the user's Rest day choice (DailyWorkoutCard), the
+    /// only metadata a merge carries (see `mergeMetadata`).
     static let restDayKey = "dailyWorkout.restDay"
-    static let activitySyncedAtKey = "activitySyncedAt"
 
     /// Field-by-field merge favoring non-nil values, summing counters, and
     /// taking the max of streak-like measurements. Covers all DailyLog
     /// fields including the M4.2 HealthKit-derived attributes, and the
-    /// metadata bag (`mergeMetadata`).
+    /// Rest day from the metadata bag (`mergeMetadata`).
     private static func merge(source: DailyLog, into target: DailyLog) {
         mergeMetadata(source: source, into: target)
         if target.fastStart == nil { target.fastStart = source.fastStart }
@@ -223,44 +223,22 @@ final class DailyLogStore {
         if target.healthKitSyncedAt == nil { target.healthKitSyncedAt = source.healthKitSyncedAt }
     }
 
-    /// Copies the duplicate's metadata into the canonical row before
-    /// `neutralize` clears it: every key the canonical row lacks (never the
-    /// row ID, which names the canonical row); a Rest day set on either row
-    /// stays set; the later Health activity sync time wins. Without this the
-    /// user's Rest day choice was lost whenever their row lost the dedupe.
+    /// Carries the duplicate's Rest day into the canonical row before
+    /// `neutralize` clears it, so the user's choice is not lost when their
+    /// row loses the dedupe. It moves only when the canonical row has no
+    /// Rest day answer: an explicit "off" there is the user's choice too and
+    /// stays. Nothing else is copied: the row ID names the duplicate, and
+    /// `activitySyncedAt` only labels the last Health refresh, which writes
+    /// it again on the kept row.
+    ///
+    /// So the canonical row's `metadataBlob` is rewritten only for a Rest
+    /// day. Each device dedupes on its own and CloudKit keeps the last
+    /// export of the whole blob, so a rewrite here can undo a Rest day
+    /// change the user makes on the other device before this one exports it.
     static func mergeMetadata(source: DailyLog, into target: DailyLog) {
-        guard let incoming = metadataDictionary(source), !incoming.isEmpty else { return }
-        var merged = metadataDictionary(target) ?? [:]
-        var changed = false
-        for (key, value) in incoming where key != rowIDKey && merged[key] == nil {
-            merged[key] = value
-            changed = true
-        }
-        if changed {
-            do {
-                target.metadataBlob = try JSONSerialization.data(withJSONObject: merged)
-            } catch {
-                Logger.persistence.error("DailyLog metadata merge failed: \(error.localizedDescription, privacy: .public)")
-            }
-        }
-        if source.metadata(restDayKey, as: Bool.self) == true, target.metadata(restDayKey, as: Bool.self) != true {
-            target.setMetadata(restDayKey, value: true)
-        }
-        if let sourceSync = source.metadata(activitySyncedAtKey, as: Date.self),
-           let targetSync = target.metadata(activitySyncedAtKey, as: Date.self), sourceSync > targetSync {
-            target.setMetadata(activitySyncedAtKey, value: sourceSync)
-        }
-    }
-
-    /// The row's metadata bag; nil when it has none or it is unreadable.
-    private static func metadataDictionary(_ log: DailyLog) -> [String: Any]? {
-        guard let blob = log.metadataBlob else { return nil }
-        do {
-            return try JSONSerialization.jsonObject(with: blob) as? [String: Any]
-        } catch {
-            Logger.persistence.error("DailyLog metadata unreadable: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
+        guard source.metadata(restDayKey, as: Bool.self) == true,
+              target.metadata(restDayKey, as: Bool.self) == nil else { return }
+        target.setMetadata(restDayKey, value: true)
     }
 
     /// Resets every measurement field on a superseded duplicate to its zero

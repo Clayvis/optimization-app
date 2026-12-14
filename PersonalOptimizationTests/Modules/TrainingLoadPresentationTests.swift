@@ -161,6 +161,44 @@ final class TrainingLoadPresentationTests: XCTestCase {
                      "More than 2 minutes apart is another workout")
     }
 
+    /// A custom session merges with the same workout imported from Health as
+    /// cardio or other, and the Health copy wins when it carries the user's
+    /// rating. The custom session's row still finds that record.
+    func test_matchRecord_customSessionFindsTheHealthRecordItMergedInto() {
+        let cardio = [TrainingLoadPresentation.RecordKey(activity: .cardio, start: now.addingTimeInterval(20), sessionRef: "X")]
+        XCTAssertEqual(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .custom, start: now, in: cardio), 0)
+        let other = [TrainingLoadPresentation.RecordKey(activity: .other, start: now.addingTimeInterval(-90), sessionRef: nil)]
+        XCTAssertEqual(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .custom, start: now, in: other), 0)
+        XCTAssertNil(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .lift, start: now, in: cardio),
+                     "Only a custom session matches across kinds")
+        XCTAssertNil(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .custom,
+                                                          start: now.addingTimeInterval(-200), in: cardio))
+
+        let both = [
+            TrainingLoadPresentation.RecordKey(activity: .cardio, start: now, sessionRef: nil),
+            TrainingLoadPresentation.RecordKey(activity: .custom, start: now.addingTimeInterval(60), sessionRef: nil)
+        ]
+        XCTAssertEqual(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .custom, start: now, in: both), 1,
+                       "The session's own kind comes first")
+    }
+
+    /// The Train card's path end to end: the phone's custom record (no
+    /// rating) and the Health cardio record (the user's rating 7) collapse
+    /// to the Health record, and the custom row matches it.
+    func test_matchRecord_customRowAfterTheHealthCopyWinsTheDedupe() {
+        let phone = TrainingLoad.DedupeCandidate(key: 0, activity: .custom, start: now, hkWorkoutUUID: nil,
+                                                 origin: .phone, hasUserEffort: false, hasHeartRate: true,
+                                                 createdAt: now.addingTimeInterval(1800), tieBreaker: "a")
+        let health = TrainingLoad.DedupeCandidate(key: 1, activity: .cardio, start: now.addingTimeInterval(30),
+                                                  hkWorkoutUUID: "HK-1", origin: .healthImport, hasUserEffort: true,
+                                                  hasHeartRate: true, createdAt: now.addingTimeInterval(2400),
+                                                  tieBreaker: "b")
+        let groups = TrainingLoad.duplicateGroups([phone, health])
+        XCTAssertEqual(groups, [TrainingLoad.DuplicateGroup(winner: 1, losers: [0])])
+        let kept = [TrainingLoadPresentation.RecordKey(activity: health.activity, start: health.start, sessionRef: "custom-1")]
+        XCTAssertEqual(TrainingLoadPresentation.matchRecord(sessionRef: nil, activity: .custom, start: now, in: kept), 0)
+    }
+
     // MARK: - Strength workouts without sets
 
     func test_unloggedStrength_countsWatchAndImportedWorkoutsWithoutSets() {

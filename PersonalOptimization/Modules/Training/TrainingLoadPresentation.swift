@@ -165,17 +165,26 @@ enum TrainingLoadPresentation {
     }
 
     /// Index of the record that belongs to a session: the same session
-    /// reference first, else the same activity starting within the duplicate
-    /// window (2 minutes), nearest start first. Nil when nothing matches.
+    /// reference first, else a record of a matching activity starting within
+    /// the duplicate window (2 minutes), the same activity before another,
+    /// then nearest start. Activities match as in the dedupe
+    /// (`TrainingLoad.activitiesMatch`), so a custom session finds the Health
+    /// cardio or other record it merged into when that record carries the
+    /// user's rating. Nil when nothing matches.
     static func matchRecord(sessionRef: String?, activity: WorkoutEffortActivity, start: Date,
                             in records: [RecordKey]) -> Int? {
         if let sessionRef, let exact = records.firstIndex(where: { $0.sessionRef == sessionRef }) {
             return exact
         }
+        func distance(_ key: RecordKey) -> TimeInterval { abs(key.start.timeIntervalSince(start)) }
         return records.enumerated()
-            .filter { $0.element.activity == activity
-                && abs($0.element.start.timeIntervalSince(start)) <= TrainingLoad.duplicateStartWindow }
-            .min { abs($0.element.start.timeIntervalSince(start)) < abs($1.element.start.timeIntervalSince(start)) }?
+            .filter { TrainingLoad.activitiesMatch($0.element.activity, activity)
+                && distance($0.element) <= TrainingLoad.duplicateStartWindow }
+            .min { lhs, rhs in
+                let lhsSame = lhs.element.activity == activity
+                if lhsSame != (rhs.element.activity == activity) { return lhsSame }
+                return distance(lhs.element) < distance(rhs.element)
+            }?
             .offset
     }
 

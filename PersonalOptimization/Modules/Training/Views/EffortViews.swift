@@ -126,7 +126,7 @@ struct TrainingLoadSection: View {
                                            calendar: calendar),
             weeks: Self.weeks, asOf: now, calendar: calendar)
         let sessions = live.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
-        let historyStart = records.first?.startDate
+        let historyStart = WorkoutEffortService.historyStart(of: records)
         let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar, historyStart: historyStart)
         // The comparison words follow Today's recovery verdict (window ending yesterday).
         let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,

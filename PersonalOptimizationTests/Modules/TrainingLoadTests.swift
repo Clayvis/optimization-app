@@ -249,6 +249,63 @@ final class TrainingLoadTests: XCTestCase {
         XCTAssertEqual(short.heavyYesterday, covered.heavyYesterday)
     }
 
+    /// Tracking begins when records began to be written. A Health import
+    /// counts from when it was written, a session logged in the app or on the
+    /// watch from its start; a missing creation time falls back to the
+    /// oldest workout.
+    func test_trackingStart_countsHealthImportsFromWhenTheyWereWritten() {
+        let upgrade = date(2026, 11, 10, 10)
+        let walk = TrainingLoad.TrackedWorkout(start: daysBefore(7, upgrade), createdAt: upgrade, imported: true)
+        let lift = TrainingLoad.TrackedWorkout(start: date(2026, 11, 11, 18), createdAt: date(2026, 11, 11, 19),
+                                               imported: false)
+        XCTAssertNil(TrainingLoad.trackingStart([]))
+        XCTAssertEqual(TrainingLoad.trackingStart([walk]), upgrade)
+        XCTAssertEqual(TrainingLoad.trackingStart([walk, lift]), upgrade)
+        XCTAssertEqual(TrainingLoad.trackingStart([lift]), lift.start)
+        let earlier = TrainingLoad.TrackedWorkout(start: date(2026, 11, 9, 18), createdAt: date(2026, 11, 9, 19),
+                                                  imported: false)
+        XCTAssertEqual(TrainingLoad.trackingStart([walk, earlier, lift]), earlier.start)
+        let unknown = TrainingLoad.TrackedWorkout(start: daysBefore(7, upgrade), createdAt: .distantPast, imported: true)
+        XCTAssertEqual(TrainingLoad.trackingStart([unknown, lift]), unknown.start)
+    }
+
+    /// A steady phone lifter (4 x 300 a week from the upgrade) whose first
+    /// launch imported one Health walk from a week before. Dated from the
+    /// walk, the ratio came back on day 21 against a window missing that
+    /// week's lifts (1.30 for steady training, a spike after one extra
+    /// session). Dated from the upgrade, it waits for 4 tracked weeks.
+    func test_summary_healthBackfillDoesNotStartTrackingEarly() throws {
+        let upgrade = date(2026, 11, 2, 10)
+        func day(_ offset: Int, hour: Int) -> Date {
+            let shifted = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: upgrade)) ?? upgrade
+            return shifted.addingTimeInterval(TimeInterval(hour) * 3_600)
+        }
+        let walk = TrainingLoad.SessionLoad(start: day(-7, hour: 8), load: 90)
+        let lifts = (0..<42).filter { [0, 2, 4, 5].contains($0 % 7) }
+            .map { TrainingLoad.SessionLoad(start: day($0, hour: 18), load: 300) }
+        let tracked = [TrainingLoad.TrackedWorkout(start: walk.start, createdAt: upgrade, imported: true)]
+            + lifts.map { TrainingLoad.TrackedWorkout(start: $0.start, createdAt: $0.start.addingTimeInterval(3_600),
+                                                      imported: false) }
+        let historyStart = try XCTUnwrap(TrainingLoad.trackingStart(tracked))
+        XCTAssertEqual(historyStart, upgrade)
+
+        for offset in 1...41 {
+            let asOf = day(offset, hour: 6)
+            let summary = TrainingLoad.summary(sessions: ([walk] + lifts).filter { $0.start < asOf }, asOf: asOf,
+                                               calendar: calendar, includeToday: false, historyStart: historyStart)
+            XCTAssertFalse(summary.isSpike, "day \(offset)")
+            if offset < TrainingLoad.chronicDays {
+                XCTAssertNil(summary.ratio, "day \(offset): tracking does not cover the 4-week window")
+            } else {
+                XCTAssertEqual(try XCTUnwrap(summary.ratio, "day \(offset)"), 1, accuracy: 1e-9)
+            }
+        }
+        let asOf = day(21, hour: 6)
+        let fromTheWalk = TrainingLoad.summary(sessions: ([walk] + lifts).filter { $0.start < asOf }, asOf: asOf,
+                                               calendar: calendar, includeToday: false, historyStart: walk.start)
+        XCTAssertEqual(try XCTUnwrap(fromTheWalk.ratio), 1_200 / 922.5, accuracy: 1e-9)
+    }
+
     func test_summary_excludingTodayEndsWindowsYesterday() {
         let today = date(2026, 12, 14, 8)
         let sessions = everyOtherDay(before: today) + [.init(start: today, load: 1000)]

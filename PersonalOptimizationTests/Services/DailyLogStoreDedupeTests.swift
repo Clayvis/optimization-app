@@ -159,18 +159,19 @@ final class DailyLogStoreDedupeTests: XCTestCase {
 
     /// The user's Rest day choice lives in the row's metadata. When that row
     /// loses the dedupe, the choice moves to the kept row instead of being
-    /// cleared with the tombstone.
-    func test_dedupe_keepsTheLosingRowsRestDayAndMetadata() throws {
+    /// cleared with the tombstone. Nothing else in the losing row's metadata
+    /// moves: the kept row keeps its own keys, values and Health sync time.
+    func test_dedupe_keepsTheLosingRowsRestDay() throws {
         let cal = calendar()
         let theDay = day(2026, 5, 4)
         let kept = DailyLog(date: theDay, calendar: cal)
         kept.setMetadata(DailyLogStore.rowIDKey, value: "A-watch")
-        kept.setMetadata(DailyLogStore.activitySyncedAtKey, value: Date(timeIntervalSince1970: 1_000))
+        kept.setMetadata("activitySyncedAt", value: Date(timeIntervalSince1970: 1_000))
         kept.setMetadata("other.key", value: "kept row")
         let lost = DailyLog(date: theDay, calendar: cal)
         lost.setMetadata(DailyLogStore.rowIDKey, value: "B-phone")
         lost.setMetadata(DailyLogStore.restDayKey, value: true)
-        lost.setMetadata(DailyLogStore.activitySyncedAtKey, value: Date(timeIntervalSince1970: 2_000))
+        lost.setMetadata("activitySyncedAt", value: Date(timeIntervalSince1970: 2_000))
         lost.setMetadata("other.key", value: "lost row")
         lost.setMetadata("only.on.lost", value: 3)
         context.insert(lost)
@@ -183,9 +184,65 @@ final class DailyLogStoreDedupeTests: XCTestCase {
         let live = try XCTUnwrap(all.first { $0.supersededAt == nil })
         XCTAssertEqual(live.metadata(DailyLogStore.rowIDKey, as: String.self), "A-watch", "The kept row keeps its own ID")
         XCTAssertEqual(live.metadata(DailyLogStore.restDayKey, as: Bool.self), true)
-        XCTAssertEqual(live.metadata(DailyLogStore.activitySyncedAtKey, as: Date.self), Date(timeIntervalSince1970: 2_000))
+        XCTAssertEqual(live.metadata("activitySyncedAt", as: Date.self), Date(timeIntervalSince1970: 1_000),
+                       "The sync label is not merged; the next Health refresh writes it on the kept row")
         XCTAssertEqual(live.metadata("other.key", as: String.self), "kept row", "The kept row's own values win")
-        XCTAssertEqual(live.metadata("only.on.lost", as: Int.self), 3)
+        XCTAssertNil(live.metadata("only.on.lost", as: Int.self), "Only the Rest day moves")
         XCTAssertNil(all.first { $0.supersededAt != nil }?.metadataBlob, "The tombstone is still neutralized")
+    }
+
+    /// The phone stamps `activitySyncedAt` on its row at every Health
+    /// refresh; a fresh watch row holds only its row ID. When the watch's row
+    /// wins, neither device's dedupe rewrites its metadata, so a delayed
+    /// export of the watch's dedupe can never carry an old copy of the blob
+    /// over a Rest day the user sets on the phone in the meantime.
+    func test_dedupe_leavesTheKeptRowsMetadataAloneWithoutARestDay() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        for resolvingRowsWithoutID in [false, true] {
+            let container = try InMemoryContainer.make()
+            let context = container.mainContext
+            let watch = DailyLog(date: theDay, calendar: cal)
+            watch.setMetadata(DailyLogStore.rowIDKey, value: "3F0C-watch")
+            let phone = DailyLog(date: theDay, calendar: cal)
+            phone.setMetadata(DailyLogStore.rowIDKey, value: "C91A-phone")
+            phone.setMetadata("activitySyncedAt", value: Date(timeIntervalSince1970: 2_000))
+            context.insert(phone)
+            context.insert(watch)
+            try context.save()
+            let blobBefore = try XCTUnwrap(watch.metadataBlob)
+
+            XCTAssertEqual(try DailyLogStore(modelContext: context, calendar: cal)
+                .dedupe(resolvingRowsWithoutID: resolvingRowsWithoutID), 1)
+
+            XCTAssertNil(watch.supersededAt, "The smaller row ID is kept on every device")
+            XCTAssertNotNil(phone.supersededAt)
+            XCTAssertEqual(watch.metadataBlob, blobBefore,
+                           "resolvingRowsWithoutID \(resolvingRowsWithoutID): the kept row's metadata is not rewritten")
+            XCTAssertNil(watch.metadata("activitySyncedAt", as: Date.self))
+        }
+    }
+
+    /// A Rest day turned off on the kept row is the user's choice too: an
+    /// older "on" from the losing row does not turn it back on.
+    func test_dedupe_keepsAnExplicitRestDayOffOnTheKeptRow() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        let kept = DailyLog(date: theDay, calendar: cal)
+        kept.setMetadata(DailyLogStore.rowIDKey, value: "A-watch")
+        kept.setMetadata(DailyLogStore.restDayKey, value: false)
+        let lost = DailyLog(date: theDay, calendar: cal)
+        lost.setMetadata(DailyLogStore.rowIDKey, value: "B-phone")
+        lost.setMetadata(DailyLogStore.restDayKey, value: true)
+        context.insert(lost)
+        context.insert(kept)
+        try context.save()
+        let blobBefore = try XCTUnwrap(kept.metadataBlob)
+
+        try DailyLogStore(modelContext: context, calendar: cal).dedupe(resolvingRowsWithoutID: false)
+
+        XCTAssertNil(kept.supersededAt)
+        XCTAssertEqual(kept.metadata(DailyLogStore.restDayKey, as: Bool.self), false)
+        XCTAssertEqual(kept.metadataBlob, blobBefore)
     }
 }

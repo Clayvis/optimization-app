@@ -253,8 +253,8 @@ final class WorkoutEffortService {
     }
 
     /// Acute/chronic summary as of `date`. Pass `includeToday: false` for a
-    /// readiness check before today's training. The ratio waits until the
-    /// earliest live record covers the chronic window (`historyStart`).
+    /// readiness check before today's training. The ratio waits until load
+    /// tracking covers the chronic window (`historyStart`).
     func summary(asOf date: Date, includeToday: Bool = true) -> TrainingLoad.Summary {
         let today = calendar.startOfDay(for: date)
         let lookback = TrainingLoad.chronicDays + 1
@@ -265,15 +265,32 @@ final class WorkoutEffortService {
                                     historyStart: historyStart())
     }
 
-    /// Start of the earliest live record: when load tracking began. Nil
-    /// without records.
+    /// When load tracking began (`TrainingLoad.trackingStart` over the live
+    /// records). Nil without records. Reads only the three records the rule
+    /// can pick: the oldest workout logged in the app or on the watch, the
+    /// oldest Health import, and the Health import written first.
     func historyStart() -> Date? {
-        var descriptor = FetchDescriptor<WorkoutEffortRecord>(
-            predicate: #Predicate { $0.supersededAt == nil },
-            sortBy: [SortDescriptor(\.startDate)]
-        )
-        descriptor.fetchLimit = 1
-        return modelContext.fetchFirstOrNil(descriptor)?.startDate
+        let imported = WorkoutEffortOrigin.healthImport.rawValue
+        func first(_ predicate: Predicate<WorkoutEffortRecord>,
+                   by sort: SortDescriptor<WorkoutEffortRecord>) -> WorkoutEffortRecord? {
+            var descriptor = FetchDescriptor<WorkoutEffortRecord>(predicate: predicate, sortBy: [sort])
+            descriptor.fetchLimit = 1
+            return modelContext.fetchFirstOrNil(descriptor)
+        }
+        let inApp = #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil && $0.originRaw != imported }
+        let fromHealth = #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil && $0.originRaw == imported }
+        let candidates = [first(inApp, by: SortDescriptor(\.startDate)),
+                          first(fromHealth, by: SortDescriptor(\.startDate)),
+                          first(fromHealth, by: SortDescriptor(\.createdAt))].compactMap { $0 }
+        return Self.historyStart(of: candidates)
+    }
+
+    /// When load tracking began for `records` (live rows), by the same rule
+    /// as `historyStart()`. For views that already hold a `@Query` result.
+    static func historyStart(of records: [WorkoutEffortRecord]) -> Date? {
+        TrainingLoad.trackingStart(records.map {
+            TrainingLoad.TrackedWorkout(start: $0.startDate, createdAt: $0.createdAt, imported: $0.origin == .healthImport)
+        })
     }
 
     /// Max and resting heart rate as of `date`: observed max from the last

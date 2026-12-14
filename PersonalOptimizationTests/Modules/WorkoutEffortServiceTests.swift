@@ -252,6 +252,37 @@ final class WorkoutEffortServiceTests: XCTestCase {
         XCTAssertEqual(daily.values.reduce(0, +), 300, accuracy: 1e-9)
     }
 
+    /// The first launch imports Health workouts from the week before, but
+    /// that week's sessions in the app were never recorded. Tracking starts
+    /// when the import was written, so the readiness ratio waits 4 weeks from
+    /// the upgrade instead of reading a window that is missing a week.
+    func test_historyStart_countsAHealthBackfillFromWhenItWasWritten() throws {
+        let upgrade = start(daysAgo: 27, hour: 10)
+        let atUpgrade = WorkoutEffortService(modelContext: context, calendar: calendar, now: { upgrade })
+        var walk = input(.cardio, origin: .healthImport, start: start(daysAgo: 34), minutes: 30, uuid: UUID())
+        walk.userEffort = 3
+        try atUpgrade.recordHealthImport(walk)
+        // Lifts logged in the app from the upgrade on, each recorded as it ends.
+        for daysAgo in stride(from: 26, through: 2, by: -2) {
+            let liftStart = start(daysAgo: daysAgo, hour: 18)
+            var lift = input(start: liftStart, minutes: 50)
+            lift.userEffort = 6
+            let atEnd = WorkoutEffortService(modelContext: context, calendar: calendar,
+                                             now: { liftStart.addingTimeInterval(50 * 60) })
+            try atEnd.record(lift)
+        }
+
+        let effort = service()
+        XCTAssertEqual(effort.historyStart(), upgrade, "Not the walk's start a week before")
+        XCTAssertEqual(WorkoutEffortService.historyStart(of: try allRecords()), upgrade, "Views use the same rule")
+        let readiness = effort.summary(asOf: now, includeToday: false)
+        XCTAssertNil(readiness.ratio, "The window's first day is before the upgrade")
+        XCTAssertEqual(readiness.sessionsLast28Days, 13, "The load itself still counts")
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: now))
+        XCTAssertNotNil(effort.summary(asOf: tomorrow, includeToday: false).ratio,
+                        "4 weeks after the upgrade the window is covered")
+    }
+
     func test_heartRateProfile_fromProfileDOBObservedMaxAndDailyLogs() throws {
         let effort = service()
         XCTAssertEqual(effort.heartRateProfile(asOf: now), .fallback)

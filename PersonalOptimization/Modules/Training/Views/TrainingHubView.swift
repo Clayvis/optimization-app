@@ -157,7 +157,7 @@ private struct WeekAtAGlanceCard: View {
                                   to: calendar.startOfDay(for: now)) ?? now
         let recent = WorkoutEffortService.collapsingDuplicates(effortRecords.filter { $0.startDate >= since })
         let sessions = recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
-        let historyStart = effortRecords.map(\.startDate).min()
+        let historyStart = WorkoutEffortService.historyStart(of: effortRecords)
         let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
                                            historyStart: historyStart)
         let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
