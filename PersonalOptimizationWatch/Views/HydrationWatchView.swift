@@ -7,6 +7,10 @@ struct HydrationWatchView: View {
     @State private var service: HydrationService?
     @State private var refreshTrigger = 0
     @State private var loadError: String?
+    /// Marks the next bottle as an electrolyte drink. Electrolytes are part of
+    /// a bottle, so the bottle's water counts once; resets after each log.
+    @State private var withElectrolytes = false
+    @State private var logError: String?
 
     private let bottleSizes: [Double] = [8, 16, 24, 32]
 
@@ -32,7 +36,12 @@ struct HydrationWatchView: View {
     private func mainContent(service: HydrationService) -> some View {
         let now = Date()
         let intake = service.intakeForDay(of: now)
-        let target = service.targetRange(for: now)
+        let trainingOz = service.trainingAdjustmentOz(for: now)
+        let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
+        let trainingNote = HydrationRules.trainingNote(
+            adjustmentOz: trainingOz,
+            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound
+        )
         let dayType = service.dayType(for: now)
 
         VStack(spacing: 6) {
@@ -55,46 +64,64 @@ struct HydrationWatchView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
+            if let trainingNote {
+                Text(trainingNote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let logError {
+                Text(logError)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Toggle(isOn: $withElectrolytes) {
+                Label("Electrolytes", systemImage: "bolt.fill")
+                    .font(.caption)
+            }
+            .accessibilityLabel("Electrolytes in the next bottle")
+            .accessibilityHint("The next bottle you log counts once, as an electrolyte drink")
 
             ForEach(bottleSizes, id: \.self) { oz in
                 Button {
                     log(oz: oz, service: service)
                 } label: {
                     HStack {
-                        Image(systemName: "drop.fill").foregroundStyle(.tint)
+                        Image(systemName: withElectrolytes ? "bolt.fill" : "drop.fill")
+                            .foregroundStyle(withElectrolytes ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tint))
                         Text("\(Int(oz)) oz").font(.body.weight(.semibold))
                         Spacer()
                     }
                     .frame(height: 38)
                 }
                 .buttonStyle(.borderedProminent)
-                .accessibilityLabel("Log \(Int(oz)) ounces of water")
+                .accessibilityLabel(withElectrolytes ? "Log \(Int(oz)) ounces with electrolytes"
+                                                     : "Log \(Int(oz)) ounces of water")
                 .accessibilityHint("Adds \(Int(oz)) ounces to today's total")
             }
-
-            Button {
-                logElectrolyte(service: service)
-            } label: {
-                HStack {
-                    Image(systemName: "bolt.fill").foregroundStyle(.yellow)
-                    Text("Electrolyte").font(.body.weight(.semibold))
-                    Spacer()
-                }
-                .frame(height: 38)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("Log an electrolyte session")
-            .accessibilityHint("Records one electrolyte serving for today")
         }
         .padding(.horizontal, 4)
         .id(refreshTrigger)
     }
 
+    /// Logs one bottle: water, or an electrolyte drink when the toggle is on
+    /// (one entry either way, so the water counts once). A failed write shows
+    /// a message instead of the success haptic.
     private func log(oz: Double, service: HydrationService) {
-        // MARK: - try? justified because SwiftData write to in-process
-        // container, failure path is unrecoverable corruption rather than a
-        // recoverable user error; the haptic still fires to confirm tap.
-        _ = try? service.logBottle(oz: oz)
+        let beverage: BeverageType = withElectrolytes ? .electrolyte : .water
+        do {
+            try service.logBeverage(amountOz: oz, beverageType: beverage)
+        } catch {
+            logError = "Not saved: \(error.localizedDescription)"
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        logError = nil
+        withElectrolytes = false
         WKInterfaceDevice.current().play(.success)
         WatchComplications.reloadAfterWaterLog()
         // Real-time signal to the phone so the iOS UI updates within seconds
@@ -103,21 +130,7 @@ struct HydrationWatchView: View {
         WatchConnectivityService.shared.send(
             WatchConnectivityEvent(
                 kind: .waterLogged,
-                payload: ["oz": "\(Int(oz))"]
-            )
-        )
-        refreshTrigger += 1
-    }
-
-    private func logElectrolyte(service: HydrationService) {
-        // MARK: - try? justified because the failure path mirrors logBottle.
-        _ = try? service.logElectrolyte()
-        WKInterfaceDevice.current().play(.success)
-        WatchComplications.reloadAfterWaterLog()
-        WatchConnectivityService.shared.send(
-            WatchConnectivityEvent(
-                kind: .waterLogged,
-                payload: ["type": "electrolyte"]
+                payload: ["oz": "\(Int(oz))", "type": beverage.rawValue]
             )
         )
         refreshTrigger += 1

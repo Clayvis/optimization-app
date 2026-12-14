@@ -232,10 +232,12 @@ final class DailySummaryService {
         return parts.joined(separator: " · ")
     }
 
+    /// The day's hydration minimum, raised by the day's recorded training.
     private func hydrationFloor(for date: Date) -> Double {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timezone
-        return ProtocolRules.hydrationTargetMin(for: date, targets: hydrationTargets, calendar: cal)
+        return ProtocolRules.hydrationTargetMin(for: date, targets: hydrationTargets, calendar: cal,
+                                                modelContext: modelContext)
     }
 
     private func isoWeekday(for date: Date) -> Int {

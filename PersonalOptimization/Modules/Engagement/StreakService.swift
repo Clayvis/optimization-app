@@ -367,9 +367,11 @@ final class StreakService {
                 if log.fastEnd != nil { history[day] = true }
             }
         case .hydration:
+            let trainingOz = HydrationTrainingAdjustment.dailyAdjustments(from: earliest, modelContext: modelContext,
+                                                                          calendar: cal)
             for log in try modelContext.fetch(FetchDescriptor<DailyLog>(predicate: #Predicate<DailyLog> { $0.date >= earliest && $0.supersededAt == nil })) {
                 let day = cal.startOfDay(for: log.date)
-                let target = hydrationTargetMin(for: day)
+                let target = hydrationTargetMin(for: day, trainingOz: trainingOz)
                 if log.waterOz >= target { history[day] = true }
             }
         case .learning:
@@ -406,10 +408,12 @@ final class StreakService {
             for event in try modelContext.fetch(FetchDescriptor<WorkoutEvent>(predicate: #Predicate<WorkoutEvent> { $0.date >= earliest })) where event.completed {
                 workoutDays.insert(cal.startOfDay(for: event.date))
             }
+            let trainingOz = HydrationTrainingAdjustment.dailyAdjustments(from: earliest, modelContext: modelContext,
+                                                                          calendar: cal)
             for log in try modelContext.fetch(FetchDescriptor<DailyLog>(predicate: #Predicate<DailyLog> { $0.date >= earliest && $0.supersededAt == nil })) {
                 let day = cal.startOfDay(for: log.date)
                 let fastingDone = log.fastEnd != nil
-                let hydrationDone = log.waterOz >= hydrationTargetMin(for: day)
+                let hydrationDone = log.waterOz >= hydrationTargetMin(for: day, trainingOz: trainingOz)
                 let learningDone = ProtocolRules.learningDone(log: log)
                 let workoutRequired = trainingWeekdays.contains(isoWeekday(for: day))
                 let workoutSatisfied = !workoutRequired || workoutDays.contains(day)
@@ -441,8 +445,14 @@ final class StreakService {
         return history
     }
 
-    private func hydrationTargetMin(for day: Date) -> Double {
-        ProtocolRules.hydrationTargetMin(for: day, targets: hydrationTargets, calendar: domainCalendar())
+    /// The day's hydration minimum with its recorded training. `trainingOz`
+    /// (HydrationTrainingAdjustment.dailyAdjustments, keyed by start of day)
+    /// has no key for a day without records, so that day keeps its weekday
+    /// target and its streak verdict does not change.
+    private func hydrationTargetMin(for day: Date, trainingOz: [Date: Double]) -> Double {
+        let cal = domainCalendar()
+        return ProtocolRules.hydrationTargetMin(for: day, targets: hydrationTargets, calendar: cal,
+                                                trainingAdjustmentOz: trainingOz[cal.startOfDay(for: day)] ?? 0)
     }
 
     private func computeLongest(history: [Date: Bool], restDays: Set<Int>, calendar: Calendar) -> Int {

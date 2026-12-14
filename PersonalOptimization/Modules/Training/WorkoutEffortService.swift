@@ -160,7 +160,7 @@ final class WorkoutEffortService {
         guard live.count > 1 else { return 0 }
         let stamp = now()
         var superseded = 0
-        for group in TrainingLoad.duplicateGroups(Self.candidates(live)) where !group.losers.isEmpty {
+        for group in TrainingLoad.duplicateGroups(WorkoutEffortRecord.dedupeCandidates(live)) where !group.losers.isEmpty {
             let winner = live[group.winner]
             let losers = group.losers.map { live[$0] }
             merge(losers, into: winner)
@@ -196,9 +196,7 @@ final class WorkoutEffortService {
     /// workout keeps the record `reconcile` would keep. Order is preserved.
     /// Lets views that already hold a `@Query` result count each load once.
     static func collapsingDuplicates(_ records: [WorkoutEffortRecord]) -> [WorkoutEffortRecord] {
-        guard records.count > 1 else { return records }
-        let winners = Set(TrainingLoad.duplicateGroups(candidates(records)).map(\.winner))
-        return records.enumerated().filter { winners.contains($0.offset) }.map(\.element)
+        WorkoutEffortRecord.collapsingDuplicates(records)
     }
 
     func liveRecord(forSessionRef ref: String) -> WorkoutEffortRecord? {
@@ -370,20 +368,6 @@ final class WorkoutEffortService {
                         replace: Bool) {
         guard let value, value.isFinite else { return }
         if replace || record[keyPath: keyPath] == nil { assign(record, keyPath, value) }
-    }
-
-    private static func candidates(_ records: [WorkoutEffortRecord]) -> [TrainingLoad.DedupeCandidate] {
-        records.enumerated().map { index, record in
-            TrainingLoad.DedupeCandidate(key: index,
-                                         activity: record.activity,
-                                         start: record.startDate,
-                                         hkWorkoutUUID: record.hkWorkoutUUID,
-                                         origin: record.origin,
-                                         hasUserEffort: TrainingLoad.validEffort(record.userEffort) != nil,
-                                         hasHeartRate: record.avgHR != nil,
-                                         createdAt: record.createdAt,
-                                         tieBreaker: record.id.uuidString)
-        }
     }
 
     private func sessionLoad(_ record: WorkoutEffortRecord) -> TrainingLoad.SessionLoad {

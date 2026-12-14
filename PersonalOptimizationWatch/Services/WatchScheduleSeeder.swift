@@ -41,6 +41,10 @@ enum WatchScheduleSeeder {
         let first = !UserDefaults.standard.bool(forKey: importCompletedKey)
         UserDefaults.standard.set(true, forKey: importCompletedKey)
         if first { seedIfAllowed(container: container) }
+        // The phone's DailyLog row and drinks may have just arrived: merge a
+        // duplicate today row and reconcile recent water totals with their
+        // entries before the complications read them.
+        HydrationSyncRepair.run(modelContext: container.mainContext)
         WatchComplications.reloadAfterSync()
     }
 

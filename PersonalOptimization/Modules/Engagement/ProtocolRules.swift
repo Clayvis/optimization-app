@@ -30,6 +30,17 @@ enum ProtocolRules {
         return targets.rest.min
     }
 
+    /// The day's minimum with recorded training: the weekday target, raised to
+    /// the rest minimum plus `trainingAdjustmentOz` when that is higher
+    /// (HydrationRules.targetMin). Zero adjustment returns exactly the weekday
+    /// target. Without targets the 64 oz floor stands in for both.
+    static func hydrationTargetMin(for date: Date, targets: HydrationTargetsOz?, calendar: Calendar,
+                                   trainingAdjustmentOz: Double) -> Double {
+        let table = hydrationTargetMin(for: date, targets: targets, calendar: calendar)
+        return HydrationRules.targetMin(tableMin: table, restMin: targets?.rest.min ?? 64,
+                                        trainingAdjustmentOz: trainingAdjustmentOz)
+    }
+
     // MARK: - Learning
 
     /// Total tracked learning minutes for a day. Includes ALL four modules;

@@ -41,16 +41,26 @@ final class BasketballService {
     /// average and max heart rate and the zone minutes on the session. Heart
     /// rate the watch measured live is stored right away, with its HKWorkout
     /// UUID on the ledger event. Tests await the task.
+    ///
+    /// `hydrationOz` is water drunk during the game that is not in the
+    /// hydration log yet (bridged as one entry). The phone and watch screens
+    /// log water as it is drunk (`logSessionWater`) and pass 0. The session's
+    /// `hydrationOz` is the water logged between start and `waterWindowEnd`
+    /// (default `endTime`), from any screen or device, plus the bridged
+    /// amount, so no drink counts twice. The watch passes its wall-clock end
+    /// there, because its `endTime` counts active minutes only.
     @discardableResult
     func endSession(_ session: BasketballSession,
                     endTime: Date,
                     achillesPostScore: Int?,
                     hydrationOz: Double,
                     estimatedCalories: Double? = nil,
-                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
+                    effort: SessionEffortInput? = nil,
+                    waterWindowEnd: Date? = nil) throws -> Task<Void, Never>? {
+        session.hydrationOz = sessionWaterOz(session, through: max(endTime, waterWindowEnd ?? endTime))
+            + max(0, hydrationOz)
         session.endTime = endTime
         session.achillesPostScore = achillesPostScore
-        session.hydrationOz = hydrationOz
 
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = UserCalendar.timezone(modelContext: modelContext)
@@ -78,9 +88,10 @@ final class BasketballService {
         // "basketball" note is upserted rather than appended.
         if hydrationOz > 0 {
             let sessionDay = session.date
+            let note = Self.hydrationNote
             let descriptor = FetchDescriptor<HydrationEntry>(
                 predicate: #Predicate<HydrationEntry> {
-                    $0.date == sessionDay && $0.note == "basketball"
+                    $0.date == sessionDay && $0.note == note
                 }
             )
             let existing = modelContext.fetchFirstOrNil(descriptor)
@@ -94,7 +105,7 @@ final class BasketballService {
                 entry = HydrationEntry(date: session.date,
                                        amountOz: hydrationOz,
                                        beverageType: .water,
-                                       note: "basketball")
+                                       note: Self.hydrationNote)
                 modelContext.insert(entry)
             }
             dailyLog.waterOz = max(0, dailyLog.waterOz - priorEffective + entry.effectiveOz)
@@ -125,6 +136,57 @@ final class BasketballService {
             let zones = TrainingLoadPresentation.zoneMinutes(heartRate.zoneSeconds)
             if !zones.isEmpty { session.hrZoneMinutes = zones }
         }
+    }
+
+    // MARK: - Water during the session
+
+    /// Note on HydrationEntry rows logged from a basketball session: the
+    /// session's water control and the end-of-game bridge (stamped at the
+    /// session's start).
+    static let hydrationNote = "basketball"
+
+    /// Ounces logged between the session's start and `end`, from any screen
+    /// or device, leaving out the end-of-game bridge entry. Water logged on
+    /// the Hydration page during the game counts here too, so the session
+    /// screen and the Hydration page agree and nothing is entered twice.
+    func sessionWaterOz(_ session: BasketballSession, through end: Date) -> Double {
+        sessionEntries(session, through: end)
+            .filter { !($0.date == session.date && $0.note == Self.hydrationNote) }
+            .reduce(0) { $0 + $1.amountOz }
+    }
+
+    /// Logs `oz` of water as its own HydrationEntry through `hydration` right
+    /// away, so today's total, the streak and the watch face update during the
+    /// game, not at the end.
+    /// - Throws: SwiftData save errors.
+    func logSessionWater(_ session: BasketballSession, oz: Double, hydration: HydrationService,
+                         at date: Date = Date()) throws {
+        guard oz > 0 else { return }
+        // Strictly after the start, so it can never be taken for the bridge entry.
+        let stamp = max(date, session.startTime.addingTimeInterval(1))
+        try hydration.logBeverage(amountOz: oz, beverageType: .water, at: stamp, note: Self.hydrationNote)
+    }
+
+    /// Removes the latest entry this session's water control logged (the
+    /// user tapped minus; an explicit user action). Water logged elsewhere is
+    /// never removed. Returns false when there is nothing to undo.
+    /// - Throws: SwiftData save errors.
+    @discardableResult
+    func undoSessionWater(_ session: BasketballSession, hydration: HydrationService,
+                          now: Date = Date()) throws -> Bool {
+        let candidates = sessionEntries(session, through: now)
+            .filter { $0.note == Self.hydrationNote && $0.date > session.date }
+        guard let latest = candidates.max(by: { $0.date < $1.date }) else { return false }
+        try hydration.deleteEntry(latest)
+        return true
+    }
+
+    private func sessionEntries(_ session: BasketballSession, through end: Date) -> [HydrationEntry] {
+        let start = session.startTime
+        let upper = max(end, start)
+        return modelContext.fetchOrEmpty(FetchDescriptor<HydrationEntry>(
+            predicate: #Predicate<HydrationEntry> { $0.date >= start && $0.date <= upper }
+        ))
     }
 
     /// Removes an unfinished session the user discarded (an explicit,

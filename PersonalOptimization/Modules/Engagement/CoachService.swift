@@ -774,19 +774,12 @@ final class CoachService {
 
         let mascotState = CharacterStateService.shared.currentState.rawValue
 
-        // Hydration target floor for today.
-        // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
-        let hydrationTargetMin: Double = (try? ScheduleConfigLoader.loadCached().hydrationTargetsOz)
-            .map { targets in
-                let weekday: Int = {
-                    let raw = cal.component(.weekday, from: asOf)
-                    return raw == 1 ? 7 : raw - 1
-                }()
-                if targets.basketball.appliesTo.contains(weekday) { return targets.basketball.min }
-                if targets.swim.appliesTo.contains(weekday) { return targets.swim.min }
-                if targets.lift.appliesTo.contains(weekday) { return targets.lift.min }
-                return targets.rest.min
-            } ?? 64
+        // Hydration target floor for today: the shared rule (weekday target,
+        // raised by today's recorded training), not a local copy of it.
+        // MARK: try? justified - best-effort; nil falls back to the 64 oz floor inside ProtocolRules.
+        let hydrationTargets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+        let hydrationTargetMin = ProtocolRules.hydrationTargetMin(for: asOf, targets: hydrationTargets, calendar: cal,
+                                                                  modelContext: modelContext)
 
         let focuses = [OptimizationFocus].fromCSV(profile.optimizationFocusesCSV)
             .map(\.displayName)

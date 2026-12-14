@@ -41,9 +41,16 @@ final class DailyLogStore {
             return existing
         }
         let log = DailyLog(date: day, calendar: calendar)
+        log.setMetadata(Self.rowIDKey, value: UUID().uuidString)
         modelContext.insert(log)
         return log
     }
+
+    /// Metadata key for a random ID stamped on every row this store creates.
+    /// It travels with the row through CloudKit, so the phone and the watch
+    /// pick the same canonical row when each dedupes the same pair (see
+    /// `canonicalOrder`). Stored in `metadataBlob`: no schema change.
+    static let rowIDKey = "dailyLog.rowID"
 
     /// Convenience for the very common "today" case. Avoids a Date() call at
     /// each site so timezone math stays consistent.
@@ -52,16 +59,25 @@ final class DailyLogStore {
         upsert(for: reference)
     }
 
-    /// One-shot dedupe pass. Scans for DailyLog rows whose date keys collapse
+    /// Dedupe pass. Scans for DailyLog rows whose date keys collapse
     /// to the same calendar day under the store's calendar; merges the
     /// duplicates into a canonical row. Non-destructive: duplicates are NOT
     /// deleted (CLAUDE.md retention forbids deletes on this launch/background
     /// path). Each duplicate is marked `supersededAt` and neutralized so it
     /// contributes nothing to any aggregate while the row is retained.
     /// Idempotent: already-superseded rows are skipped, so re-running is a
-    /// no-op. Caller gates this on a UserDefaults flag so it does not run on
-    /// every launch.
-    func dedupe() throws {
+    /// no-op. Runs once per install at launch (DailyLogDedupeOnce) and after
+    /// every CloudKit import (HydrationSyncRepair), since the phone and the
+    /// watch can each create today's row before they see the other's.
+    ///
+    /// Water on a day with HydrationEntry rows merges by
+    /// HydrationRules.mergedWaterOz (entry sum, or the largest row), not by
+    /// adding rows: after reconciling, both rows can already hold both
+    /// devices' drinks. Days without entries still add up, as before.
+    /// Returns how many rows were superseded.
+    /// - Throws: SwiftData fetch or save errors.
+    @discardableResult
+    func dedupe() throws -> Int {
         let all = try modelContext
             .fetch(FetchDescriptor<DailyLog>(sortBy: [SortDescriptor(\.date, order: .forward)]))
             .filter { $0.supersededAt == nil }
@@ -71,10 +87,15 @@ final class DailyLogStore {
             byDay[day, default: []].append(log)
         }
         var mergeCount = 0
-        for (day, logs) in byDay where logs.count > 1 {
+        var entryOzByDay: [Date: [Double]]?
+        for (day, dayLogs) in byDay where dayLogs.count > 1 {
             // Canonical row is the first one (oldest by date, typically the
-            // most filled). Merge the rest into it, then supersede them.
+            // most filled; then by row ID so every device agrees). Merge the
+            // rest into it, then supersede them.
+            let logs = Self.canonicalOrder(dayLogs)
             let canonical = logs[0]
+            let rowWaterTotals = logs.map(\.waterOz)
+            if entryOzByDay == nil { entryOzByDay = try hydrationEntryOzByDay() }
             for dup in logs.dropFirst() {
                 Self.merge(source: dup, into: canonical)
                 // Non-destructive supersede: the duplicate's data now lives in
@@ -85,6 +106,8 @@ final class DailyLogStore {
                 dup.supersededAt = Date()
                 mergeCount += 1
             }
+            canonical.waterOz = HydrationRules.mergedWaterOz(rowTotals: rowWaterTotals,
+                                                             entryEffectiveOz: entryOzByDay?[day] ?? [])
             // Pin the canonical row's date to the user-calendar start-of-day
             // so future upsert() calls under the same calendar hit it.
             canonical.date = day
@@ -93,6 +116,34 @@ final class DailyLogStore {
             logger.notice("DailyLogStore.dedupe superseded \(mergeCount, privacy: .public) duplicate rows (non-destructive).")
             try modelContext.save()
         }
+        return mergeCount
+    }
+
+    /// Canonical order inside one day: earliest `date` first, then a row
+    /// with a row ID before one without, then the smaller ID, then fetch
+    /// order. Without the ID the phone and the watch, deduping the same pair
+    /// at about the same time, would each keep their own row and supersede
+    /// the other's, and after sync both rows would be neutralized tombstones.
+    static func canonicalOrder(_ logs: [DailyLog]) -> [DailyLog] {
+        logs.enumerated().sorted { lhs, rhs in
+            if lhs.element.date != rhs.element.date { return lhs.element.date < rhs.element.date }
+            switch (lhs.element.metadata(rowIDKey, as: String.self), rhs.element.metadata(rowIDKey, as: String.self)) {
+            case let (left?, right?) where left != right: return left < right
+            case (.some, .none): return true
+            case (.none, .some): return false
+            default: return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
+    }
+
+    /// Effective ounces of every HydrationEntry, by start of day on the
+    /// store's calendar. Fetched only when a duplicate day needs it.
+    private func hydrationEntryOzByDay() throws -> [Date: [Double]] {
+        var result: [Date: [Double]] = [:]
+        for entry in try modelContext.fetch(FetchDescriptor<HydrationEntry>()) {
+            result[calendar.startOfDay(for: entry.date), default: []].append(entry.effectiveOz)
+        }
+        return result
     }
 
     /// Field-by-field merge favoring non-nil values, summing counters, and

@@ -45,7 +45,8 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
         ).isEmpty == false) || graceCovered
 
         let fastingDone = (log?.fastEnd != nil) || graceCovered
-        let hydrationDone = ((log?.waterOz ?? 0) >= hydrationTarget(for: asOf, calendar: cal)) || graceCovered
+        let hydrationDone = ((log?.waterOz ?? 0) >= hydrationTarget(for: asOf, calendar: cal,
+                                                                    modelContext: modelContext)) || graceCovered
         let learningDone = ProtocolRules.learningDone(log: log) || graceCovered
 
         var completed = 0
@@ -62,10 +63,12 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
     // @MainActor because loadCached() caches in a main-actor static; the only
     // caller (make) is already @MainActor.
     @MainActor
-    private static func hydrationTarget(for date: Date, calendar: Calendar) -> Double {
+    private static func hydrationTarget(for date: Date, calendar: Calendar, modelContext: ModelContext) -> Double {
         // try? justified - bundled resource; on failure ProtocolRules falls
         // back to the 64oz floor so the surface renders rather than breaking.
         let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
-        return ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: calendar)
+        // Raised by the day's recorded training, like every other surface.
+        return ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: calendar,
+                                                modelContext: modelContext)
     }
 }

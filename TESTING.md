@@ -125,6 +125,8 @@ PersonalOptimizationTests/
 │   ├── ScheduleServiceTests.swift
 │   ├── FastingServiceTests.swift
 │   ├── HydrationServiceTests.swift
+│   ├── HydrationRulesTests.swift         # pure: training adjustment by effort (cap 48, only workouts known that day), raised target and range, note copy, day-total reconcile and duplicate-row merge rules
+│   ├── HydrationTotalsTests.swift        # effort-raised targets on Hydration, tally, streak and trend history (unchanged without records), reconciling waterOz with entries, entry-aware dedupe that keeps the same row on every device, electrolytes as one bottle, basketball water logged live with undo
 │   ├── NutritionMathTests.swift          # pure macro/target/summary math
 │   ├── NutritionServiceTests.swift       # JST day boundary, targets history, HealthKit delete-then-rewrite
 │   ├── InBodyCoachTests.swift            # scan comparison, coach verdict bands, import, RIR backup, V12 migration
