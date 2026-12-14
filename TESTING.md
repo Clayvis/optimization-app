@@ -27,9 +27,13 @@ The active checkout on this Mac is `~/Developer/optimization-app`. The previous
 Desktop location links to it. Keep the active checkout outside iCloud-managed
 Desktop/Documents folders: Xcode's file coordination stalled on the cloud copy.
 
-Local verification uses Xcode 26.6 and the iPhone 17 Pro / iOS 26.5 simulator.
-CI remains pinned to its version below. After installing Xcode, complete its
-first-launch setup, install the simulator runtime, and select Xcode under
+Local verification uses Xcode 27.2 (iOS and watchOS 27.2 SDKs), the version
+CI pins below. Building with the iOS 27 SDK is what lets the app resize on the
+iPhone Duo's inner display; an app built with the iOS 26 SDK is shown
+centered there with empty space around it. After installing Xcode, accept its
+license (`sudo xcodebuild -license accept`; until then xcodebuild, xcrun and
+simctl refuse to run), complete its first-launch setup, install the iOS 27.2
+simulator runtime (it includes an "iPhone Duo" device), and select Xcode under
 Settings > Locations > Command Line Tools. If macOS requests developer-tool
 authorization, complete that system dialog before running hosted tests.
 
@@ -40,7 +44,7 @@ xcodebuild -version
 xcodebuild test \
   -project PersonalOptimization.xcodeproj \
   -scheme PersonalOptimization \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' \
   -parallel-testing-enabled NO \
   CODE_SIGNING_ALLOWED=NO \
   COMPILER_INDEX_STORE_ENABLE=NO
@@ -349,9 +353,14 @@ For v1, use `#Preview` macros with seeded data and visually verify on simulator.
 ## CI Integration
 
 GitHub Actions runs `.github/workflows/ios-ci.yml` on every pull request to
-`main`, every push to `main`, and manual dispatch. The workflow pins the
-generally available `macos-26` runner to Xcode 26.4.1 and tests against the
-iPhone 17 Pro / iOS 26.4.1 simulator. It runs schema parity, asset validation,
+`main`, every push to `main` or a `claude/**` branch, and manual dispatch.
+The job runs on the `xcode-27` image (the `macos-26` image has no Xcode 27),
+selects `/Applications/Xcode_27.2.app` (the image's default is 27.1), and
+tests against the iPhone 18 Pro / iOS 27.2 simulator. That image has no
+iPhone 17 Pro. Xcode Cloud must also build with Xcode 27.1 or later
+(App Store Connect > Xcode Cloud > the workflow's Environment) for TestFlight
+builds to fill the Duo's inner display. The `xcodeVersion` in project.yml
+only stamps the generated project; it does not pick the toolchain. It runs schema parity, asset validation,
 the full unit suite, code coverage, and the repository's zero-warning policy.
 The `.xcresult` bundle and complete build log are retained for 14 days.
 
