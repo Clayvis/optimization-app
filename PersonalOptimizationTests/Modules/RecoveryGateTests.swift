@@ -319,6 +319,53 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(withLoad.recommendation, .normal)
     }
 
+    /// Effort records with load 300 each (effort 6 x 50 min): four 8-20 days
+    /// ago and three 1-5 days ago, so the week before `asOf` is a spike.
+    private func seedSpike(asOf: Date) throws {
+        let c = cal()
+        let effort = WorkoutEffortService(modelContext: context, calendar: c)
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20] {
+            let day = try XCTUnwrap(c.date(byAdding: .day, value: -daysAgo, to: c.startOfDay(for: asOf)))
+            let start = day.addingTimeInterval(9 * 3600)
+            try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,
+                                                                end: start.addingTimeInterval(50 * 60),
+                                                                userEffort: 6))
+        }
+    }
+
+    func test_withTrainingLoad_appliesTheLoadRuleFromEffortRecords() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = try XCTUnwrap(cal().date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        try seedSpike(asOf: asOf)
+        // Today's own workout is not part of the readiness check.
+        let today = cal().startOfDay(for: asOf).addingTimeInterval(6 * 3600)
+        try WorkoutEffortService(modelContext: context, calendar: cal()).record(
+            WorkoutEffortService.SessionInput(activity: .basketball, origin: .phone, start: today,
+                                              end: today.addingTimeInterval(90 * 60), userEffort: 9))
+
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        let summary = try XCTUnwrap(loaded.trainingLoad)
+        XCTAssertEqual(summary.acuteLoad, 900, accuracy: 1e-9)
+        XCTAssertEqual(summary.chronicWeeklyLoad, 525, accuracy: 1e-9)
+        XCTAssertTrue(summary.isSpike)
+        let d = loaded.evaluateDetailed(profile: profile, asOf: asOf)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.reason, "Training load this week is 1.7x your 4-week average.")
+        XCTAssertEqual(gate.evaluate(profile: profile, asOf: asOf).recommendation, .normal,
+                       "The plain gate ignores load")
+    }
+
+    func test_withTrainingLoad_withoutRecordsMatchesThePlainGate() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = Date()
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        XCTAssertEqual(loaded.trainingLoad?.hasHistory, false)
+        XCTAssertEqual(loaded.evaluateDetailed(profile: profile, asOf: asOf),
+                       gate.evaluateDetailed(profile: profile, asOf: asOf))
+    }
+
     func test_trainingLoad_neverOverridesRecoveryMarkerRules() throws {
         let profile = UserProfile()
         context.insert(profile)

@@ -41,10 +41,17 @@ struct CoachContextV2: Sendable {
     /// weekly question card or fills in the Settings questionnaire.
     var personaBlock: String = ""
 
+    /// One line of training load (effort x minutes): 7-day load, 4-week
+    /// average, ratio and flag, yesterday's load. Empty without effort records.
+    var trainingLoadNote: String = ""
+
     var summaryForPrompt: String {
         var lines: [String] = []
         lines.append("=== Today snapshot ===")
         lines.append(today.summaryForPrompt)
+        if !trainingLoadNote.isEmpty {
+            lines.append(trainingLoadNote)
+        }
         lines.append("")
         lines.append("=== Historical context ===")
         lines.append(historical.summaryForPrompt)

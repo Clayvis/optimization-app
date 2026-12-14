@@ -14,6 +14,8 @@ struct BasketballSessionView: View {
     @State private var achillesScore: Int = 5
     @State private var ended = false
     @State private var liveMetrics: LiveWorkoutMetrics?
+    /// Optional 1-10 rating chosen before ending; nil means skipped.
+    @State private var effortRating: Int?
 
     private var achillesCheckInEnabled: Bool {
         profiles.first?.achillesCheckInEnabled ?? true
@@ -29,7 +31,7 @@ struct BasketballSessionView: View {
         }
         .navigationTitle("Basketball")
         .task { resumeIfActive() }
-        .onDisappear { liveMetrics?.end() }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: ended)
     }
 
@@ -119,6 +121,8 @@ struct BasketballSessionView: View {
                 }
             }
 
+            EffortRatingSection(effort: $effortRating, identifier: "basketball.effort")
+
             Section {
                 Button(role: .destructive) {
                     Task { await endWorkout(session: session, service: service) }
@@ -163,6 +167,7 @@ struct BasketballSessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: "Basketball", at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -178,17 +183,21 @@ struct BasketballSessionView: View {
         // back to a MET estimate from body weight for phone-only sessions.
         await liveMetrics?.refreshOnce()
         let elapsedMinutes = end.timeIntervalSince(startedAt) / 60
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .basketball),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: elapsedMinutes
         )
+        // Average and max heart rate and zone minutes come from Health's
+        // readings for the whole game once the session saves.
+        let effort = SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
         do {
             try service.endSession(session,
-                                          endTime: end,
-                                          achillesPostScore: achillesCheckInEnabled ? achillesScore : nil,
-                                          hydrationOz: hydrationOz,
-                                          estimatedCalories: kcal)
+                                   endTime: end,
+                                   achillesPostScore: achillesCheckInEnabled ? achillesScore : nil,
+                                   hydrationOz: hydrationOz,
+                                   estimatedCalories: energy?.kcal,
+                                   effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()

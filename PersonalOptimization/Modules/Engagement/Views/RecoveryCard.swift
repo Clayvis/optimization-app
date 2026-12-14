@@ -25,7 +25,11 @@ struct RecoveryCard: View {
 
     private func recompute() {
         guard let profile = profiles.first else { detail = nil; return }
-        detail = RecoveryGate(modelContext: modelContext).evaluateDetailed(profile: profile)
+        let now = Date()
+        detail = RecoveryGate.withTrainingLoad(modelContext: modelContext,
+                                               timezone: UserCalendar.timezone(modelContext: modelContext),
+                                               asOf: now)
+            .evaluateDetailed(profile: profile, asOf: now)
     }
 
     private func card(_ d: RecoveryDetail) -> some View {

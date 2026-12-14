@@ -186,7 +186,7 @@ final class FailingHealthKitService: HealthKitServiceProtocol, @unchecked Sendab
                      start: Date,
                      end: Date,
                      totalEnergyBurnedKcal: Double?,
-                     totalDistanceMeters: Double?) async throws {
+                     totalDistanceMeters: Double?) async throws -> HKWorkout? {
         lock.withLock { _callCount += 1 }
         throw FailingError.simulated
     }

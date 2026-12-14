@@ -33,11 +33,19 @@ final class BasketballService {
     /// Closes the session and writes check-in fields. Also stamps the DailyLog with
     /// today's Achilles score so the cross-pillar dashboard surfaces it.
     /// HealthKit write is dispatched fire-and-forget via SessionLifecycleService.
+    ///
+    /// With `effort` (the phone end flow), the session's WorkoutEffortRecord is
+    /// saved with the ledger entry (linked through the event's `sourceID`), the
+    /// user's rating goes to Health with the workout, and the returned task
+    /// then stores Health's average and max heart rate and the zone minutes on
+    /// the session. Tests await the task.
+    @discardableResult
     func endSession(_ session: BasketballSession,
                     endTime: Date,
                     achillesPostScore: Int?,
                     hydrationOz: Double,
-                    estimatedCalories: Double? = nil) throws {
+                    estimatedCalories: Double? = nil,
+                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
         session.endTime = endTime
         session.achillesPostScore = achillesPostScore
         session.hydrationOz = hydrationOz
@@ -47,7 +55,12 @@ final class BasketballService {
         let dailyLog = DailyLogStore(modelContext: modelContext, calendar: cal).upsert(for: session.date)
         if let achillesPostScore { dailyLog.achillesPain = achillesPostScore }
         let day = cal.startOfDay(for: session.date)
-        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .basketball))
+        let sourceID = UUID()
+        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .basketball, sourceID: sourceID))
+        let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit, calendar: cal)
+        let window = SessionEffortWindow(activity: .basketball, title: "Basketball", start: session.startTime,
+                                         end: endTime, sessionRef: sourceID.uuidString)
+        if let effort { recorder.recordEnd(window, input: effort) }
 
         // Bridge in-session hydration into the global hydration ledger so the
         // Hydration tab + streaks reflect water consumed during basketball.
@@ -88,12 +101,20 @@ final class BasketballService {
             end: endTime,
             totalEnergyKcal: estimatedCalories,
             totalDistanceMeters: nil,
+            userEffort: effort?.userEffort,
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
         #if os(iOS)
         WorkoutLiveActivityController.dismissAllSync()
         #endif
+        guard let effort else { return nil }
+        return recorder.enrichLater(window, input: effort) { heartRate in
+            if let average = heartRate.averageBPM { session.avgHR = average }
+            if let max = heartRate.maxBPM { session.maxHR = max }
+            let zones = TrainingLoadPresentation.zoneMinutes(heartRate.zoneSeconds)
+            if !zones.isEmpty { session.hrZoneMinutes = zones }
+        }
     }
 
     /// Active session = endTime equals startTime (placeholder set by startSession).

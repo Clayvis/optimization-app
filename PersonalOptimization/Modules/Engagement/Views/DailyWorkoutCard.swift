@@ -162,7 +162,8 @@ struct DailyWorkoutCard: View {
         }
         .task(id: now) {
             if let profile = profiles.first {
-                let detail = RecoveryGate(modelContext: modelContext, timezone: calendar.timeZone)
+                let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext, timezone: calendar.timeZone,
+                                                           asOf: now)
                     .evaluateDetailed(profile: profile, asOf: now)
                 recovery = detail.hasData ? detail.recommendation : .normal
             }

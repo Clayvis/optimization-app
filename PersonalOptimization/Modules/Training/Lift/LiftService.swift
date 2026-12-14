@@ -259,16 +259,27 @@ final class LiftService {
     /// Closes the session, recomputing totalVolumeLbs and writing duration/avgHR.
     /// HealthKit write is dispatched fire-and-forget via SessionLifecycleService;
     /// HK failures never propagate here so the UI can update cleanly.
+    ///
+    /// With `effort` (the phone end flow), the session's WorkoutEffortRecord is
+    /// saved with it, the user's rating goes to Health with the workout, and
+    /// the returned task then reads the session's heart rate from Health and
+    /// stores the real average in `avgHR` (it never waits on Health first).
+    /// Tests await the task; production ignores it.
+    @discardableResult
     func endSession(_ session: LiftSession,
                     durationMinutes: Int,
                     avgHR: Int? = nil,
-                    estimatedCalories: Double? = nil) throws {
+                    estimatedCalories: Double? = nil,
+                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
         guard durationMinutes > 0 else { throw LiftServiceError.invalidSet }
-        guard session.durationMinutes == 0 else { return }
+        guard session.durationMinutes == 0 else { return nil }
         let prescriptions = try modelContext.fetch(FetchDescriptor<PrescribedWorkout>())
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone.current
         let day = cal.startOfDay(for: session.date)
+        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
+        let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit)
+        var window: SessionEffortWindow?
         try modelContext.transaction {
             session.totalVolumeLbs = LiftService.totalVolume(session: session)
             session.durationMinutes = durationMinutes
@@ -278,25 +289,39 @@ final class LiftService {
                     prescription.status = .completed
                 }
             }
-            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift))
+            if effort != nil, session.sessionID == nil {
+                // Rows from before SchemaV13 get an identity so the record can point at them.
+                session.sessionID = UUID()
+            }
+            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift, sourceID: session.sessionID))
+            if let effort, let ref = session.sessionID?.uuidString {
+                let sessionWindow = SessionEffortWindow(activity: .lift, title: session.template,
+                                                        start: session.date, end: end, sessionRef: ref)
+                recorder.recordEnd(sessionWindow, input: effort)
+                window = sessionWindow
+            }
             try modelContext.save()
         }
         CompletionHistoryWriter.record(domain: .workout, at: session.date, modelContext: modelContext)
         logger.info("Ended \(session.template, privacy: .public) volume=\(session.totalVolumeLbs, privacy: .public) lbs duration=\(durationMinutes, privacy: .public) min")
 
-        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
         SessionLifecycleService.shared.dispatchHealthKitWorkout(
             activityType: .functionalStrengthTraining,
             start: session.date,
             end: end,
             totalEnergyKcal: estimatedCalories,
             totalDistanceMeters: nil,
+            userEffort: effort?.userEffort,
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
         #if os(iOS)
         WorkoutLiveActivityController.dismissAllSync()
         #endif
+        guard let effort, let window else { return nil }
+        return recorder.enrichLater(window, input: effort) { heartRate in
+            if let average = heartRate.averageBPM { session.avgHR = average }
+        }
     }
 
     /// Pure volume aggregator: sum of (weightLbs * reps) across all sets in all exercises.

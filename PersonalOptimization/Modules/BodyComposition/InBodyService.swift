@@ -48,7 +48,8 @@ enum InBodyService {
 
     static func guidance(context: ModelContext, profile: UserProfile?, asOf: Date) -> [MuscleGuidance] {
         let calendar = UserCalendar.current(modelContext: context)
-        let recovery = profile.map { RecoveryGate(modelContext: context, timezone: calendar.timeZone)
+        let recovery = profile.map { RecoveryGate.withTrainingLoad(modelContext: context, timezone: calendar.timeZone,
+                                                                   asOf: asOf)
             .evaluateDetailed(profile: $0, asOf: asOf) }
         let restricted = profile?.restrictionsCSV.lowercased().contains("achilles") == true
             || (recovery?.reason.lowercased().contains("achilles") == true)

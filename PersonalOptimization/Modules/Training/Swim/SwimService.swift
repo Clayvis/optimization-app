@@ -59,10 +59,17 @@ final class SwimService {
         try modelContext.save()
     }
 
+    /// Closes the session and writes the workout ledger. With `effort` (the
+    /// phone end flow), the session's WorkoutEffortRecord is saved with the
+    /// ledger entry (linked through the event's `sourceID`), the user's rating
+    /// goes to Health with the workout, and the returned task then stores the
+    /// real average heart rate from Health in `avgHR`. Tests await the task.
+    @discardableResult
     func endSession(_ session: SwimSession,
                     durationMinutes: Int,
                     avgHR: Int? = nil,
-                    estimatedCalories: Double? = nil) throws {
+                    estimatedCalories: Double? = nil,
+                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
         session.durationMinutes = durationMinutes
         session.avgHR = avgHR
         if session.waterType == .pool {
@@ -72,24 +79,34 @@ final class SwimService {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone.current
         let day = cal.startOfDay(for: session.date)
-        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .swim))
+        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
+        let sourceID = UUID()
+        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .swim, sourceID: sourceID))
+        let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit)
+        let window = SessionEffortWindow(activity: .swim, title: "Swim", start: session.date, end: end,
+                                         sessionRef: sourceID.uuidString)
+        if let effort { recorder.recordEnd(window, input: effort) }
         try modelContext.save()
         CompletionHistoryWriter.record(domain: .workout, at: session.date, modelContext: modelContext)
         logger.info("Ended swim session laps=\(session.laps, privacy: .public) meters=\(session.totalMeters, privacy: .public)")
 
-        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
         SessionLifecycleService.shared.dispatchHealthKitWorkout(
             activityType: .swimming,
             start: session.date,
             end: end,
             totalEnergyKcal: estimatedCalories,
             totalDistanceMeters: session.totalMeters,
+            userEffort: effort?.userEffort,
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
         #if os(iOS)
         WorkoutLiveActivityController.dismissAllSync()
         #endif
+        guard let effort else { return nil }
+        return recorder.enrichLater(window, input: effort) { heartRate in
+            if let average = heartRate.averageBPM { session.avgHR = average }
+        }
     }
 
     /// Active session = durationMinutes == 0 (placeholder until end).

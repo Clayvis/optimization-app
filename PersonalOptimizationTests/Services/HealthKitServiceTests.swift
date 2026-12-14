@@ -26,14 +26,18 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         }
     }
 
+    /// Records the call. Returns nil: tests cannot build an HKWorkout without
+    /// the deprecated initializers, so the related-effort save is not reached.
+    @discardableResult
     func saveWorkout(activityType: HKWorkoutActivityType,
                      start: Date,
                      end: Date,
                      totalEnergyBurnedKcal: Double?,
-                     totalDistanceMeters: Double?) async throws {
+                     totalDistanceMeters: Double?) async throws -> HKWorkout? {
         lock.withLock {
             _savedWorkouts.append((activityType, start, end, totalEnergyBurnedKcal, totalDistanceMeters))
         }
+        return nil
     }
 
     // MARK: - M4.2 Fetch surface stubs
@@ -269,7 +273,7 @@ final class FakeHealthKitServiceTests: XCTestCase {
 private final class MinimalHealthKitService: HealthKitServiceProtocol, @unchecked Sendable {
     func requestAuthorization() async throws -> Bool { false }
     func saveWorkout(activityType: HKWorkoutActivityType, start: Date, end: Date,
-                     totalEnergyBurnedKcal: Double?, totalDistanceMeters: Double?) async throws {}
+                     totalEnergyBurnedKcal: Double?, totalDistanceMeters: Double?) async throws -> HKWorkout? { nil }
     func fetchLatestQuantity(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit,
                              on date: Date) async throws -> Double? { nil }
     func fetchSumQuantity(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit,

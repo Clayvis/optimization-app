@@ -193,7 +193,11 @@ struct DailyProgressBars: View {
     /// low readiness drops it to a winnable restore goal.
     private func loadReadiness() {
         guard let profile = profiles.first else { return }
-        let detail = RecoveryGate(modelContext: modelContext).evaluateDetailed(profile: profile)
+        let now = Date()
+        let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext,
+                                                   timezone: UserCalendar.timezone(modelContext: modelContext),
+                                                   asOf: now)
+            .evaluateDetailed(profile: profile, asOf: now)
         // No same-day readiness signal (HRV / RHR / sleep / achilles): keep the
         // full stretch goal. Never assert a verdict from a purely historical
         // baseline, which would ease the goal on a day with nothing logged.

@@ -4,11 +4,15 @@ import os
 
 protocol HealthKitServiceProtocol: AnyObject, Sendable {
     func requestAuthorization() async throws -> Bool
+    /// Saves a workout this app logged. Returns the saved workout (nil when
+    /// HealthKit did not hand it back) so samples such as the user's effort
+    /// rating can be related to it.
+    @discardableResult
     func saveWorkout(activityType: HKWorkoutActivityType,
                      start: Date,
                      end: Date,
                      totalEnergyBurnedKcal: Double?,
-                     totalDistanceMeters: Double?) async throws
+                     totalDistanceMeters: Double?) async throws -> HKWorkout?
 
     // M4.2 — Fetch surface. Returns nil when unauthorized or no samples.
     // Never throws on missing data; only on HealthKit framework errors.
@@ -260,11 +264,12 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         return status == .sharingAuthorized
     }
 
+    @discardableResult
     func saveWorkout(activityType: HKWorkoutActivityType,
                      start: Date,
                      end: Date,
                      totalEnergyBurnedKcal: Double?,
-                     totalDistanceMeters: Double?) async throws {
+                     totalDistanceMeters: Double?) async throws -> HKWorkout? {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = activityType
 
@@ -308,8 +313,9 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         }
 
         try await builder.endCollection(at: end)
-        _ = try await builder.finishWorkout()
+        let workout = try await builder.finishWorkout()
         logger.info("Saved \(activityType.rawValue, privacy: .public) workout to HealthKit")
+        return workout
     }
 
     // MARK: - Nutrition (Nutrition module, Phase 1)

@@ -31,6 +31,20 @@ struct RecoveryGate {
         self.trainingLoad = trainingLoad
     }
 
+    /// The gate for a readiness check on `date`: recovery markers plus the
+    /// training load before that day (WorkoutEffortService, today excluded),
+    /// so the load rule can downgrade. Use this wherever the app evaluates
+    /// recovery for today.
+    static func withTrainingLoad(modelContext: ModelContext,
+                                 timezone: TimeZone,
+                                 asOf date: Date) -> RecoveryGate {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timezone
+        let load = WorkoutEffortService(modelContext: modelContext, calendar: calendar)
+            .summary(asOf: date, includeToday: false)
+        return RecoveryGate(modelContext: modelContext, timezone: timezone, trainingLoad: load)
+    }
+
     /// Evaluates today's recovery and returns a recommendation + reason.
     /// Pure read; does not mutate state. Thin wrapper over `evaluateDetailed`.
     func evaluate(profile: UserProfile, asOf date: Date = Date()) -> RecoveryStatus {

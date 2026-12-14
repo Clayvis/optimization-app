@@ -134,6 +134,8 @@ PersonalOptimizationTests/
 │   ├── LiftServiceTests.swift            # set logging, prefill, suggestion-to-session linking, backup of session identity, workouts built as you go, repeats, quick picks
 │   ├── TrainingLoadTests.swift           # pure effort engine: max/resting HR, HRR zones, gap cap, effort basis, acute/chronic ratio and flags, duplicate grouping, copy
 │   ├── WorkoutEffortServiceTests.swift   # effort records: writes, Health enrichment, reconcile supersedes (never deletes), load summary, HR profile from records, DailyLog and date of birth
+│   ├── SessionEffortCaptureTests.swift   # phone session end (lift, swim, basketball, custom): record saved with the session, Health average/max/zones after, estimates never stored as measured, rating sent with the Health workout
+│   ├── TrainingLoadPresentationTests.swift # load line in plain words, effort and heart-rate text, zone bar and basketball zone minutes, weekly buckets, session-to-record matching, strength without sets
 │   ├── RecoveryGateTests.swift           # recovery thresholds plus the training-load downgrade (spike, heavy yesterday with HRV below baseline)
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
 │   ├── BiomarkerParserTests.swift

@@ -685,6 +685,8 @@ Health imports (WorkoutImportService) write or refresh one record per HKWorkout 
 
 JSON backup: `workoutEffortRecords` (superseded rows included). Older backups without the key restore and leave current records untouched.
 
+Phone sessions (stage 2, no model change). Ending a lift, swim, basketball or custom activity on the phone (with the optional 1-10 effort rating) saves the session's WorkoutEffortRecord in the same save as the session (origin phone, `sessionRef` = LiftSession.sessionID, else the WorkoutEvent's `sourceID`). The typed services now set `WorkoutEvent.sourceID` (lift: the session's `sessionID`; swim, basketball, custom: a new UUID shared with the record). Heart rate is then read from Health for the session window: the session's `avgHR` is Health's average for the whole session (never the last sample; nil when Health has no readings), basketball also gets `maxHR` and `hrZoneMinutes` ("zone1"-"zone5", whole minutes by % heart-rate reserve, the record's zones), and the record gets average, max and zone seconds. The record's `activeKcal` is measured energy only; a MET estimate stays on the session row (`CustomActivitySession.caloriesKcal`) and the Health workout as before. The phone record keeps `hkWorkoutUUID` nil so it still merges with the same workout imported from Apple's Workout app. Watch callers pass no effort input yet and write no record (stage 3).
+
 ## Schema Versioning
 
 From M1, all schemas use `VersionedSchema`:

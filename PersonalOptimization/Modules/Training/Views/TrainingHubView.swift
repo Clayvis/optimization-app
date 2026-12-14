@@ -117,12 +117,30 @@ private struct InProgressBanner: View {
 
 /// Master metric for the tab: sessions completed this week, with a 7-day dot
 /// strip and stat chips. Counts only finished sessions; no invented targets,
-/// the dots just show which days actually had work.
+/// the dots just show which days actually had work. Below them, the training
+/// load of the last 7 days against the user's usual, in plain words.
 private struct WeekAtAGlanceCard: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var lifts: [LiftSession]
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
+
+    /// "Load 1,240 in the last 7 days, higher than usual", nil without
+    /// recent effort records.
+    private var loadLine: String? {
+        let now = Date()
+        let calendar = UserCalendar.current(modelContext: modelContext)
+        let since = calendar.date(byAdding: .day, value: -(TrainingLoad.chronicDays + 1),
+                                  to: calendar.startOfDay(for: now)) ?? now
+        let recent = WorkoutEffortService.collapsingDuplicates(effortRecords.filter { $0.startDate >= since })
+        let summary = TrainingLoad.summary(
+            sessions: recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) },
+            asOf: now, calendar: calendar)
+        return TrainingLoadPresentation.weekLine(summary)
+    }
 
     var body: some View {
         let cal = Calendar.current
@@ -177,6 +195,13 @@ private struct WeekAtAGlanceCard: View {
                                  tint: Theme.ai)
                     }
                 }
+            }
+
+            if let loadLine {
+                Label(loadLine, systemImage: "gauge.with.dots.needle.67percent")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("train.weekLoad")
             }
         }
         .padding()
@@ -405,10 +430,13 @@ private struct ActivityTile<Destination: View>: View {
 // MARK: - Today's log
 
 private struct TodaysSessionsCard: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var lifts: [LiftSession]
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
 
     private struct Row: Identifiable {
         let id: PersistentIdentifier
@@ -417,51 +445,83 @@ private struct TodaysSessionsCard: View {
         let title: String
         let detail: String
         let date: Date
+        /// Effort and heart rate from the session's effort record, when one exists.
+        var effortLine: String?
+        var zoneSeconds: [Double] = []
     }
 
     private var rows: [Row] {
-        let cal = Calendar.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let today = cal.startOfDay(for: Date())
+        let records = todaysRecords(calendar: cal, today: today)
+        let keys = records.map { TrainingLoadPresentation.RecordKey(activity: $0.activity, start: $0.startDate,
+                                                                    sessionRef: $0.sessionRef) }
+        func withEffort(_ row: Row, sessionRef: String?, activity: WorkoutEffortActivity, start: Date) -> Row {
+            guard let index = TrainingLoadPresentation.matchRecord(sessionRef: sessionRef, activity: activity,
+                                                                    start: start, in: keys) else { return row }
+            let record = records[index]
+            var out = row
+            out.effortLine = TrainingLoadPresentation.sessionEffortLine(effort: record.effortScore,
+                                                                        basis: record.loadBasis,
+                                                                        averageHR: record.avgHR,
+                                                                        maxHR: record.maxHR)
+            out.zoneSeconds = record.zoneSeconds
+            return out
+        }
         var out: [Row] = []
 
         for s in lifts where cal.isDate(s.date, inSameDayAs: today) && s.durationMinutes > 0 {
-            out.append(Row(id: s.persistentModelID,
-                           icon: "dumbbell.fill",
-                           tint: Theme.kurenai,
-                           title: s.template,
-                           detail: "\(Int(s.totalVolumeLbs)) lbs · \(s.durationMinutes) min",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "dumbbell.fill",
+                                      tint: Theme.kurenai,
+                                      title: s.template,
+                                      detail: "\(Int(s.totalVolumeLbs)) lbs · \(s.durationMinutes) min",
+                                      date: s.date),
+                                  sessionRef: s.sessionID?.uuidString, activity: .lift, start: s.date))
         }
         for s in bball where cal.isDate(s.date, inSameDayAs: today) && s.endTime > s.startTime {
             let mins = Int(s.endTime.timeIntervalSince(s.startTime) / 60)
-            out.append(Row(id: s.persistentModelID,
-                           icon: "basketball.fill",
-                           tint: Theme.kin,
-                           title: "Basketball",
-                           detail: "\(mins) min · achilles \(s.achillesPostScore.map(String.init) ?? "n/a")",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "basketball.fill",
+                                      tint: Theme.kin,
+                                      title: "Basketball",
+                                      detail: "\(mins) min · achilles \(s.achillesPostScore.map(String.init) ?? "n/a")",
+                                      date: s.date),
+                                  sessionRef: nil, activity: .basketball, start: s.startTime))
         }
         for s in swims where cal.isDate(s.date, inSameDayAs: today) && s.durationMinutes > 0 {
-            out.append(Row(id: s.persistentModelID,
-                           icon: "figure.pool.swim",
-                           tint: Theme.ai,
-                           title: "Swim",
-                           detail: "\(Int(s.totalMeters)) m · \(s.durationMinutes) min",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "figure.pool.swim",
+                                      tint: Theme.ai,
+                                      title: "Swim",
+                                      detail: "\(Int(s.totalMeters)) m · \(s.durationMinutes) min",
+                                      date: s.date),
+                                  sessionRef: nil, activity: .swim, start: s.date))
         }
         for s in customs where cal.isDate(s.date, inSameDayAs: today) {
             var detail = "\(s.durationMinutes) min"
             if let meters = s.distanceMeters, meters > 0 {
                 detail = String(format: "%.1f km · ", meters / 1000) + detail
             }
-            out.append(Row(id: s.persistentModelID,
-                           icon: "figure.run",
-                           tint: Theme.matcha,
-                           title: s.templateName,
-                           detail: detail,
-                           date: s.date))
+            let row = Row(id: s.persistentModelID,
+                          icon: "figure.run",
+                          tint: Theme.matcha,
+                          title: s.templateName,
+                          detail: detail,
+                          date: s.date)
+            out.append(s.durationMinutes > 0
+                       ? withEffort(row, sessionRef: nil, activity: .custom, start: s.date)
+                       : row)
         }
         return out.sorted { $0.date > $1.date }
+    }
+
+    /// Today's live effort records, one per workout.
+    private func todaysRecords(calendar: Calendar, today: Date) -> [WorkoutEffortRecord] {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let todays = effortRecords.filter { $0.startDate >= today && $0.startDate < tomorrow }
+            .sorted { $0.startDate < $1.startDate }
+        return WorkoutEffortService.collapsingDuplicates(todays)
     }
 
     var body: some View {
@@ -485,6 +545,9 @@ private struct TodaysSessionsCard: View {
                             Text(row.detail)
                                 .font(.caption)
                                 .foregroundStyle(Theme.textSecondary)
+                            if let effortLine = row.effortLine {
+                                SessionEffortSummary(line: effortLine, zoneSeconds: row.zoneSeconds)
+                            }
                         }
                         Spacer()
                         Image(systemName: "checkmark.circle.fill")

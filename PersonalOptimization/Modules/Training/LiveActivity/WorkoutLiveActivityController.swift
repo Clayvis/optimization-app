@@ -18,7 +18,12 @@ final class WorkoutLiveActivityController {
     private let _start: StartActivity
     private let _update: UpdateActivities
     private let _endAll: EndAllActivities
-    private var activeIDs: [String] = []
+    /// Activity id per session (workout type and start date), so resuming a
+    /// session keeps its activity instead of stacking another one.
+    private var activeIDs: [String: String] = [:]
+    /// Sessions whose start request is in flight; a second request for the
+    /// same session during that await starts nothing.
+    private var pendingKeys: Set<String> = []
 
     init(
         start: @escaping StartActivity = WorkoutLiveActivityController.liveStart,
@@ -32,14 +37,22 @@ final class WorkoutLiveActivityController {
 
     // MARK: - Instance API (testable)
 
+    /// Starts the Live Activity for one session, once. A session is its
+    /// workout type and start date: asking again (resume, a rebuilt view)
+    /// returns the tracked activity instead of starting a duplicate.
     @discardableResult
     func startInstance(workoutType: String, startDate: Date = Date()) async -> String? {
+        let key = Self.sessionKey(workoutType: workoutType, startDate: startDate)
+        if let existing = activeIDs[key] { return existing }
+        guard !pendingKeys.contains(key) else { return nil }
+        pendingKeys.insert(key)
+        defer { pendingKeys.remove(key) }
         let attributes = WorkoutActivityAttributes(workoutType: workoutType, startDate: startDate)
         let initial = WorkoutActivityAttributes.State(elapsedSeconds: 0, primaryMetric: "—")
         let stale = startDate.addingTimeInterval(6 * 3600)
         do {
             if let id = try await _start(attributes, initial, stale) {
-                activeIDs.append(id)
+                activeIDs[key] = id
                 return id
             }
             return nil
@@ -47,6 +60,10 @@ final class WorkoutLiveActivityController {
             Logger.app.error("Workout live activity start failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
+    }
+
+    static func sessionKey(workoutType: String, startDate: Date) -> String {
+        "\(workoutType)|\(startDate.timeIntervalSinceReferenceDate)"
     }
 
     func updateInstance(elapsedSeconds: Int, primaryMetric: String) async {
@@ -84,6 +101,14 @@ final class WorkoutLiveActivityController {
 
     private static let liveStart: StartActivity = { attributes, state, stale in
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
+        // After a relaunch the tracked ids are gone, but the session's activity
+        // may still be on screen: reuse it.
+        let running = Activity<WorkoutActivityAttributes>.activities.first { activity in
+            activity.attributes.workoutType == attributes.workoutType
+                && activity.attributes.startDate == attributes.startDate
+                && (activity.activityState == .active || activity.activityState == .stale)
+        }
+        if let running { return running.id }
         let content = ActivityContent(state: state, staleDate: stale)
         let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
         return activity.id

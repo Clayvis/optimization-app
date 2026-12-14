@@ -95,4 +95,22 @@ final class WorkoutMetricsTests: XCTestCase {
         // Zero elapsed → estimate under 1 kcal → nil, not a junk 0-kcal row.
         XCTAssertNil(metrics.closingKcal(met: 6.5, weightLbs: 205, elapsedMinutes: 0))
     }
+
+    /// The effort record must never present the MET estimate as measured.
+    func test_closingEnergy_marksEstimates() throws {
+        let measured = try XCTUnwrap(WorkoutMetrics.closingEnergy(measuredKcal: 412, met: 5, weightLbs: 205,
+                                                                  elapsedMinutes: 60))
+        XCTAssertTrue(measured.isMeasured)
+        XCTAssertEqual(measured.kcal, 412)
+        XCTAssertEqual(measured.measuredKcal, 412)
+
+        let estimate = try XCTUnwrap(WorkoutMetrics.closingEnergy(measuredKcal: 0.4, met: 5, weightLbs: 205,
+                                                                  elapsedMinutes: 60))
+        XCTAssertFalse(estimate.isMeasured, "Under 1 kcal measured falls back to the estimate")
+        XCTAssertEqual(estimate.kcal, WorkoutMetrics.estimatedKcal(met: 5, weightLbs: 205, minutes: 60), accuracy: 0.001)
+        XCTAssertNil(estimate.measuredKcal, "An estimate has no measured value")
+
+        XCTAssertNil(WorkoutMetrics.closingEnergy(measuredKcal: nil, met: 5, weightLbs: nil, elapsedMinutes: 60))
+        XCTAssertNil(WorkoutMetrics.closingEnergy(measuredKcal: .nan, met: 5, weightLbs: 0, elapsedMinutes: 60))
+    }
 }

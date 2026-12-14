@@ -72,6 +72,66 @@ final class WorkoutLiveActivityControllerTests: XCTestCase {
         XCTAssertEqual(capturedMetric, "12 reps")
     }
 
+    /// Resuming a session (or rebuilding its screen) must not stack a second
+    /// Workout Live Activity for it.
+    func test_startInstance_sameSessionStartsOnce() async {
+        var startCount = 0
+        let controller = WorkoutLiveActivityController(
+            start: { _, _, _ in
+                startCount += 1
+                return "activity-\(startCount)"
+            },
+            update: { _, _ in },
+            endAll: { }
+        )
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = await controller.startInstance(workoutType: "Pull day", startDate: start)
+        let resumed = await controller.startInstance(workoutType: "Pull day", startDate: start)
+        XCTAssertEqual(first, "activity-1")
+        XCTAssertEqual(resumed, "activity-1", "The resume gets the running activity back")
+        XCTAssertEqual(startCount, 1)
+        XCTAssertEqual(controller.trackedActivityCount, 1)
+
+        let other = await controller.startInstance(workoutType: "Pull day", startDate: start.addingTimeInterval(3600))
+        XCTAssertEqual(other, "activity-2", "A different session gets its own activity")
+        XCTAssertEqual(controller.trackedActivityCount, 2)
+    }
+
+    func test_startInstance_afterEndAllStartsAgain() async {
+        var startCount = 0
+        let controller = WorkoutLiveActivityController(
+            start: { _, _, _ in
+                startCount += 1
+                return "activity-\(startCount)"
+            },
+            update: { _, _ in },
+            endAll: { }
+        )
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = await controller.startInstance(workoutType: "Swim", startDate: start)
+        await controller.endAllInstance()
+        let restarted = await controller.startInstance(workoutType: "Swim", startDate: start)
+        XCTAssertEqual(restarted, "activity-2")
+        XCTAssertEqual(startCount, 2)
+    }
+
+    func test_startInstance_failedStartCanBeRetried() async {
+        var attempts = 0
+        let controller = WorkoutLiveActivityController(
+            start: { _, _, _ in
+                attempts += 1
+                return attempts == 1 ? nil : "activity"
+            },
+            update: { _, _ in },
+            endAll: { }
+        )
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let none = await controller.startInstance(workoutType: "Lift", startDate: start)
+        let retried = await controller.startInstance(workoutType: "Lift", startDate: start)
+        XCTAssertNil(none)
+        XCTAssertEqual(retried, "activity")
+    }
+
     func test_endAllInstance_clearsTrackedIDs() async throws {
         var endCallCount = 0
         let controller = WorkoutLiveActivityController(

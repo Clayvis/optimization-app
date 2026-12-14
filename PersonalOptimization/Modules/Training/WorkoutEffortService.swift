@@ -160,7 +160,7 @@ final class WorkoutEffortService {
         guard live.count > 1 else { return 0 }
         let stamp = now()
         var superseded = 0
-        for group in TrainingLoad.duplicateGroups(candidates(live)) where !group.losers.isEmpty {
+        for group in TrainingLoad.duplicateGroups(Self.candidates(live)) where !group.losers.isEmpty {
             let winner = live[group.winner]
             let losers = group.losers.map { live[$0] }
             merge(losers, into: winner)
@@ -189,6 +189,13 @@ final class WorkoutEffortService {
             predicate: #Predicate { $0.supersededAt == nil && $0.startDate >= start && $0.startDate < end },
             sortBy: [SortDescriptor(\.startDate)]
         ))
+        return Self.collapsingDuplicates(records)
+    }
+
+    /// `records` (live rows) minus not-yet-reconciled duplicates: each
+    /// workout keeps the record `reconcile` would keep. Order is preserved.
+    /// Lets views that already hold a `@Query` result count each load once.
+    static func collapsingDuplicates(_ records: [WorkoutEffortRecord]) -> [WorkoutEffortRecord] {
         guard records.count > 1 else { return records }
         let winners = Set(TrainingLoad.duplicateGroups(candidates(records)).map(\.winner))
         return records.enumerated().filter { winners.contains($0.offset) }.map(\.element)
@@ -365,7 +372,7 @@ final class WorkoutEffortService {
         if replace || record[keyPath: keyPath] == nil { assign(record, keyPath, value) }
     }
 
-    private func candidates(_ records: [WorkoutEffortRecord]) -> [TrainingLoad.DedupeCandidate] {
+    private static func candidates(_ records: [WorkoutEffortRecord]) -> [TrainingLoad.DedupeCandidate] {
         records.enumerated().map { index, record in
             TrainingLoad.DedupeCandidate(key: index,
                                          activity: record.activity,

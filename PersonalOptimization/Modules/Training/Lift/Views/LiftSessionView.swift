@@ -35,6 +35,8 @@ struct LiftSessionView: View {
     @State private var completionCount: Int = 0
     @State private var showingTemplateEditor = false
     @State private var liveMetrics: LiveWorkoutMetrics?
+    /// Optional 1-10 rating chosen before ending; nil means skipped.
+    @State private var effortRating: Int?
     /// Exercises the user has logged before, offered as one-tap additions.
     @State private var quickPicks: [String] = []
 
@@ -78,7 +80,7 @@ struct LiftSessionView: View {
             }
         }
         .task { loadPreview() }
-        .onDisappear { liveMetrics?.end() }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
     }
 
@@ -285,6 +287,8 @@ struct LiftSessionView: View {
             Section {
                 volumeSummaryFooter(session: session)
             }
+
+            EffortRatingSection(effort: $effortRating, identifier: "lift.effort")
 
             Section {
                 Button(role: .destructive) {
@@ -505,6 +509,7 @@ struct LiftSessionView: View {
             startedAt = resumed.date
             reloadQuickPicks(service: service, session: resumed)
             beginLiveMetrics(from: resumed.date)
+            // Keyed by session: a resume reuses the activity already showing.
             Task {
                 _ = await WorkoutLiveActivityController.start(workoutType: templateName, startDate: startedAt)
             }
@@ -536,6 +541,7 @@ struct LiftSessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: templateName, at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -567,14 +573,17 @@ struct LiftSessionView: View {
         // HealthKit-measured energy (watch worn) wins; otherwise a MET
         // estimate from body weight so the Health workout isn't calorie-less.
         await liveMetrics?.refreshOnce()
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .lift),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: Double(durationMinutes)
         )
-        let avgHR = liveMetrics?.heartRateBPM.map { Int($0.rounded()) }
+        // avgHR comes from Health's readings for the whole session once it
+        // saves (the live strip only has the latest sample).
+        let effort = SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
         do {
-            try service.endSession(session, durationMinutes: durationMinutes, avgHR: avgHR, estimatedCalories: kcal)
+            try service.endSession(session, durationMinutes: durationMinutes,
+                                   estimatedCalories: energy?.kcal, effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()

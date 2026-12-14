@@ -106,6 +106,7 @@ struct InBodyProgressView: View {
                     Text("Uses completed lift sessions, logged RIR and matched-exercise performance. Nutrition and sleep/recovery context also feed the existing Coach. Unclassified exercises and missing RIR are not assumed to be hard sets.").font(.caption)
                 }
             }
+            TrainingLoadSection()
             Section("All scans") {
                 ForEach(scans) { scan in
                     Button { editing = scan } label: {

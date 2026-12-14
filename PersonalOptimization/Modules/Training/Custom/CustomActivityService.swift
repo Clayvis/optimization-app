@@ -138,32 +138,47 @@ final class CustomActivityService {
     }
 
     /// Closes the session and writes the workout ledger so streaks pick it up.
+    /// `caloriesKcal` is the measured or estimated figure for the session row
+    /// and the Health workout. With `effort` (the phone end flow), the
+    /// session's WorkoutEffortRecord is saved in the same transaction (linked
+    /// through the event's `sourceID`), the user's rating goes to Health with
+    /// the workout, and the returned task then stores the real average heart
+    /// rate from Health in `avgHR`. Tests await the task.
+    @discardableResult
     func endSession(_ session: CustomActivitySession,
                     durationMinutes: Int,
                     distanceMeters: Double? = nil,
                     intensity: String? = nil,
                     avgHR: Int? = nil,
                     caloriesKcal: Double? = nil,
-                    notes: String? = nil) throws {
+                    notes: String? = nil,
+                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
         // Duration is the persisted completion marker. Repeated taps / watch
         // delivery must not create another ledger entry or HealthKit workout.
-        guard session.durationMinutes == 0 else { return }
+        guard session.durationMinutes == 0 else { return nil }
+        let sourceID = UUID()
+        let minutes = max(1, durationMinutes)
+        let window = SessionEffortWindow(activity: .custom, title: session.templateName, start: session.date,
+                                         end: session.date.addingTimeInterval(TimeInterval(minutes) * 60),
+                                         sessionRef: sourceID.uuidString)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timezone
+        let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit, calendar: cal)
         // Save the session, credit, and history atomically. A failure restores
         // the unfinished session so the visible Retry can actually retry.
         do {
             try modelContext.transaction {
-                session.durationMinutes = max(1, durationMinutes)
+                session.durationMinutes = minutes
                 session.distanceMeters = distanceMeters
                 session.intensity = intensity
                 session.avgHR = avgHR
                 session.caloriesKcal = caloriesKcal
                 session.notes = notes
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = timezone
                 let day = cal.startOfDay(for: session.date)
-                modelContext.insert(WorkoutEvent(date: day, completed: true, source: .custom))
+                modelContext.insert(WorkoutEvent(date: day, completed: true, source: .custom, sourceID: sourceID))
                 let finishedAt = session.date.addingTimeInterval(TimeInterval(session.durationMinutes) * 60)
                 modelContext.insert(CompletionHistory(domain: .workout, timestamp: finishedAt))
+                if let effort { recorder.recordEnd(window, input: effort) }
             }
         } catch {
             modelContext.rollback()
@@ -182,8 +197,13 @@ final class CustomActivityService {
             end: end,
             totalEnergyKcal: caloriesKcal,
             totalDistanceMeters: distanceMeters,
+            userEffort: effort?.userEffort,
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
+        guard let effort else { return nil }
+        return recorder.enrichLater(window, input: effort) { heartRate in
+            if let average = heartRate.averageBPM { session.avgHR = average }
+        }
     }
 }

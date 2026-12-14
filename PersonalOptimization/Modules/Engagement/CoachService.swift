@@ -165,7 +165,11 @@ final class CoachService {
             + InBodyService.coachContext(context: modelContext, profile: profile, asOf: now())
         let recentInsightsBlock = recentInsightsSummary()
         let lapseNote = lapseStateNote()
-        let recoveryNote = recoveryStateNote(profile: profile)
+        // One load summary (before today) feeds both the coach line and the
+        // recovery verdict, so the prompt and the gate agree.
+        let trainingLoad = WorkoutEffortService(modelContext: modelContext, calendar: jstCalendar())
+            .summary(asOf: now(), includeToday: false)
+        let recoveryNote = recoveryStateNote(profile: profile, trainingLoad: trainingLoad)
         let personaBlock = PersonaService(modelContext: modelContext).promptContextBlock()
 
         return CoachContextV2(
@@ -183,8 +187,22 @@ final class CoachService {
             lapseStateNote: lapseNote,
             recoveryNote: recoveryNote,
             activeWorkoutNote: WorkoutPresenceService.shared.coachSummary,
-            personaBlock: personaBlock
+            personaBlock: personaBlock,
+            trainingLoadNote: Self.trainingLoadLine(trainingLoad)
         )
+    }
+
+    /// One context line: the 7-day load, the 4-week weekly average, the ratio
+    /// and its flag, yesterday's load, plus today's when the user already
+    /// trained. Empty when no workout has an effort record in the last 4 weeks
+    /// and none today.
+    static func trainingLoadLine(_ summary: TrainingLoad.Summary) -> String {
+        guard summary.hasHistory || summary.todayLoad > 0 else { return "" }
+        var line = TrainingLoad.coachSummary(summary)
+        if summary.todayLoad > 0 {
+            line += " Today so far \(TrainingLoad.loadText(summary.todayLoad))."
+        }
+        return line
     }
 
     /// Pulls the 3 most recent persisted CoachInsight rows and compresses
@@ -228,8 +246,8 @@ final class CoachService {
     /// Composes a recovery note when the RecoveryGate flagged a downgrade or
     /// rest day. Lets the prescribe/dailyInsight prompts honor recovery
     /// without each prompt re-deriving the rules.
-    private func recoveryStateNote(profile: UserProfile) -> String {
-        let gate = RecoveryGate(modelContext: modelContext)
+    private func recoveryStateNote(profile: UserProfile, trainingLoad: TrainingLoad.Summary) -> String {
+        let gate = RecoveryGate(modelContext: modelContext, timezone: timezone, trainingLoad: trainingLoad)
         let status = gate.evaluate(profile: profile, asOf: now())
         switch status.recommendation {
         case .normal:

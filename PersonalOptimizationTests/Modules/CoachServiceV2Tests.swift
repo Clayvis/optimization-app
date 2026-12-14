@@ -90,6 +90,51 @@ final class CoachServiceV2Tests: XCTestCase {
         XCTAssertTrue(ctx.secondaryGoals.contains("stay sharp on the court"))
     }
 
+    func test_gatherFullContext_addsTrainingLoadLineAndLoadAwareRecovery() throws {
+        let profile = ensureProfile()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .gmt
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        let effort = WorkoutEffortService(modelContext: context, calendar: calendar)
+        // Load 300 each: three in the last week, four in the three weeks before.
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20] {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: calendar.startOfDay(for: now)))
+            let start = day.addingTimeInterval(9 * 3600)
+            try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,
+                                                                end: start.addingTimeInterval(50 * 60),
+                                                                userEffort: 6))
+        }
+        let service = CoachService(modelContext: context, timezone: calendar.timeZone,
+                                   api: PrescribeStubAPI(), now: { now })
+        let ctx = service.gatherFullContext(profile: profile)
+        XCTAssertTrue(ctx.trainingLoadNote.hasPrefix("Training load (effort x minutes): last 7 days 900 over 3 sessions"),
+                      ctx.trainingLoadNote)
+        XCTAssertTrue(ctx.trainingLoadNote.contains("(load spike)"))
+        XCTAssertTrue(ctx.trainingLoadNote.contains("Yesterday 300"))
+        XCTAssertTrue(ctx.summaryForPrompt.contains(ctx.trainingLoadNote), "One line in the prompt")
+        XCTAssertTrue(ctx.recoveryNote.contains("Training load this week is 1.7x"),
+                      "The recovery note uses the same load summary")
+    }
+
+    func test_gatherFullContext_withoutEffortRecordsHasNoLoadLine() {
+        let profile = ensureProfile()
+        let service = CoachService(modelContext: context, api: PrescribeStubAPI())
+        let ctx = service.gatherFullContext(profile: profile)
+        XCTAssertEqual(ctx.trainingLoadNote, "")
+        XCTAssertFalse(ctx.summaryForPrompt.contains("Training load"))
+    }
+
+    func test_trainingLoadLine_mentionsTodayWhenAlreadyTrained() {
+        let day = Date(timeIntervalSince1970: 1_765_670_400)
+        let summary = TrainingLoad.Summary(day: day, windowEnd: day, todayLoad: 240, yesterdayLoad: 0,
+                                           acuteLoad: 0, chronicWeeklyLoad: 0, ratio: nil,
+                                           averageTrainingDayLoad: nil, sessionsLast7Days: 0,
+                                           sessionsLast28Days: 0, flags: [])
+        XCTAssertEqual(CoachService.trainingLoadLine(summary),
+                       "Training load (effort x minutes): last 7 days 0 over 0 sessions, 4-week weekly average 0, "
+                       + "ratio not available yet. Yesterday 0. Today so far 240.")
+    }
+
     // MARK: - prescribeTodaysWorkout
 
     func test_prescribeTodaysWorkout_createsRowFromValidJSON() async throws {
