@@ -138,4 +138,55 @@ final class PartnerServiceTests: XCTestCase {
         let nudge = try await svc.pendingNudge()
         XCTAssertEqual(nudge?.message, "Thinking of you.")
     }
+
+    // MARK: - Partner cards (Today loads them; hidden cards cannot load themselves)
+
+    func test_statusCardLoad_pairedWhenZoneHasPartner() async {
+        let counter = StreakCounter(domain: .protocolAdherence)
+        counter.currentStreak = 9
+        context.insert(counter)
+        let zone = MemoryPartnerSharedZone()
+        zone.preloadPartner(PartnerSharedRecord(userID: "partner", currentStreak: 12,
+                                                masterMetric: 1.0, mascotState: "proud"))
+        zone.pendingNudge = PartnerNudge(message: "Close your day.")
+
+        let content = await PartnerStatusCard.load(modelContext: context, zone: zone)
+
+        XCTAssertTrue(content.status.partnerPaired)
+        XCTAssertEqual(content.status.ownStreak, 9)
+        XCTAssertEqual(content.status.jointStreak, 9)
+        XCTAssertEqual(content.incomingNudge?.message, "Close your day.")
+    }
+
+    func test_statusCardLoad_staysHiddenOnSingleUserZone() async {
+        let content = await PartnerStatusCard.load(modelContext: context)
+        XCTAssertFalse(content.status.partnerPaired, "The Noop zone has no partner, so the card stays hidden.")
+        XCTAssertNil(content.incomingNudge)
+    }
+
+    func test_statusCardLoad_zoneFailureHidesCardThisPass() async {
+        let zone = MemoryPartnerSharedZone()
+        zone.preloadPartner(PartnerSharedRecord(userID: "partner", currentStreak: 12,
+                                                masterMetric: 1.0, mascotState: "proud"))
+        zone.failNextFetch = PartnerError.invalidCode
+        let failed = await PartnerStatusCard.load(modelContext: context, zone: zone)
+        XCTAssertFalse(failed.status.partnerPaired)
+        let retried = await PartnerStatusCard.load(modelContext: context, zone: zone)
+        XCTAssertTrue(retried.status.partnerPaired, "The next appearance retries the read.")
+    }
+
+    func test_challengeCardLoad_onlyOncePaired() async {
+        let profile = UserProfile()
+        context.insert(profile)
+        let zone = MemoryPartnerSharedZone()
+
+        let unpaired = await PartnerChallengeCard.load(modelContext: context, profile: profile, zone: zone)
+        XCTAssertNil(unpaired)
+        XCTAssertEqual(zone.fetchCalls, 0, "No zone read for an unpaired profile.")
+
+        profile.partnerRecordID = "wife-record"
+        let paired = await PartnerChallengeCard.load(modelContext: context, profile: profile, zone: zone)
+        XCTAssertNotNil(paired)
+        XCTAssertNil(paired?.partnerPoints, "No partner score synced yet: the card shows the waiting copy.")
+    }
 }

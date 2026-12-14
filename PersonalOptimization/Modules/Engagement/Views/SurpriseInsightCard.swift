@@ -7,19 +7,25 @@ import SwiftData
 ///
 /// The caller decides whether today has a surprise and inserts the card only
 /// when it does. The card cannot decide for itself: with nothing to show it
-/// would be an EmptyView, and SwiftUI never runs a task on one.
+/// would be an EmptyView, and SwiftUI never runs a task on one. The caller
+/// also passes the day it decided for and shows the card only on that day.
 @MainActor
 struct SurpriseInsightCard: View {
     @Environment(\.modelContext) private var modelContext
 
     let surprise: SurpriseInsight
+    /// Start of the day the surprise was decided for. A card still on screen
+    /// after midnight marks this day, not the clock (`shownDate`), so it can
+    /// never pin yesterday's surprise to today.
+    let day: Date
     /// False for previews, which show a sample without touching the schedule.
     private let marksShown: Bool
 
     @State private var markedShown = false
 
-    init(surprise: SurpriseInsight, marksShown: Bool = true) {
+    init(surprise: SurpriseInsight, day: Date, marksShown: Bool = true) {
         self.surprise = surprise
+        self.day = day
         self.marksShown = marksShown
     }
 
@@ -35,7 +41,17 @@ struct SurpriseInsightCard: View {
     private func markShown() {
         guard marksShown, !markedShown else { return }
         markedShown = true
-        SurpriseInsightService(modelContext: modelContext).markShown(body: surprise.body)
+        let shownAt = Self.shownDate(now: Date(), decidedDay: day,
+                                     calendar: UserCalendar.current(modelContext: modelContext))
+        SurpriseInsightService(modelContext: modelContext).markShown(asOf: shownAt, body: surprise.body)
+    }
+
+    /// When the card counts as shown: now on the day the surprise was decided
+    /// for, otherwise that day itself. Marking a later day would make the
+    /// service return the old text as that day's surprise and skip its
+    /// cooldown.
+    static func shownDate(now: Date, decidedDay: Date, calendar: Calendar) -> Date {
+        calendar.isDate(now, inSameDayAs: decidedDay) ? now : decidedDay
     }
 
     private func card(_ s: SurpriseInsight) -> some View {
@@ -79,7 +95,7 @@ struct SurpriseInsightCard: View {
     )
     return List {
         SurpriseInsightCard(surprise: SurpriseInsight(body: "You move more on the days you sleep 7+ hours. The pattern is real, and it is yours."),
-                            marksShown: false)
+                            day: Calendar.current.startOfDay(for: Date()), marksShown: false)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
     }
     .modelContainer(container)

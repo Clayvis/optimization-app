@@ -401,4 +401,54 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(d.recommendation, .rest, "Rest rules still win")
         XCTAssertTrue(d.reason.hasPrefix("Sleep last night"))
     }
+
+    // MARK: - RecoveryCard (Today computes the detail; the card hides without data)
+
+    func test_recoveryCardReadiness_nilWithoutProfile() {
+        XCTAssertNil(RecoveryCard.readiness(modelContext: context, profile: nil, asOf: Date()))
+    }
+
+    func test_recoveryCardReadiness_hiddenWithoutSameDayHealthData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let calendar = UserCalendar.current(modelContext: context)
+        let now = Date()
+        // Earlier days only: their readings are a baseline, not today's data.
+        for offset in 1...3 {
+            let log = DailyLog(date: calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: now))!,
+                               calendar: calendar)
+            log.hrvRmssd = 55
+            log.restingHR = 50
+            log.sleepHours = 7.5
+            context.insert(log)
+        }
+        try context.save()
+
+        let detail = try XCTUnwrap(RecoveryCard.readiness(modelContext: context, profile: profile, asOf: now))
+        XCTAssertFalse(detail.hasData, "No same-day Health data: the readiness card stays hidden.")
+    }
+
+    func test_recoveryCardReadiness_showsSameDayHealthData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let calendar = UserCalendar.current(modelContext: context)
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        for offset in 1...3 {
+            let log = DailyLog(date: calendar.date(byAdding: .day, value: -offset, to: today)!, calendar: calendar)
+            log.hrvRmssd = 58
+            log.sleepHours = 7.4
+            context.insert(log)
+        }
+        let todayLog = DailyLog(date: today, calendar: calendar)
+        todayLog.hrvRmssd = 42
+        todayLog.sleepHours = 5.2
+        context.insert(todayLog)
+        try context.save()
+
+        let detail = try XCTUnwrap(RecoveryCard.readiness(modelContext: context, profile: profile, asOf: now))
+        XCTAssertTrue(detail.hasData)
+        XCTAssertEqual(Set(detail.components.map(\.label)), ["HRV", "Sleep"])
+        XCTAssertNotEqual(detail.recommendation, .normal, "HRV well under its baseline and 5.2 h of sleep ease the day.")
+    }
 }

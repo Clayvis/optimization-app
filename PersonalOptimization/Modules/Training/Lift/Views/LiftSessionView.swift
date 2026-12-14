@@ -39,6 +39,9 @@ struct LiftSessionView: View {
     @State private var effortRating: Int?
     /// Exercises the user has logged before, offered as one-tap additions.
     @State private var quickPicks: [String] = []
+    /// The most recent Health strength workout, loaded by the preview list
+    /// (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private var isCustomTemplate: Bool {
         templateName == CustomLiftTemplateStore.templateName
@@ -96,7 +99,7 @@ struct LiftSessionView: View {
                 Text(template.focus)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                LastWorkoutRecapRow(activityTypes: [.functionalStrengthTraining, .traditionalStrengthTraining])
+                LastWorkoutRecapRow(recap: lastRecap)
             } header: {
                 Text("Focus")
             } footer: {
@@ -164,6 +167,9 @@ struct LiftSessionView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("lift.startWorkout")
             }
+        }
+        .task {
+            lastRecap = await LastWorkoutRecapRow.latest(of: [.functionalStrengthTraining, .traditionalStrengthTraining])
         }
     }
 

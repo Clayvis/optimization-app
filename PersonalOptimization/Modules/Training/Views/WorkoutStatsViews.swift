@@ -57,47 +57,51 @@ struct LiveWorkoutStatsSection: View {
 
 /// "Last session" line for the pre-start screens, fed by the most recent
 /// HealthKit workout of the given activity types. Quietly absent when
-/// HealthKit has nothing. Takes a value set, not a match closure: closures
-/// over HKWorkout sequences tripped Swift 6 region analysis in Release WMO.
+/// HealthKit has nothing.
+///
+/// The screen that shows the row loads the recap (`latest(of:)`, from a
+/// `.task` on its Form or List) and passes it in. The row cannot load it
+/// itself: with no recap yet it renders nothing, and SwiftUI never runs
+/// `.task` or `.onAppear` on a view that renders nothing, so the line never
+/// appeared. Loading on the screen also refreshes it each time the screen
+/// appears again, for example after finishing a session.
 struct LastWorkoutRecapRow: View {
-    let activityTypes: Set<HKWorkoutActivityType>
-
-    @State private var recap: WorkoutRecap?
+    let recap: WorkoutRecap?
 
     var body: some View {
-        Group {
-            if let recap, let line = recap.line {
-                HStack {
-                    Label("Last session", systemImage: "clock.arrow.circlepath")
+        if let recap, let line = recap.line {
+            HStack {
+                Label("Last session", systemImage: "clock.arrow.circlepath")
+                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(line)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Text(recap.endDate.formatted(.relative(presentation: .named)))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .font(.subheadline)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(line)
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text(recap.endDate.formatted(.relative(presentation: .named)))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Last session \(line), \(recap.endDate.formatted(.relative(presentation: .named)))")
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Last session \(line), \(recap.endDate.formatted(.relative(presentation: .named)))")
         }
-        .task { await load() }
     }
 
-    private func load() async {
+    /// The most recent Health workout of `activityTypes` in the last 60 days,
+    /// or nil. Takes a value set, not a match closure: closures over
+    /// HKWorkout sequences tripped Swift 6 region analysis in Release WMO.
+    static func latest(of activityTypes: Set<HKWorkoutActivityType>) async -> WorkoutRecap? {
         let now = Date()
         let start = Calendar.current.date(byAdding: .day, value: -60, to: now) ?? now
-        // MARK: try? justified - recap is decorative; unauthorized/no-data hides the row.
+        // MARK: - try? justified because the recap is decorative; unauthorized or no data hides the row.
         guard let workouts = try? await LiveHealthKitService.shared.fetchWorkouts(
             in: DateInterval(start: start, end: now)
-        ) else { return }
+        ) else { return nil }
         for workout in workouts where activityTypes.contains(workout.workoutActivityType) {
-            recap = WorkoutRecap.from(workout: workout)
-            break
+            return WorkoutRecap.from(workout: workout)
         }
+        return nil
     }
 }

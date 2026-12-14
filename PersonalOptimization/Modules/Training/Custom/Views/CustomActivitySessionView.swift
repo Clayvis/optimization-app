@@ -30,6 +30,9 @@ struct CustomActivitySessionView: View {
     @State private var endedAt: Date?
     /// Optional 1-10 rating chosen before finishing; nil means skipped.
     @State private var effortRating: Int?
+    /// The most recent Health workout of this kind, loaded by the setup
+    /// form (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private let intensities = ["easy", "moderate", "hard"]
 
@@ -79,7 +82,7 @@ struct CustomActivitySessionView: View {
                     }
                 }
                 if hkActivityType != .other {
-                    LastWorkoutRecapRow(activityTypes: [hkActivityType])
+                    LastWorkoutRecapRow(recap: lastRecap)
                 }
             }
 
@@ -94,6 +97,10 @@ struct CustomActivitySessionView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("customActivity.start")
             }
+        }
+        .task {
+            guard hkActivityType != .other else { return }
+            lastRecap = await LastWorkoutRecapRow.latest(of: [hkActivityType])
         }
     }
 

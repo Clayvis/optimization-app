@@ -24,9 +24,12 @@ struct TodayView: View {
     @State private var showingProtocolDetail = false
     @State private var quoteService = DailyQuoteService()
     @State private var dailyQuote: DailyQuote?
-    /// Today's surprise insight, decided when the insights stack appears.
-    /// SurpriseInsightCard marks it shown once it is on screen.
-    @State private var surprise: SurpriseInsight?
+    /// What the insights stack loaded for its cards that show nothing until a
+    /// value exists (surprise, readiness, partner), kept with the day it was
+    /// loaded for. Only the current day's values are drawn, so state that
+    /// outlived a collapsed section or an overnight suspension is never shown
+    /// (or the surprise marked seen) on a later day.
+    @State private var insightsContent: DayScoped<TodayInsightsContent>?
     @State private var pendingCelebration: MilestoneUnlock?
     @State private var showingMemorySheet = false
     @AppStorage("today.insightsExpanded") private var insightsExpanded = false
@@ -127,6 +130,7 @@ struct TodayView: View {
             }
             .onChange(of: logFeedback.token) { _, _ in
                 now = Date()
+                refreshReadiness()
                 refreshLapseAndMilestones()
                 // A real log happened: surface / refresh the daily-goal Live
                 // Activity so today's shape updates on the lock screen.
@@ -139,6 +143,8 @@ struct TodayView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
                 now = Date()
+                // A Health sync is how same-day readiness data arrives.
+                refreshReadiness()
                 refreshMascotWidget()
             }
             .onChange(of: scenePhase) { _, phase in
@@ -189,6 +195,12 @@ struct TodayView: View {
     }
 
     private var nutritionLeads: Bool { !nutritionTargets.isEmpty }
+
+    /// Start of the current day on the app calendar (the one
+    /// SurpriseInsightService decides with), following the minute tick.
+    private var today: Date {
+        UserCalendar.current(modelContext: modelContext).startOfDay(for: now)
+    }
 
     // MARK: - Sections
 
@@ -380,6 +392,8 @@ struct TodayView: View {
 
     @ViewBuilder
     private var insightsStack: some View {
+        let day = today
+        let loaded = insightsContent?.value(on: day)
         VStack(spacing: Theme.Space.m) {
             WelcomeBackCard()
             if let quote = dailyQuote {
@@ -389,10 +403,16 @@ struct TodayView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             streakStrip
-            PartnerStatusCard()
-            PartnerChallengeCard()
+            if let partner = loaded?.partner {
+                PartnerStatusCard(content: partner)
+            }
+            if let standing = loaded?.challenge {
+                PartnerChallengeCard(standing: standing)
+            }
             DailyProgressBars()
-            RecoveryCard()
+            if let readiness = loaded?.readiness {
+                RecoveryCard(detail: readiness)
+            }
             PersonaWeeklyQuestionCard()
             PersonaSignalCard()
             if isSunday {
@@ -401,8 +421,9 @@ struct TodayView: View {
             }
             IntentionsStrip()
             ScheduleSuggestionInbox()
-            if let surprise {
-                SurpriseInsightCard(surprise: surprise)
+            if let surprise = loaded?.surprise {
+                SurpriseInsightCard(surprise: surprise, day: day)
+                    .id(day)
             }
             CoachInsightCard()
             Button {
@@ -416,13 +437,45 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
         }
-        .task {
-            // Decided here, on a view that is always present: the card has
-            // nothing to show until a surprise exists, so it cannot decide.
-            // Deciding does not mark the surprise shown.
-            surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday()
-            await loadDailyQuote()
-        }
+        // Loaded here, on a view that is always present: those cards render
+        // nothing until their value exists, and SwiftUI never runs .task or
+        // .onAppear on a view that renders nothing. Runs each time the stack
+        // appears (expanding the section, returning to Today) and again when
+        // the day changes, which also refreshes the daily quote.
+        .task(id: day) { await loadInsights(for: day) }
+    }
+
+    /// Works out the insights stack's day-scoped values for `day`. The
+    /// surprise and readiness are synchronous and published first; the
+    /// partner reads go through the shared zone.
+    private func loadInsights(for day: Date) async {
+        let asOf = now
+        // A task started under a day that has already ended returns; the
+        // task for the new day replaces it.
+        guard UserCalendar.current(modelContext: modelContext).isDate(asOf, inSameDayAs: day) else { return }
+        var content = insightsContent?.value(on: day) ?? TodayInsightsContent()
+        // Deciding does not mark the surprise shown; SurpriseInsightCard
+        // marks it once it is on screen.
+        content.surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday(asOf: asOf)
+        content.readiness = RecoveryCard.readiness(modelContext: modelContext, profile: profile, asOf: asOf)
+        insightsContent = DayScoped(day: day, value: content)
+
+        let partner = await PartnerStatusCard.load(modelContext: modelContext)
+        let challenge = await PartnerChallengeCard.load(modelContext: modelContext, profile: profile)
+        guard !Task.isCancelled, insightsContent?.day == day else { return }
+        insightsContent?.value.partner = partner
+        insightsContent?.value.challenge = challenge
+        await loadDailyQuote()
+    }
+
+    /// Recomputes readiness after a Health sync or a confirmed log, so new
+    /// same-day data shows without leaving Today. The stack's task covers
+    /// every appearance; this covers changes while it stays on screen.
+    private func refreshReadiness() {
+        let day = today
+        guard insightsExpanded, insightsContent?.day == day else { return }
+        insightsContent?.value.readiness = RecoveryCard.readiness(modelContext: modelContext,
+                                                                  profile: profile, asOf: now)
     }
 
     /// Publishes a compact, privacy-safe snapshot to the App Group. WidgetKit
@@ -881,6 +934,36 @@ struct TodayView: View {
             aiEnabled: profile.aiQuotesEnabled
         )
     }
+}
+
+/// A value worked out for one calendar day. `value(on:)` returns it only on
+/// that day, so a view can keep it in @State across a collapsed section or an
+/// overnight suspension without ever drawing it on a later day.
+struct DayScoped<Value> {
+    /// Start of the day the value belongs to.
+    let day: Date
+    var value: Value
+
+    func value(on day: Date) -> Value? {
+        self.day == day ? value : nil
+    }
+}
+
+extension DayScoped: Equatable where Value: Equatable {}
+extension DayScoped: Sendable where Value: Sendable {}
+
+/// Values Today's insights stack loads for the cards that render nothing
+/// until they exist. A card cannot load its own first value: SwiftUI never
+/// runs `.task` or `.onAppear` on a view that renders nothing.
+struct TodayInsightsContent: Equatable, Sendable {
+    /// Today's surprise, when the variable schedule picked one.
+    var surprise: SurpriseInsight?
+    /// The readiness breakdown; RecoveryCard hides it without same-day data.
+    var readiness: RecoveryDetail?
+    /// Joint streak and nudge; PartnerStatusCard hides it until paired.
+    var partner: PartnerStatusCard.Content?
+    /// This week's challenge, nil until a partner is paired.
+    var challenge: ChallengeStanding?
 }
 
 /// A Today section folded behind one header card. The header is a single

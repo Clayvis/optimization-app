@@ -18,6 +18,9 @@ struct BasketballSessionView: View {
     @State private var liveMetrics: LiveWorkoutMetrics?
     /// Optional 1-10 rating chosen before ending; nil means skipped.
     @State private var effortRating: Int?
+    /// The most recent Health workout of this kind, loaded by the setup
+    /// form (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private var achillesCheckInEnabled: Bool {
         profiles.first?.achillesCheckInEnabled ?? true
@@ -59,7 +62,7 @@ struct BasketballSessionView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                LastWorkoutRecapRow(activityTypes: [.basketball])
+                LastWorkoutRecapRow(recap: lastRecap)
             }
 
             if achillesCheckInEnabled {
@@ -82,6 +85,7 @@ struct BasketballSessionView: View {
                 .accessibilityIdentifier("basketball.start")
             }
         }
+        .task { lastRecap = await LastWorkoutRecapRow.latest(of: [.basketball]) }
     }
 
     @ViewBuilder
