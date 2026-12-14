@@ -4,8 +4,9 @@ import XCTest
 /// The watch's live effort capture as pure rules: zone time accumulated from
 /// live heart-rate readings (same rule as TrainingLoad.zoneSeconds, pauses
 /// never counted), the end-of-workout summary (Health's statistics first,
-/// live readings as the fallback), the effort input it becomes, and the
-/// elapsed-time text for awake and Always On screens.
+/// live readings as the fallback), the effort input it becomes, the
+/// elapsed-time text for awake and Always On screens, and which screen may
+/// act on the live workout (`LiveWorkoutOwnership`).
 final class WatchWorkoutSummaryTests: XCTestCase {
 
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -227,6 +228,53 @@ final class WatchWorkoutSummaryTests: XCTestCase {
         let wallClock = LiveSessionSummary.wallClock(start: at(0), end: at(600))
         XCTAssertEqual(LiveSessionSummary.clockSeconds(ended: wallClock, sessionStart: at(0), at: at(9_000)), 600,
                        "A workout without Health stays at its End time after a failed save")
+    }
+
+    // MARK: - Live workout ownership
+
+    /// The user opened a workout while watchOS was handing back one that
+    /// still records (or whose result waits for End). Starting, or retrying
+    /// the start, keeps that workout's recovery marker so its own screen
+    /// reopens once this one closes. A marker with nothing left to reopen is
+    /// cleared, so Cancel does not reopen the screen and start it again.
+    func test_start_keepsTheRecoveryMarkerOnlyWhileAWorkoutCanBeReopened() {
+        XCTAssertFalse(LiveWorkoutOwnership.startClearsRecoveryMarker(hasAttachableWorkout: true))
+        XCTAssertTrue(LiveWorkoutOwnership.startClearsRecoveryMarker(hasAttachableWorkout: false))
+    }
+
+    /// End or Discard on a screen started without Health leaves a recovered
+    /// workout's context, marker and waiting result alone; a screen that ran
+    /// the live workout with Health, or one with nothing live left, clears them.
+    func test_endOrDiscard_withoutHealthLeavesTheRecoveredWorkoutAlone() {
+        XCTAssertFalse(LiveWorkoutOwnership.screenReleasesLiveWorkout(usesHealth: false, hasAttachableWorkout: true))
+        XCTAssertTrue(LiveWorkoutOwnership.screenReleasesLiveWorkout(usesHealth: true, hasAttachableWorkout: true))
+        XCTAssertTrue(LiveWorkoutOwnership.screenReleasesLiveWorkout(usesHealth: true, hasAttachableWorkout: false))
+        XCTAssertTrue(LiveWorkoutOwnership.screenReleasesLiveWorkout(usesHealth: false, hasAttachableWorkout: false))
+    }
+
+    func test_discard_withheldOnceHealthHoldsOrIsSavingTheWorkout() {
+        func canDiscard(saved: Bool = false, health: Bool = true, ending: Bool = false, pending: Bool = false) -> Bool {
+            LiveWorkoutOwnership.canDiscard(savedToHealth: saved, usesHealth: health,
+                                            liveEnding: ending, pendingResultInHealth: pending)
+        }
+        XCTAssertTrue(canDiscard(), "A running Health workout can be discarded")
+        XCTAssertFalse(canDiscard(saved: true), "End saved it to Health")
+        XCTAssertFalse(canDiscard(pending: true), "watchOS stopped it and Health saved it (also a restored result)")
+        XCTAssertFalse(canDiscard(ending: true), "watchOS stopped it and Health is saving it now")
+        XCTAssertTrue(canDiscard(health: false, ending: true, pending: true),
+                      "A workout without Health ignores another workout's state")
+        XCTAssertFalse(canDiscard(saved: true, health: false))
+    }
+
+    /// A waiting result its screen can still save refuses a new Health
+    /// start. One no screen can reach (End or Discard cleared its context
+    /// while watchOS's stop was being saved) is dropped instead, so it does
+    /// not refuse every start until the app restarts.
+    func test_start_refusesAReachableResultAndDropsAnUnreachableOne() {
+        XCTAssertEqual(LiveWorkoutOwnership.heldResultAtStart(hasResult: false, hasContext: false), .noResult)
+        XCTAssertEqual(LiveWorkoutOwnership.heldResultAtStart(hasResult: false, hasContext: true), .noResult)
+        XCTAssertEqual(LiveWorkoutOwnership.heldResultAtStart(hasResult: true, hasContext: true), .refuseStart)
+        XCTAssertEqual(LiveWorkoutOwnership.heldResultAtStart(hasResult: true, hasContext: false), .drop)
     }
 
     // MARK: - Elapsed text

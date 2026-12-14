@@ -21,7 +21,11 @@ import os
 ///    to the HKWorkout, into Health.
 /// A workout reopened after a relaunch attaches instead of starting: one
 /// watchOS kept running, or one that ended before it was saved (End then
-/// saves the stored result; no new Health workout starts).
+/// saves the stored result; no new Health workout starts). A screen that
+/// does not own the live workout (opened by the user while watchOS handed
+/// one back, or started without Health) leaves it, its context and its
+/// recovery marker alone (`LiveWorkoutOwnership`), so its own screen
+/// reopens after this one closes.
 /// Start and end are sent to the phone live and queued.
 @Observable
 @MainActor
@@ -76,9 +80,15 @@ final class WatchWorkoutFlow {
 
     /// Discard is offered only while Health holds nothing for this workout.
     /// Once End finished it (and the save failed), or watchOS stopped it and
-    /// Health saved what was collected, the workout is in Health and the
-    /// phone counts its training load, so End is the way out.
-    var canDiscard: Bool { !savedToHealth && !live.pendingResultInHealth }
+    /// Health saved (or is saving) what was collected, the workout is in
+    /// Health and the phone counts its training load, so End is the way out.
+    /// A workout without Health ignores the live workout, which is not its own.
+    var canDiscard: Bool {
+        LiveWorkoutOwnership.canDiscard(savedToHealth: savedToHealth,
+                                        usesHealth: usesHealth,
+                                        liveEnding: live.phase == .ending,
+                                        pendingResultInHealth: live.pendingResultInHealth)
+    }
 
     var isFailed: Bool {
         if case .failed = stage { return true }
@@ -105,9 +115,14 @@ final class WatchWorkoutFlow {
                modelContext: ModelContext,
                create: () throws -> (workoutID: UUID, start: Date)) async {
         guard stage == .starting || isFailed else { return }
-        // This screen took the recovery even when it starts instead of
-        // attaching, so a Cancel does not reopen it.
-        live.markRecoveryHandled()
+        // A recovered workout that still records or waits for End keeps its
+        // marker, so its own screen reopens once this one closes (this start
+        // then fails, or runs without Health). With nothing to reopen the
+        // marker is stale and is cleared, so a Cancel does not reopen this
+        // screen and start again.
+        if LiveWorkoutOwnership.startClearsRecoveryMarker(hasAttachableWorkout: live.hasAttachableWorkout) {
+            live.markRecoveryHandled()
+        }
         stage = .starting
         notice = nil
         usesHealth = false
@@ -197,7 +212,7 @@ final class WatchWorkoutFlow {
             stage = .active
             return
         }
-        live.clearContext()
+        releaseLiveWorkout()
         handoff?.invalidate()
         handoff = nil
         WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
@@ -297,8 +312,8 @@ final class WatchWorkoutFlow {
     /// once Health holds the workout (`canDiscard`).
     func discard(remove: () throws -> Void) async {
         guard stage == .active, canDiscard else { return }
-        live.discard()
-        live.clearContext()
+        if usesHealth { live.discard() }
+        releaseLiveWorkout()
         do {
             try remove()
         } catch {
@@ -319,6 +334,19 @@ final class WatchWorkoutFlow {
     }
 
     // MARK: - Helpers
+
+    /// Clears the live workout's context, marker and waiting result after
+    /// this screen saved or discarded its workout, unless the live workout
+    /// is another screen's (this one ran without Health while a recovered
+    /// workout still records or waits for End).
+    private func releaseLiveWorkout() {
+        guard LiveWorkoutOwnership.screenReleasesLiveWorkout(usesHealth: usesHealth,
+                                                             hasAttachableWorkout: live.hasAttachableWorkout) else {
+            logger.notice("Left the recovered workout's context for its own screen")
+            return
+        }
+        live.clearContext()
+    }
 
     private func announceStart() {
         handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)

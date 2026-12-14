@@ -128,3 +128,54 @@ struct LiveSessionSummary: Sendable, Equatable, Codable {
         }
     }
 }
+
+/// Which watch workout screen may act on the live Health workout, as plain
+/// decisions the phone tests cover. The live workout belongs to the screen
+/// that started it with Health or attached to it. Any other screen (one the
+/// user opened while watchOS was handing back a workout after a relaunch,
+/// or one started without Health) leaves it alone, so that workout's own
+/// screen reopens once the other one closes.
+enum LiveWorkoutOwnership {
+    /// What a Health start does with an ended workout's result held in memory.
+    enum HeldResult: Equatable, Sendable {
+        case noResult
+        /// Its screen can still save it (a context in memory, stored, or
+        /// waiting to be reopened): the start is refused.
+        case refuseStart
+        /// No screen can save it (its context was cleared while watchOS's
+        /// stop was still being saved): dropped with a log, so it does not
+        /// block every start until the app restarts.
+        case drop
+    }
+
+    /// A screen that starts instead of attaching clears the recovery marker
+    /// only when nothing waits to be reopened. While a recovered workout
+    /// still records, or its result waits for End, the marker is how that
+    /// workout's screen comes back after this one closes.
+    static func startClearsRecoveryMarker(hasAttachableWorkout: Bool) -> Bool {
+        !hasAttachableWorkout
+    }
+
+    /// A screen that saved or discarded its workout clears the live
+    /// workout's context, marker and waiting result only when it ran that
+    /// workout with Health, or when nothing is left to reopen.
+    static func screenReleasesLiveWorkout(usesHealth: Bool, hasAttachableWorkout: Bool) -> Bool {
+        usesHealth || !hasAttachableWorkout
+    }
+
+    /// Discard is offered only while Health holds nothing for the screen's
+    /// workout: not after End saved it to Health and, for a Health workout,
+    /// not while watchOS's stop is being saved or while a result Health
+    /// holds waits for End. A workout without Health can always be discarded.
+    static func canDiscard(savedToHealth: Bool,
+                           usesHealth: Bool,
+                           liveEnding: Bool,
+                           pendingResultInHealth: Bool) -> Bool {
+        !savedToHealth && !(usesHealth && (liveEnding || pendingResultInHealth))
+    }
+
+    static func heldResultAtStart(hasResult: Bool, hasContext: Bool) -> HeldResult {
+        guard hasResult else { return .noResult }
+        return hasContext ? .refuseStart : .drop
+    }
+}

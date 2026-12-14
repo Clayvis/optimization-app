@@ -66,8 +66,13 @@ struct EndedLiveWorkout {
 /// - End sequence (Apple's order): stopActivity, wait for `.stopped`,
 ///   endCollection, finishWorkout, end. The saved HKWorkout is returned.
 /// - One session at a time: `start` refuses while one is active or while an
-///   ended workout's result waits for End to save it, and delegate callbacks
-///   from any other session are ignored.
+///   ended workout's result waits for End to save it (one no screen can
+///   reach is dropped with a log), and delegate callbacks from any other
+///   session are ignored.
+/// - watchOS stopping the session: what was collected is saved
+///   (`handleInterruption`); an End tapped meanwhile waits for it and
+///   returns that result, and nothing is stored once the session was torn
+///   down or replaced during the save.
 /// - Recovery: `recoverActiveWorkout` (called from the app delegate's
 ///   `handleActiveWorkoutRecovery`) reattaches to a session watchOS kept
 ///   running after a relaunch, and `restorePendingResult` brings back one
@@ -114,6 +119,10 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     @ObservationIgnored private var accumulator = LiveZoneAccumulator()
     @ObservationIgnored private var stoppedContinuation: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var interruptedResult: EndedLiveWorkout?
+    /// The session whose interruption `handleInterruption` is saving.
+    @ObservationIgnored private var interruptionBeingSaved: ObjectIdentifier?
+    /// End calls waiting for that save to finish.
+    @ObservationIgnored private var interruptionWaiters: [CheckedContinuation<Void, Never>] = []
     /// True after a recovery: readings before the relaunch are not in the
     /// accumulator, so zones are rebuilt from Health at the end.
     @ObservationIgnored private var zonesIncomplete = false
@@ -166,9 +175,18 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         guard phase == .idle, session == nil else { throw LiveWorkoutError.anotherWorkoutActive }
         // Starting clears the stored result below, and Health may already
         // hold its workout: only its screen's End (or Discard) may end it.
-        guard interruptedResult == nil else {
+        // A result no screen can reach (its context is gone) is dropped
+        // instead, or it would block every start until the app restarts.
+        let hasContext = context != nil || recoveredContext != nil || storedContext() != nil
+        switch LiveWorkoutOwnership.heldResultAtStart(hasResult: interruptedResult != nil, hasContext: hasContext) {
+        case .noResult:
+            break
+        case .refuseStart:
             logger.error("Start refused: an ended workout is waiting for End to save it")
             throw LiveWorkoutError.pendingResult
+        case .drop:
+            logger.error("Dropped an ended workout's result that no screen can save (its context was cleared)")
+            interruptedResult = nil
         }
 
         let configuration = HKWorkoutConfiguration()
@@ -236,12 +254,14 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         }
     }
 
-    /// Forgets the context once the workout's screen has saved or discarded it.
+    /// Forgets the context once the workout's screen has saved or discarded
+    /// it, with its waiting result and that result's message.
     func clearContext() {
         context = nil
         recoveredContext = nil
         defaults.removeObject(forKey: Self.contextKey)
         interruptedResult = nil
+        interruption = nil
         clearPendingResult()
     }
 
@@ -337,8 +357,16 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
 
     /// Ends the workout and returns what it measured, with the saved
     /// HKWorkout. After watchOS stopped the session on its own, returns what
-    /// was saved then. Nil when no live workout ran.
+    /// was saved then, waiting first when that save is still running. Nil
+    /// when no live workout ran.
     func end() async -> EndedLiveWorkout? {
+        if savingInterruption {
+            // Returning nil here would make the screen save a wall-clock
+            // copy and clear the context while Health saves the workout.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                interruptionWaiters.append(continuation)
+            }
+        }
         if let interrupted = interruptedResult {
             interruptedResult = nil
             interruption = nil
@@ -552,21 +580,37 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
 
     /// watchOS stopped or failed the session on its own. Saves what was
     /// collected so End can still write the session, and tells the screen.
+    /// End tapped meanwhile waits for this (`savingInterruption`). If the
+    /// session was torn down or replaced during an await (Discard, or a new
+    /// workout after it), nothing is stored: no screen would save the
+    /// result, and it would refuse every later start.
     private func handleInterruption(_ reason: String) async {
         guard let session, let builder, let startedAt, phase == .running || phase == .paused else { return }
         phase = .ending
+        interruptionBeingSaved = ObjectIdentifier(session)
+        defer { finishSavingInterruption(of: session) }
         let endDate = Date()
         accumulator.finish(at: endDate)
         let active = builder.elapsedTime(at: endDate)
         var workout: HKWorkout?
         do {
             try await builder.endCollection(at: endDate)
-            workout = try await builder.finishWorkout()
+            if stillSavingInterruption(of: session) {
+                workout = try await builder.finishWorkout()
+            }
         } catch {
             logger.error("Saving the interrupted workout failed: \(error.localizedDescription, privacy: .public)")
         }
+        guard stillSavingInterruption(of: session) else {
+            logger.notice("Interrupted workout left alone: its session ended elsewhere while Health saved it")
+            return
+        }
         if session.state != .ended { session.end() }
         let summary = await makeSummary(builder: builder, workout: workout, start: startedAt, end: endDate, active: active)
+        guard stillSavingInterruption(of: session) else {
+            logger.notice("Interrupted workout left alone: its session ended elsewhere while its summary was built")
+            return
+        }
         let result = EndedLiveWorkout(summary: summary, workout: workout, healthError: workout == nil ? reason : nil)
         interruptedResult = result
         // Persisted with the context: without a running session watchOS may
@@ -576,6 +620,25 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         interruption = "Heart rate recording stopped. End to save what was recorded."
         teardown()
         logger.warning("Live session interrupted: \(reason, privacy: .public)")
+    }
+
+    /// True while an interruption's save runs (End waits for it).
+    private var savingInterruption: Bool { interruptionBeingSaved != nil }
+
+    /// True while `session` is still the live one and its interruption is
+    /// still being saved: nothing tore it down or replaced it meanwhile.
+    private func stillSavingInterruption(of session: HKWorkoutSession) -> Bool {
+        interruptionBeingSaved == ObjectIdentifier(session) && self.session === session && phase == .ending
+    }
+
+    /// Lets an End that waited for `session`'s interruption save go on. A
+    /// newer session's save in progress is left to finish its own.
+    private func finishSavingInterruption(of session: HKWorkoutSession) {
+        guard interruptionBeingSaved == ObjectIdentifier(session) else { return }
+        interruptionBeingSaved = nil
+        let waiters = interruptionWaiters
+        interruptionWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     // MARK: - HKWorkoutSessionDelegate
