@@ -57,18 +57,28 @@ final class LogFeedbackCenter {
 private struct LogFeedbackOverlay: ViewModifier {
     @State private var center = LogFeedbackCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// Widest the banner gets; on a phone the screen is narrower than this.
+    static let maxBannerWidth: CGFloat = 480
+
+    /// Compact width keeps the banner at the top, as on every iPhone. In
+    /// regular width (the iPhone Duo unfolded) the tab bar sits at the top,
+    /// so the banner shows at the bottom where it covers no navigation.
+    private var edge: Edge { sizeClass == .regular ? .bottom : .top }
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .top) {
+            .overlay(alignment: edge == .top ? .top : .bottom) {
                 if let message = center.message {
                     LogConfirmationBanner(message: message)
+                        .frame(maxWidth: Self.maxBannerWidth)
                         .padding(.horizontal)
-                        .padding(.top, 8)
+                        .padding(edge == .top ? .top : .bottom, edge == .top ? 8 : 16)
                         .id(center.token)
                         .transition(reduceMotion
                             ? .opacity
-                            : .move(edge: .top).combined(with: .opacity))
+                            : .move(edge: edge).combined(with: .opacity))
                 }
             }
             .animation(reduceMotion ? nil : .spring(duration: 0.35), value: center.token)

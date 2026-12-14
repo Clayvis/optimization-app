@@ -36,6 +36,36 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Time anchors"].waitForExistence(timeout: 5))
     }
 
+    /// Saving time anchors over a seeded week asks whether to re-apply it.
+    /// "Save anchors only" is a real choice, not the dialog's cancel button,
+    /// which a popover presentation (unfolded iPhone Duo, newer iPhones) hides.
+    func test_timeAnchorsSaveOnlyIsOfferedAndKeepsTheAnchors() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Dojo"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Dojo"].tap()
+        let advancedSetup = app.buttons["dojo.advancedSetup"]
+        XCTAssertTrue(waitUntilHittable(advancedSetup, timeout: 15))
+        advancedSetup.tap()
+        let timeAnchors = app.staticTexts["Time anchors"]
+        XCTAssertTrue(waitUntilHittable(timeAnchors))
+        timeAnchors.tap()
+        XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
+        // The form creates rows only near the viewport; Save sits near the end.
+        let save = app.buttons["Save anchors"]
+        for _ in 0..<8 where !(save.exists && save.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(save), "Save anchors is on screen")
+        save.tap()
+        let saveOnly = app.buttons["Save anchors only"]
+        XCTAssertTrue(waitUntilHittable(saveOnly), "The re-apply prompt offers saving the anchors only")
+        saveOnly.tap()
+        let feedback = app.staticTexts["Anchors saved."]
+        for _ in 0..<3 where !feedback.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(feedback.exists, "The anchors stay saved without a re-apply")
+    }
+
     func testQuickWaterLogShowsConfirmation() {
         continueAfterFailure = false
         let app = launchApp()
@@ -75,8 +105,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testNutritionFirstFoodLogsFromTodayWithoutSetup() {
         continueAfterFailure = false
         let app = launchApp()
-        // A plain-styled NavigationLink row is exposed as a cell, not a button,
-        // and a lazy List only instantiates it once it is near the viewport.
+        // Match the card by identifier whatever element type it is exposed as,
+        // scrolling in case it is not near the viewport yet.
         XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15))
         let card = app.descendants(matching: .any).matching(identifier: "today.nutritionCard").firstMatch
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
@@ -412,8 +442,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["lift.editSet"].firstMatch.waitForExistence(timeout: 10), "The logged set is listed and editable")
     }
 
-    /// Today shows the same card inside a List; its destination is hosted on
-    /// the List, so Review must still open the plan from there.
+    /// Today shows the same card inside its plan section; Today hosts the
+    /// destination itself, so Review must still open the plan from there.
     func test_suggestedLiftOpensFromToday() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -69,76 +69,38 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if nutritionLeads { nutritionSection }
-
-                Section {
+            // One card stack in both size classes. Compact width (every
+            // iPhone, the iPhone Duo folded) stacks the cards in the order
+            // below; regular width (the Duo unfolded) shows two columns: the
+            // workout hero and the plan leading, nutrition, Health and
+            // insights trailing. The same layout container holds every card
+            // either way, so folding never recreates one (an open Quick add
+            // sheet or a card's state survives).
+            ScrollView {
+                AdaptiveColumns(spacing: Theme.Space.l, columnSpacing: Theme.Space.l, leadingFraction: 0.52) {
+                    // Nutrition targets are the opt-in for meal tracking: once
+                    // set, protein and calories left lead the stack.
+                    NutritionTodayCard(now: now)
+                        .adaptiveColumn(.trailing, order: nutritionLeads ? 0 : 2)
                     DailyWorkoutCard(now: now)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: nutritionLeads ? 0 : 8, leading: 16, bottom: 8, trailing: 16))
+                        .adaptiveColumn(.leading, order: 1)
+                    healthSection
+                        .adaptiveColumn(.trailing, order: 3)
+                    planSection
+                        .adaptiveColumn(.leading, order: 4)
+                    insightsSection
+                        .adaptiveColumn(.trailing, order: 5)
+                    graceBannerView
+                        .adaptiveColumn(.trailing, order: 6)
                 }
-
-                if !nutritionLeads { nutritionSection }
-
-                Section {
-                    DisclosureGroup(isExpanded: $healthExpanded) {
-                        healthKitStatusCard
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label("Apple Health", systemImage: "heart.fill")
-                                .foregroundStyle(Theme.kurenai)
-                            Text(activeHealthKitError == nil ? lastSyncText : "Sync needs attention. Tap to retry.")
-                                .font(.caption)
-                                .foregroundStyle(activeHealthKitError == nil ? Color.secondary : Color.orange)
-                        }
-                    }
-                    .accessibilityIdentifier("today.healthDetails")
-                }
-
-                Section {
-                    DisclosureGroup(isExpanded: $planExpanded) {
-                        NextBlockCard()
-                        PrescribedWorkoutCard(onOpenWorkout: { openedSuggestion = $0 })
-                        let blocks = service.todayBlocks(for: now)
-                        if blocks.isEmpty {
-                            Text("Your day is open. A workout can fit whenever you're ready.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(blocks) { block in tappableBlock(block: block) }
-                        }
-                    } label: {
-                        Label("Schedule & training plan", systemImage: "calendar")
-                            .font(.headline)
-                    }
-                    .accessibilityIdentifier("today.trainingPlan")
-                }
-
-                Section {
-                    DisclosureGroup(isExpanded: $insightsExpanded) {
-                        masterMetricCard
-                        insightsStack.padding(.top, Theme.Space.m)
-                        if let profile, profile.dob == .distantPast,
-                           profile.metadata("quickProfile.completed", as: Bool.self) != true {
-                            Button("Add body info for calorie estimates") { showingBodyInfoSheet = true }
-                                .accessibilityIdentifier("today.bodyInfoPrompt")
-                        }
-                    } label: {
-                        Label("Habits & insights", systemImage: "scroll.fill")
-                            .font(.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                    }
-                    .accessibilityIdentifier("today.reviewInsights")
-                    .listRowSeparator(.hidden)
-                }
-                graceBannerSection
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.s)
             }
+            .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
             .navigationTitle(weekdayTitle)
             .navigationDestination(item: $openedSuggestion) { SuggestedWorkoutDestination(prescription: $0) }
-            .listStyle(.insetGrouped)
             // Dojo ground: layered ink gradient + faint asanoha lattice behind
-            // the card stack (the List keeps its inset layout, loses its gray).
-            .scrollContentBackground(.hidden)
+            // the card stack.
             .background(DojoBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -214,23 +176,83 @@ struct TodayView: View {
             }
             .sheet(isPresented: $showingMemorySheet) {
                 CoachMemoryEntrySheet()
+                    .presentationSizing(.form)
             }
             .sheet(isPresented: $showingBodyInfoSheet) {
                 BodyInfoSheet()
+                    .presentationSizing(.form)
             }
         }
     }
 
     private var nutritionLeads: Bool { !nutritionTargets.isEmpty }
 
-    /// Nutrition module: protein and calories remaining, one glance.
-    private var nutritionSection: some View {
-        Section {
-            NutritionTodayCard(now: now)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+    // MARK: - Sections
+
+    /// Apple Health sync status, folded away until it needs attention.
+    private var healthSection: some View {
+        TodayDisclosureSection(isExpanded: $healthExpanded, identifier: "today.healthDetails") {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Apple Health", systemImage: "heart.fill")
+                    .foregroundStyle(Theme.kurenai)
+                Text(activeHealthKitError == nil ? lastSyncText : "Sync needs attention. Tap to retry.")
+                    .font(.caption)
+                    .foregroundStyle(activeHealthKitError == nil ? Color.secondary : Color.orange)
+            }
+        } content: {
+            healthKitStatusCard
         }
+    }
+
+    /// The next block, the prescription card and today's schedule.
+    private var planSection: some View {
+        TodayDisclosureSection(isExpanded: $planExpanded, identifier: "today.trainingPlan") {
+            Label("Schedule & training plan", systemImage: "calendar")
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+        } content: {
+            NextBlockCard()
+            PrescribedWorkoutCard(onOpenWorkout: { openedSuggestion = $0 })
+            scheduleBlocksCard
+        }
+    }
+
+    private var insightsSection: some View {
+        TodayDisclosureSection(isExpanded: $insightsExpanded, identifier: "today.reviewInsights") {
+            Label("Habits & insights", systemImage: "scroll.fill")
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+        } content: {
+            masterMetricCard
+            insightsStack
+            if let profile, profile.dob == .distantPast,
+               profile.metadata("quickProfile.completed", as: Bool.self) != true {
+                Button("Add body info for calorie estimates") { showingBodyInfoSheet = true }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("today.bodyInfoPrompt")
+            }
+        }
+    }
+
+    /// Today's blocks; ones that map to a session open it.
+    private var scheduleBlocksCard: some View {
+        let blocks = service.todayBlocks(for: now)
+        return VStack(alignment: .leading, spacing: 0) {
+            if blocks.isEmpty {
+                Text("Your day is open. A workout can fit whenever you're ready.")
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, Theme.Space.s)
+            } else {
+                ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                    if index > 0 { Divider() }
+                    tappableBlock(block: block)
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Space.m)
+        .padding(.vertical, Theme.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dojoCardSurface()
     }
 
     /// HealthKit's synchronous authorization query can wait on its daemon.
@@ -307,10 +329,8 @@ struct TodayView: View {
             }
         }
         .padding(Theme.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .dojoCardSurface()
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
         .accessibilityIdentifier("today.healthKitStatus")
     }
 
@@ -459,28 +479,23 @@ struct TodayView: View {
         _ = try? AchievementService(modelContext: modelContext).evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
     }
 
+    /// Travel, sick day or an automatic streak freeze, when one applies today.
     @ViewBuilder
-    private var graceBannerSection: some View {
+    private var graceBannerView: some View {
         if let profile, let until = profile.travelModeActiveUntil, until >= now {
-            Section {
-                graceBanner(text: IdentityCopy.travelBanner,
-                            systemImage: "airplane",
-                            accent: .blue)
-            }
+            graceBanner(text: IdentityCopy.travelBanner,
+                        systemImage: "airplane",
+                        accent: .blue)
         } else if let profile, let until = profile.sickDayActiveUntil, until >= now {
-            Section {
-                graceBanner(text: IdentityCopy.sickBanner,
-                            systemImage: "thermometer.medium",
-                            accent: .orange)
-            }
+            graceBanner(text: IdentityCopy.sickBanner,
+                        systemImage: "thermometer.medium",
+                        accent: .orange)
         } else if let applied = AutoGraceLog.lastApplied(), Calendar.current.isDateInToday(applied) {
             // Forgiveness made visible (design principle 2): a freeze was
             // auto-spent to protect the streak, never a faked completion.
-            Section {
-                graceBanner(text: IdentityCopy.streakAutoProtected,
-                            systemImage: "shield.lefthalf.filled",
-                            accent: .blue)
-            }
+            graceBanner(text: IdentityCopy.streakAutoProtected,
+                        systemImage: "shield.lefthalf.filled",
+                        accent: .blue)
         }
     }
 
@@ -500,9 +515,6 @@ struct TodayView: View {
             RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                 .stroke(accent.opacity(0.35), lineWidth: 1)
         )
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
         .accessibilityLabel(text)
     }
 
@@ -735,41 +747,37 @@ struct TodayView: View {
     private func tappableBlock(block: ScheduleBlock) -> some View {
         let module = block.module ?? ""
         if cardioModules.contains(module) {
-            NavigationLink {
-                cardioDestination(for: module)
-            } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
-            }
+            blockLink(block) { cardioDestination(for: module) }
         } else if module == "lift_a" || module == "lift_b" {
             // Lift blocks open the same start screen as Train: today's coach
             // plan, an empty workout, or a recent workout to repeat. Workouts
             // vary, so a block no longer implies a fixed template.
-            NavigationLink { NewLiftWorkoutView() } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
-            }
+            blockLink(block) { NewLiftWorkoutView() }
         } else if module == "basketball" {
-            NavigationLink { BasketballSessionView() } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
-            }
+            blockLink(block) { BasketballSessionView() }
         } else if module == "swim" {
-            NavigationLink { SwimSessionView() } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
-            }
+            blockLink(block) { SwimSessionView() }
         } else if module == "japanese" {
-            NavigationLink {
+            blockLink(block) {
                 LearningTimerView(module: .japanese, service: LearningService(modelContext: modelContext))
-            } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
             }
         } else if module == "guitar" {
-            NavigationLink {
+            blockLink(block) {
                 LearningTimerView(module: .guitar, service: LearningService(modelContext: modelContext))
-            } label: {
-                blockRow(block: block, isCurrent: isCurrent(block))
             }
         } else {
-            blockRow(block: block, isCurrent: isCurrent(block))
+            blockRow(block: block, isCurrent: isCurrent(block), opensSession: false)
         }
+    }
+
+    private func blockLink<Destination: View>(_ block: ScheduleBlock,
+                                              @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            blockRow(block: block, isCurrent: isCurrent(block), opensSession: true)
+        }
+        .buttonStyle(.plain)
     }
 
     private let cardioModules: Set<String> = [
@@ -804,11 +812,12 @@ struct TodayView: View {
         }
     }
 
-    private func blockRow(block: ScheduleBlock, isCurrent: Bool) -> some View {
+    private func blockRow(block: ScheduleBlock, isCurrent: Bool, opensSession: Bool) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(block.activity)
                     .font(.body.weight(isCurrent ? .semibold : .regular))
+                    .foregroundStyle(Theme.textPrimary)
                 Text("\(block.startTime) – \(block.endTime)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -820,8 +829,16 @@ struct TodayView: View {
                     .font(.caption)
                     .accessibilityLabel("Current block")
             }
+            if opensSession {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.Space.s)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private func isCurrent(_ block: ScheduleBlock) -> Bool {
@@ -852,6 +869,57 @@ struct TodayView: View {
             customStylePrompt: profile.customStylePrompt,
             aiEnabled: profile.aiQuotesEnabled
         )
+    }
+}
+
+/// A Today section folded behind one header card. The header is a single
+/// button (so `today.trainingPlan` and friends stay one tappable element);
+/// the content cards follow it when expanded.
+private struct TodayDisclosureSection<Header: View, Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var isExpanded: Bool
+    let identifier: String
+    let header: Header
+    let content: Content
+
+    init(isExpanded: Binding<Bool>,
+         identifier: String,
+         @ViewBuilder header: () -> Header,
+         @ViewBuilder content: () -> Content) {
+        _isExpanded = isExpanded
+        self.identifier = identifier
+        self.header = header()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: Theme.Space.m) {
+                    header
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .padding(Theme.Space.m)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .dojoCardSurface()
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(identifier)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Hides the details" : "Shows the details")
+
+            if isExpanded {
+                content
+            }
+        }
     }
 }
 

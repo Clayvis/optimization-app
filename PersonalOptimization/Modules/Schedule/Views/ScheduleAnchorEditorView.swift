@@ -89,6 +89,21 @@ struct ScheduleAnchorEditorView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(draft.isValid == false)
+                // On the button, so a regular-width popover points at it.
+                // In a popover the cancel-role button is not shown, so the
+                // real choice ("Save anchors only") gets the default role and
+                // Cancel is its own button. Anchors are already saved here.
+                .confirmationDialog(
+                    "Re-apply current template with new anchors?",
+                    isPresented: $showReapplyPrompt,
+                    titleVisibility: .visible
+                ) {
+                    Button("Re-apply (keep custom blocks)", role: .destructive) { reapply() }
+                    Button("Save anchors only") { keepAnchorsOnly() }
+                    Button("Cancel", role: .cancel) { keepAnchorsOnly() }
+                } message: {
+                    Text("Your custom blocks survive. Seeded blocks are replaced using the new anchors.")
+                }
             }
             if let feedback {
                 Section {
@@ -98,21 +113,15 @@ struct ScheduleAnchorEditorView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Time anchors")
         .task { loadDraftIfNeeded() }
-        .confirmationDialog(
-            "Re-apply current template with new anchors?",
-            isPresented: $showReapplyPrompt,
-            titleVisibility: .visible
-        ) {
-            Button("Re-apply (keep custom blocks)", role: .destructive) { reapply() }
-            Button("Save anchors only", role: .cancel) {
-                feedback = "Anchors saved."
-                pendingTemplate = nil
-            }
-        } message: {
-            Text("Your custom blocks survive. Seeded blocks are replaced using the new anchors.")
-        }
+    }
+
+    /// The anchors were saved before the prompt; this only skips the re-apply.
+    private func keepAnchorsOnly() {
+        feedback = "Anchors saved."
+        pendingTemplate = nil
     }
 
     private func loadDraftIfNeeded() {

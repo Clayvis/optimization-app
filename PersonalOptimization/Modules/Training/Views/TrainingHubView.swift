@@ -6,26 +6,45 @@ import HealthKit
 /// prescription on top, a resume banner when a session is live, a
 /// week-at-a-glance hero, a tile grid to start sessions, and today's log.
 struct TrainingHubView: View {
+    /// True when pushed onto another tab's stack (Today's "Explore workouts"),
+    /// which already owns the NavigationStack; a nested stack would add a
+    /// second bar and trap pushes inside it.
+    var embedded: Bool = false
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Space.l) {
-                    NavigationLink { InBodyProgressView() } label: {
-                        Label("InBody Progress Coach", systemImage: "figure.strengthtraining.traditional")
-                            .frame(maxWidth: .infinity).padding().dojoCardSurface()
-                    }
-                    PrescribedWorkoutCard()
-                    InProgressBanner()
-                    WeekAtAGlanceCard()
-                    StartSessionGrid()
-                    TodaysSessionsCard()
-                }
-                .padding()
-            }
-            .navigationTitle("Training")
-            .scrollContentBackground(.hidden)
-            .background(DojoBackground())
+        if embedded {
+            hub
+        } else {
+            NavigationStack { hub }
         }
+    }
+
+    private var hub: some View {
+        ScrollView {
+            VStack(spacing: Theme.Space.l) {
+                NavigationLink { InBodyProgressView() } label: {
+                    Label("InBody Progress Coach", systemImage: "figure.strengthtraining.traditional")
+                        .frame(maxWidth: .infinity).padding().dojoCardSurface()
+                }
+                // Regular width: today's plan beside the week; compact
+                // width keeps the phone order.
+                AdaptiveColumns(spacing: Theme.Space.l, columnSpacing: Theme.Space.l) {
+                    PrescribedWorkoutCard()
+                        .adaptiveColumn(.leading)
+                    InProgressBanner()
+                        .adaptiveColumn(.leading)
+                    WeekAtAGlanceCard()
+                        .adaptiveColumn(.trailing)
+                }
+                StartSessionGrid()
+                TodaysSessionsCard()
+            }
+            .padding()
+        }
+        .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
+        .navigationTitle("Training")
+        .scrollContentBackground(.hidden)
+        .background(DojoBackground())
     }
 }
 
@@ -246,7 +265,7 @@ private struct WeekDayDots: View {
 
 // MARK: - Start a session
 
-/// Two-column tile grid. Each discipline keeps its pigment: crimson for iron,
+/// Tile grid (two columns on a phone). Each discipline keeps its pigment: crimson for iron,
 /// gold for court, indigo for water, jade for everything the user defines.
 /// Tiles open the activity's prep screen (explicit Start Session inside),
 /// never auto-start, and show the last completed workout's HealthKit recap.
@@ -270,15 +289,11 @@ private struct StartSessionGrid: View {
         templates.filter { !$0.archived }
     }
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Theme.Space.m),
-        GridItem(.flexible(), spacing: Theme.Space.m)
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             SectionEyebrow(title: "Start a session")
-            LazyVGrid(columns: columns, spacing: Theme.Space.m) {
+            // Two tiles a row on the phone, three to five unfolded.
+            AdaptiveTileGrid(spacing: Theme.Space.m) {
                 // Workouts vary, so neither tile has a fixed plan: one builds a
                 // workout as you go, the other offers the next routine in rotation.
                 ActivityTile(icon: "figure.strengthtraining.traditional",

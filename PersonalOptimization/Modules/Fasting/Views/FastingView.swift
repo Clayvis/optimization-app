@@ -92,13 +92,16 @@ struct FastingView: View {
                 .padding()
             }
         }
+        .readableWidth()
         .sheet(isPresented: $showingBreakSheet) {
             EarlyBreakSheet(service: service, profile: profile)
+                .presentationSizing(.form)
         }
         .sheet(isPresented: $showingManualEndSheet) {
             ManualEndSheet(service: service) { reason in
                 actionFeedback = "Fast ended \(reason.map { "(\($0))" } ?? "")"
             }
+            .presentationSizing(.form)
         }
     }
 

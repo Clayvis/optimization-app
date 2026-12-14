@@ -17,6 +17,14 @@ struct JourneyView: View {
 
     private let timezone = TimeZone.current
     var embedded: Bool = false
+    /// Width the heat map may use, measured from its card.
+    @State private var heatmapWidth: CGFloat = 0
+
+    /// 53 weeks of 7 days so a year fits; newest column on the right.
+    private static let heatmapWeeks = 53
+    private static let heatmapRows = 7
+    /// Until the card is measured: the narrowest phone card (a 375 pt screen).
+    private static let unmeasuredHeatmapWidth: CGFloat = 300
 
     @ViewBuilder
     var body: some View {
@@ -40,6 +48,7 @@ struct JourneyView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .readableWidth()
         .navigationTitle("Journey")
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
@@ -49,14 +58,29 @@ struct JourneyView: View {
 
     @ViewBuilder
     private var yearHeatmap: some View {
+        // Sized to the card: all 53 weeks on any iPhone (smaller squares on a
+        // narrow screen); only if even that cannot fit, the newest weeks, so
+        // today (bottom right) is always on screen.
+        let grid = FittedSquareGrid.fit(availableWidth: heatmapWidth > 0 ? heatmapWidth : Self.unmeasuredHeatmapWidth,
+                                        maxColumns: Self.heatmapWeeks)
         VStack(alignment: .leading, spacing: 8) {
-            Text("LAST 365 DAYS")
+            Text(grid.columns == Self.heatmapWeeks ? "LAST 365 DAYS" : "LAST \(grid.columns) WEEKS")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
             Text("Each square is a day. Greener = closer to your protocol.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            heatmapGrid
+            heatmapGrid(grid)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    heatmapWidth = width
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(grid.columns == Self.heatmapWeeks
+                                    ? "Protocol heat map for the last year"
+                                    : "Protocol heat map for the last \(grid.columns) weeks")
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,34 +88,32 @@ struct JourneyView: View {
     }
 
     @ViewBuilder
-    private var heatmapGrid: some View {
+    private func heatmapGrid(_ grid: FittedSquareGrid) -> some View {
         let cal = jstCalendar()
         let today = cal.startOfDay(for: Date())
-        // 53 columns × 7 rows so a year fits cleanly.
-        let columns = 53
-        let rows = 7
-        let cellSize: CGFloat = 7
-        let spacing: CGFloat = 2
+        let columns = grid.columns
+        let rows = Self.heatmapRows
 
         let archiveByDay: [Date: ActivityArchive] = Dictionary(
-            uniqueKeysWithValues: archives.map { (cal.startOfDay(for: $0.date), $0) }
+            archives.map { (cal.startOfDay(for: $0.date), $0) },
+            uniquingKeysWith: { _, latest in latest }
         )
-        // Build a 53x7 grid where cell (col, row) is "today minus N days" for
-        // some N. Newest column on the right.
-        let total = columns * rows  // 371
+        // Cell (col, row) is "today minus N days"; the newest column is on
+        // the right and today is the bottom-right cell.
+        let total = columns * rows
         let startOffset = total - 1
 
-        VStack(alignment: .leading, spacing: spacing) {
+        VStack(alignment: .leading, spacing: grid.spacing) {
             ForEach(0..<rows, id: \.self) { row in
-                HStack(spacing: spacing) {
+                HStack(spacing: grid.spacing) {
                     ForEach(0..<columns, id: \.self) { col in
                         let dayOffset = startOffset - (col * rows + row)
                         let day = cal.date(byAdding: .day, value: -dayOffset, to: today) ?? today
                         let metric = archiveByDay[cal.startOfDay(for: day)]?.masterMetric ?? 0
                         Rectangle()
                             .fill(heatColor(for: metric))
-                            .frame(width: cellSize, height: cellSize)
-                            .cornerRadius(1.5)
+                            .frame(width: grid.cellSize, height: grid.cellSize)
+                            .cornerRadius(min(1.5, grid.cellSize / 4))
                     }
                 }
             }

@@ -11,10 +11,11 @@ struct PrescribedWorkoutCard: View {
     @Query(sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
     private var prescriptions: [PrescribedWorkout]
 
-    /// Set by parents that show this card inside a List (Today). SwiftUI does
-    /// not support a navigation destination inside a lazy container, so such a
-    /// parent hosts `SuggestedWorkoutDestination` on the List itself and the
-    /// card only reports which suggestion to open. Nil: the card navigates.
+    /// Set by parents that host `SuggestedWorkoutDestination` on their own
+    /// scroll container (Today). SwiftUI does not support a navigation
+    /// destination inside a lazy container, so a parent that may show this
+    /// card in one hosts the destination itself and the card only reports
+    /// which suggestion to open. Nil: the card navigates.
     var onOpenWorkout: ((PrescribedWorkout) -> Void)? = nil
 
     @State private var loading = false
@@ -62,9 +63,11 @@ struct PrescribedWorkoutCard: View {
         }
         .sheet(isPresented: $showingSkipSheet) {
             skipSheet
+                .presentationSizing(.form)
         }
         .sheet(isPresented: $showingAdaptSheet) {
             adaptSheet
+                .presentationSizing(.form)
         }
     }
 

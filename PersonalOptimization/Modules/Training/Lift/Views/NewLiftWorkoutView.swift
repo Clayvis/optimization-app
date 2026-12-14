@@ -76,6 +76,7 @@ struct NewLiftWorkoutView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("New workout")
         .scrollContentBackground(.hidden)
         .background(DojoBackground())

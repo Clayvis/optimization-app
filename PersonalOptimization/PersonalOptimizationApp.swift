@@ -63,6 +63,11 @@ struct PersonalOptimizationApp: App {
                                            calories: 200, protein: 6, carbs: 30, fat: 7)
                     container.mainContext.insert(granola)
                 }
+                if ProcessInfo.processInfo.arguments.contains("--ui-testing-seeded-schedule") {
+                    // The bundled default week, so editing time anchors offers a re-apply.
+                    do { try ScheduleSeed.seedIfNeeded(modelContext: container.mainContext) }
+                    catch { Logger.app.error("Schedule UI fixture failed: \(error.localizedDescription)") }
+                }
                 if ProcessInfo.processInfo.arguments.contains("--ui-testing-suggested-lift") {
                     let plan = #"{"exercises":[{"name":"Goblet squat","sets":3,"reps":10,"weightLbs":40,"restSec":90,"rir":2},{"name":"Seated calf raise","sets":3,"reps":12}]}"#
                     let suggestion = PrescribedWorkout(generatedAt: Date(), forDate: Calendar.current.startOfDay(for: Date()),

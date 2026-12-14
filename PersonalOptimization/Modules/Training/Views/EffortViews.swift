@@ -139,7 +139,7 @@ struct TrainingLoadSection: View {
                             y: .value("Load", week.load))
                         .foregroundStyle(Theme.kurenai)
                 }
-                .frame(height: 150)
+                .adaptiveChartHeight(150)
                 .accessibilityLabel("Weekly training load for the last \(Self.weeks) weeks")
                 Text("Weekly load is effort (1-10) times minutes for every workout with an effort record.")
                     .font(.caption).foregroundStyle(.secondary)

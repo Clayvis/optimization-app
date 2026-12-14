@@ -142,7 +142,7 @@ struct MarkerDetailView: View {
                         }
                     }
                 }
-                .frame(height: 220)
+                .adaptiveChartHeight(220)
                 .chartYAxisLabel(def.unit)
 
                 if !availableOverlays.isEmpty {

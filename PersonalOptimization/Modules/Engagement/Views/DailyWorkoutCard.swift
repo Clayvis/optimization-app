@@ -151,7 +151,7 @@ struct DailyWorkoutCard: View {
                     .font(.headline)
                     .foregroundStyle(Theme.matcha)
                     .accessibilityIdentifier("today.workoutWin")
-                NavigationLink("Explore workouts") { TrainingHubView() }
+                NavigationLink("Explore workouts") { TrainingHubView(embedded: true) }
             } else {
                 sessionActions
             }
@@ -303,7 +303,7 @@ struct DailyWorkoutCard: View {
                 .tint(Theme.matcha)
                 .accessibilityIdentifier("today.startWorkout")
             } else {
-                NavigationLink("Choose a workout") { TrainingHubView() }
+                NavigationLink("Choose a workout") { TrainingHubView(embedded: true) }
             }
             Button("I need a rest day") { saveRestDay(true) }
                 .font(.subheadline)

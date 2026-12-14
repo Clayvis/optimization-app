@@ -101,6 +101,7 @@ struct NutritionTodayCard: View {
             let calendar = UserCalendar.current(modelContext: modelContext)
             AddFoodSheet(slot: .suggested(forHour: calendar.component(.hour, from: Date())),
                          loggedAt: Date(), service: NutritionService.forUser(modelContext: modelContext))
+                .presentationSizing(.form)
                 .task {
                     if !ProcessInfo.processInfo.arguments.contains("--ui-testing") {
                         await NutritionService.forUser(modelContext: modelContext).requestNutritionAuthorizationIfNeeded()

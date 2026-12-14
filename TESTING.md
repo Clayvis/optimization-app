@@ -109,6 +109,13 @@ tap such controls with `tapClearOfKeyboard(_:in:)` in
 PersonalOptimizationSmokeTests, which scrolls until the control's center is
 above the keyboard.
 
+UI tests run on a compact iPhone simulator only; none assumes an iPhone Duo.
+Regular-width layouts (the Duo's inner display) are device checks: the
+layout math is unit-tested in AdaptiveLayoutTests, and every screen keeps the
+same view tree in both size classes, so compact runs exercise the same
+views. `--ui-testing-seeded-schedule` seeds the bundled default week (used by
+the time-anchors re-apply prompt test).
+
 ## Test File Organization
 
 ```
@@ -147,6 +154,7 @@ PersonalOptimizationTests/
 │   ├── PrescriptionGuardTests.swift      # pure: rest verdict, downgrade x0.7 sets/loads +1 RIR, Achilles (no jumping or running, seated calf work short of failure, basketball to swim at pain 5+), reason order
 │   ├── CoachWorkoutPlanTests.swift       # stubbed API: local plan without a key, offline note on failure or malformed/truncated/invalid replies, guarded coach plans, schedule/budget/history in the prompt, rebuild of an unstarted plan, Sunday weekly-program week
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
+│   ├── AdaptiveLayoutTests.swift         # pure iPhone Duo layout math: readable-width inset, chart heights, tile columns (2 compact, 3-5 regular), two-column plan with the same children in both size classes, Journey heat map fitted to a 375 pt phone
 │   ├── BiomarkerParserTests.swift
 │   ├── PhenoAgeTests.swift
 │   ├── PatternDetectionTests.swift

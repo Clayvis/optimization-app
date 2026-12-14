@@ -58,6 +58,8 @@ struct LiftSessionView: View {
                 ProgressView()
             }
         }
+        // Lists keep a readable width on the iPhone Duo's inner display.
+        .readableWidth()
         .navigationTitle(templateName)
         .toolbar {
             if isCustomTemplate {
@@ -78,6 +80,7 @@ struct LiftSessionView: View {
                 // applies from the next start.
                 loadPreview()
             }
+            .presentationSizing(.form)
         }
         .task { loadPreview() }
         .liveWorkoutMetricsPolling(liveMetrics)
@@ -326,6 +329,7 @@ struct LiftSessionView: View {
                         restTimerEndsAt = Date().addingTimeInterval(TimeInterval(rest))
                     }
                 }
+                .presentationSizing(.form)
             }
         }
     }

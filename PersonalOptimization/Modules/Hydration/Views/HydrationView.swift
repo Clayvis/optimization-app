@@ -60,6 +60,7 @@ struct HydrationView: View {
                 HydrationEntryEditSheet(entry: entry, service: service) {
                     refreshTrigger += 1
                 }
+                .presentationSizing(.form)
             }
         }
     }
@@ -109,6 +110,7 @@ struct HydrationView: View {
             .padding()
             .id([Double(refreshTrigger)] + syncSignature)
         }
+        .readableWidth()
     }
 
     @ViewBuilder
@@ -183,7 +185,7 @@ struct HydrationView: View {
                 .foregroundStyle(delta >= 0 ? .green : .orange)
                 .symbolSize(120)
             }
-            .frame(height: 120)
+            .adaptiveChartHeight(120, aspectRatio: 3)
             .chartYAxis(.hidden)
             .chartXScale(domain: 6...22)
             .chartYScale(domain: 0...(target.upperBound * 1.1))
