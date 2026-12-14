@@ -3,7 +3,8 @@ import SwiftData
 import os
 
 /// What an end flow knows about a session's effort besides its window: the
-/// user's optional rating and the energy Health measured.
+/// user's optional rating and the energy Health measured. The watch also
+/// knows the heart rate it measured live and the HKWorkout it saved.
 struct SessionEffortInput: Sendable, Equatable {
     /// The user's 1-10 rating; nil when the rating was skipped.
     var userEffort: Double?
@@ -11,11 +12,45 @@ struct SessionEffortInput: Sendable, Equatable {
     /// estimate exists: an estimate is never stored as measured energy.
     var measuredKcal: Double?
     var origin: WorkoutEffortOrigin
+    /// Average and max heart rate and zone time measured during the session
+    /// (the watch's live workout). Nil on the phone, which reads Health after.
+    var measuredHeartRate: SessionHeartRate?
+    /// The HKWorkout this session saved (the watch's live workout). Stored on
+    /// the record and the ledger event so Health imports dedupe against it.
+    var hkWorkoutUUID: UUID?
+    /// Id for the ledger event (and so the record's `sessionRef`) of a swim,
+    /// basketball or custom session, so the caller can find the record later
+    /// (the watch's effort screen). Nil makes a new one. Lifts always use
+    /// `LiftSession.sessionID`.
+    var eventSourceID: UUID?
 
-    init(userEffort: Double? = nil, measuredKcal: Double? = nil, origin: WorkoutEffortOrigin = .phone) {
+    init(userEffort: Double? = nil,
+         measuredKcal: Double? = nil,
+         origin: WorkoutEffortOrigin = .phone,
+         measuredHeartRate: SessionHeartRate? = nil,
+         hkWorkoutUUID: UUID? = nil,
+         eventSourceID: UUID? = nil) {
         self.userEffort = userEffort
         self.measuredKcal = measuredKcal
         self.origin = origin
+        self.measuredHeartRate = measuredHeartRate
+        self.hkWorkoutUUID = hkWorkoutUUID
+        self.eventSourceID = eventSourceID
+    }
+
+    /// The watch's input for a finished live workout: measured energy, heart
+    /// rate and zones, and the saved HKWorkout. The rating comes later from
+    /// the effort screen.
+    static func watch(_ summary: LiveSessionSummary, eventSourceID: UUID? = nil) -> SessionEffortInput {
+        SessionEffortInput(userEffort: nil,
+                           measuredKcal: summary.activeKcal,
+                           origin: .watch,
+                           measuredHeartRate: summary.hasHeartRate
+                               ? SessionHeartRate(averageHR: summary.averageHR, maxHR: summary.maxHR,
+                                                  zoneSeconds: summary.zoneSeconds)
+                               : nil,
+                           hkWorkoutUUID: summary.hkWorkoutUUID,
+                           eventSourceID: eventSourceID)
     }
 }
 
@@ -139,13 +174,19 @@ struct SessionEffortRecorder {
     }
 
     private func sessionInput(_ window: SessionEffortWindow, input: SessionEffortInput) -> WorkoutEffortService.SessionInput {
-        WorkoutEffortService.SessionInput(activity: window.activity,
-                                          title: window.title,
-                                          origin: input.origin,
-                                          start: window.start,
-                                          end: window.end,
-                                          sessionRef: window.sessionRef,
-                                          activeKcal: input.measuredKcal,
-                                          userEffort: input.userEffort)
+        let measured = input.measuredHeartRate
+        let zones = measured?.zoneSeconds ?? []
+        return WorkoutEffortService.SessionInput(activity: window.activity,
+                                                 title: window.title,
+                                                 origin: input.origin,
+                                                 start: window.start,
+                                                 end: window.end,
+                                                 sessionRef: window.sessionRef,
+                                                 hkWorkoutUUID: input.hkWorkoutUUID,
+                                                 activeKcal: input.measuredKcal,
+                                                 averageHR: measured?.averageHR,
+                                                 maxHR: measured?.maxHR,
+                                                 zoneSeconds: zones.contains(where: { $0 > 0 }) ? zones : nil,
+                                                 userEffort: input.userEffort)
     }
 }

@@ -44,6 +44,15 @@ final class WorkoutMetricsTests: XCTestCase {
         XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Hiking"), .hiking)
         XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Rucking"), .hiking)
         XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Freestyle"), .other)
+        // Kinds the watch used to map on its own; it now shares this mapping.
+        XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Kickboxing"), .boxing)
+        XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Martial arts"), .martialArts)
+        XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Dance"), .socialDance)
+        XCTAssertEqual(WorkoutMetrics.hkActivityType(forTemplateNamed: "Cycling"), .cycling)
+        XCTAssertTrue(WorkoutMetrics.isOutdoor(.running))
+        XCTAssertTrue(WorkoutMetrics.isOutdoor(.hiking))
+        XCTAssertFalse(WorkoutMetrics.isOutdoor(.yoga))
+        XCTAssertFalse(WorkoutMetrics.isOutdoor(.swimming))
     }
 
     func test_distanceIdentifier_perActivity() {

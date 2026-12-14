@@ -110,8 +110,14 @@ struct PersonalOptimizationApp: App {
         Task { @MainActor in
             let context = container.mainContext
             let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>())
-            let onboardingComplete = profile?.onboardingCompleted ?? false
-            if onboardingComplete && profile?.metadata("quickProfile.completed", as: Bool.self) != true {
+            let shouldSeed = ScheduleSeedGate.shouldSeed(
+                storeIsDurable: true,
+                onboardingCompleted: profile?.onboardingCompleted ?? false,
+                quickProfileCompleted: profile?.metadata("quickProfile.completed", as: Bool.self) == true,
+                requiresCloudImport: false,
+                cloudImportCompleted: false
+            )
+            if shouldSeed {
                 do {
                     try ScheduleSeed.seedIfNeeded(modelContext: context)
                 } catch {

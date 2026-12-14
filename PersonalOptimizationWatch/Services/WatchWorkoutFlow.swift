@@ -1,0 +1,323 @@
+import Foundation
+import HealthKit
+import Observation
+import SwiftData
+import WatchKit
+import os
+
+#if os(watchOS)
+
+/// One workout screen's life on the watch, shared by Lift, Basketball, Swim
+/// and custom activities:
+/// 1. Start: Health access (asked if still undecided), the live Health
+///    workout, then the typed session. A failure shows its message with Retry
+///    (and Start without Health when only Health failed); nothing is silent.
+/// 2. Active: pause and resume; End or Discard are the only ways out.
+/// 3. End: the live workout ends first (its saved HKWorkout and measured
+///    heart rate, zones and energy), then the typed session is written with
+///    that summary and a watch effort record. A failed save keeps the summary
+///    so End can retry without losing it.
+/// 4. Rating: 1-10 effort (or Skip) goes on the effort record and, related
+///    to the HKWorkout, into Health.
+/// Start and end are sent to the phone live and queued.
+@Observable
+@MainActor
+final class WatchWorkoutFlow {
+    enum Stage: Equatable {
+        case starting
+        case failed(message: String, canStartWithoutHealth: Bool)
+        case active
+        case ending
+        case rating
+        case finished
+    }
+
+    let kind: LiveWorkoutContext.Kind
+    let title: String
+    let activityType: HKWorkoutActivityType
+    let locationType: HKWorkoutSessionLocationType
+
+    private(set) var stage: Stage = .starting
+    private(set) var workoutID = UUID()
+    private(set) var sessionStart = Date()
+    /// True when this workout runs a live Health session.
+    private(set) var usesHealth = false
+    /// A note for the current screen (a save to retry, a Health problem).
+    private(set) var notice: String?
+    /// The rating screen's starting value (the record's effort from heart
+    /// rate, else the activity's typical effort).
+    private(set) var suggestedEffort = 5
+    /// True once the rating step is done but has a notice to show.
+    private(set) var ratingSettled = false
+
+    @ObservationIgnored private var summary: LiveSessionSummary?
+    @ObservationIgnored private var ended: EndedLiveWorkout?
+    @ObservationIgnored private var endedAt: Date?
+    @ObservationIgnored private var handoff: NSUserActivity?
+    @ObservationIgnored private let live = LiveWorkoutSessionService.shared
+    @ObservationIgnored private let logger = Logger(subsystem: BuildConfig.loggingSubsystem, category: "watch-workout")
+
+    init(kind: LiveWorkoutContext.Kind,
+         title: String,
+         activityType: HKWorkoutActivityType,
+         locationType: HKWorkoutSessionLocationType) {
+        self.kind = kind
+        self.title = title
+        self.activityType = activityType
+        self.locationType = locationType
+    }
+
+    /// True while the live Health session for this workout runs.
+    var isRecordingHealth: Bool { usesHealth && live.isActive }
+
+    var isFailed: Bool {
+        if case .failed = stage { return true }
+        return false
+    }
+
+    /// Active seconds at `date`: the live builder's (pauses excluded), else
+    /// wall clock from the session start, frozen once the workout ended.
+    func elapsed(at date: Date) -> TimeInterval {
+        if isRecordingHealth { return live.elapsedTime(at: date) }
+        return max(0, (endedAt ?? date).timeIntervalSince(sessionStart))
+    }
+
+    // MARK: - Start
+
+    /// Starts the live Health workout (when `withHealth`), then the typed
+    /// session through `create`, which returns the workout's id (the lift's
+    /// sessionID, else the ledger id to use at the end) and its start.
+    func start(withHealth: Bool,
+               modelContext: ModelContext,
+               create: () throws -> (workoutID: UUID, start: Date)) async {
+        guard stage == .starting || isFailed else { return }
+        stage = .starting
+        notice = nil
+        usesHealth = false
+        if withHealth {
+            let auth = WatchHealthAuthorization.shared
+            if auth.status == .unknown || auth.status == .notDetermined {
+                await auth.requestIfNeeded()
+            }
+            let profile = WorkoutEffortService.forUser(modelContext: modelContext).heartRateProfile(asOf: Date())
+            do {
+                try await live.start(activityType: activityType, locationType: locationType, profile: profile)
+                usesHealth = true
+            } catch {
+                logger.error("Live workout did not start: \(error.localizedDescription, privacy: .public)")
+                stage = .failed(message: error.localizedDescription, canStartWithoutHealth: true)
+                return
+            }
+        }
+        do {
+            let created = try create()
+            workoutID = created.workoutID
+            sessionStart = created.start
+        } catch {
+            if usesHealth {
+                live.discard()
+                usesHealth = false
+            }
+            logger.error("Workout session did not start: \(error.localizedDescription, privacy: .public)")
+            stage = .failed(message: "Couldn't start. \(error.localizedDescription)", canStartWithoutHealth: false)
+            return
+        }
+        if usesHealth { live.setContext(context) }
+        announceStart()
+        stage = .active
+    }
+
+    /// Reopens a workout watchOS kept running across a relaunch.
+    func attach(workoutID: UUID, start: Date) {
+        self.workoutID = workoutID
+        sessionStart = start
+        usesHealth = live.isActive
+        live.markRecoveryHandled()
+        if usesHealth { live.setContext(context) }
+        handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
+        stage = .active
+    }
+
+    private var context: LiveWorkoutContext {
+        LiveWorkoutContext(kind: kind, workoutID: workoutID, title: title, start: sessionStart)
+    }
+
+    // MARK: - Active
+
+    func pause() { live.pause() }
+    func resume() { live.resume() }
+
+    // MARK: - End
+
+    /// Ends the live workout (once), then writes the typed session through
+    /// `save` with the summary and the watch's effort input. A failed save
+    /// keeps the summary and returns to the workout with a notice, so End
+    /// retries without losing what was measured.
+    func end(modelContext: ModelContext, save: (LiveSessionSummary, SessionEffortInput) throws -> Void) async {
+        guard stage == .active else { return }
+        stage = .ending
+        if summary == nil {
+            let finished = usesHealth ? await live.end() : nil
+            let endDate = Date()
+            endedAt = endDate
+            ended = finished
+            summary = finished?.summary ?? .wallClock(start: sessionStart, end: endDate)
+            if finished?.healthError != nil {
+                logger.error("Health did not save the workout; the session is saved on the watch")
+            }
+        }
+        guard let summary else { return }
+        do {
+            try save(summary, SessionEffortInput.watch(summary, eventSourceID: workoutID))
+        } catch {
+            logger.error("Saving the workout failed: \(error.localizedDescription, privacy: .public)")
+            notice = "Not saved yet. \(error.localizedDescription) Tap End to try again."
+            WKInterfaceDevice.current().play(.failure)
+            stage = .active
+            return
+        }
+        live.clearContext()
+        handoff?.invalidate()
+        handoff = nil
+        WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
+            kind: .workoutEnded,
+            payload: WorkoutSyncPayload.ended(type: syncType, template: title, sessionID: workoutID, summary: summary)
+        ))
+        WatchComplications.reloadAfterWorkout()
+        WKInterfaceDevice.current().play(.success)
+        notice = ended?.healthError == nil ? nil : "Health didn't save this workout. It's saved on your watch."
+        suggestedEffort = Self.suggestedEffort(from: WorkoutEffortService.forUser(modelContext: modelContext)
+            .liveRecord(forSessionRef: workoutID.uuidString)?.effortScore)
+        stage = .rating
+    }
+
+    static func suggestedEffort(from score: Double?) -> Int {
+        guard let score, score.isFinite else { return 5 }
+        return min(10, max(1, Int(score.rounded())))
+    }
+
+    // MARK: - Rating
+
+    /// Saves the 1-10 rating on the effort record and, related to the saved
+    /// HKWorkout, in Health; nil skips. Problems are shown before closing.
+    func rate(_ effort: Int?, modelContext: ModelContext) async {
+        guard stage == .rating, !ratingSettled else { return }
+        guard let effort else {
+            stage = .finished
+            return
+        }
+        let value = Double(min(10, max(1, effort)))
+        let service = WorkoutEffortService.forUser(modelContext: modelContext)
+        do {
+            if let record = service.liveRecord(forSessionRef: workoutID.uuidString) {
+                try service.setUserEffort(value, for: record)
+            } else if let summary {
+                // The session's own record was not written; keep the rating anyway.
+                try service.record(WorkoutEffortService.SessionInput(
+                    activity: effortActivity,
+                    title: title,
+                    origin: .watch,
+                    start: sessionStart,
+                    end: sessionStart.addingTimeInterval(TimeInterval(summary.durationMinutes) * 60),
+                    sessionRef: workoutID.uuidString,
+                    hkWorkoutUUID: summary.hkWorkoutUUID,
+                    activeKcal: summary.activeKcal,
+                    averageHR: summary.averageHR,
+                    maxHR: summary.maxHR,
+                    zoneSeconds: summary.zoneSeconds,
+                    userEffort: value
+                ))
+            }
+        } catch {
+            logger.error("Saving the effort rating failed: \(error.localizedDescription, privacy: .public)")
+            notice = "Your rating wasn't saved. \(error.localizedDescription)"
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        if let workout = ended?.workout {
+            do {
+                try await LiveHealthKitService.shared.saveEffortScore(value, relatedTo: workout)
+            } catch {
+                logger.error("Health did not take the effort rating: \(error.localizedDescription, privacy: .public)")
+                notice = "Rating saved on your watch. Health didn't accept it."
+                ratingSettled = true
+                return
+            }
+        }
+        WKInterfaceDevice.current().play(.success)
+        stage = .finished
+    }
+
+    /// Closes the rating screen after its notice was shown.
+    func finish() {
+        stage = .finished
+    }
+
+    // MARK: - Discard
+
+    /// Discards the workout after the user confirmed: nothing goes to Health
+    /// and `remove` deletes the unfinished typed session. A failed removal
+    /// keeps the workout open with a notice (End still saves it).
+    func discard(remove: () throws -> Void) async {
+        guard stage == .active else { return }
+        live.discard()
+        live.clearContext()
+        do {
+            try remove()
+        } catch {
+            logger.error("Discarding the session failed: \(error.localizedDescription, privacy: .public)")
+            usesHealth = false
+            notice = "Couldn't discard. \(error.localizedDescription)"
+            WKInterfaceDevice.current().play(.failure)
+            return
+        }
+        handoff?.invalidate()
+        handoff = nil
+        WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
+            kind: .workoutEnded,
+            payload: WorkoutSyncPayload.ended(type: syncType, template: title, sessionID: workoutID,
+                                              summary: nil, discarded: true)
+        ))
+        stage = .finished
+    }
+
+    // MARK: - Helpers
+
+    private func announceStart() {
+        handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
+        WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
+            kind: .workoutStarted,
+            payload: WorkoutSyncPayload.started(type: syncType, template: title, sessionID: workoutID),
+            timestamp: sessionStart
+        ))
+    }
+
+    private var syncType: String {
+        switch kind {
+        case .lift: return "lift"
+        case .basketball: return "basketball"
+        case .swim: return "swim"
+        case .custom: return "custom"
+        }
+    }
+
+    private var handoffType: HandoffActivityType {
+        switch kind {
+        case .lift: return .lift
+        case .basketball: return .basketball
+        case .swim: return .swim
+        case .custom: return .customActivity
+        }
+    }
+
+    private var effortActivity: WorkoutEffortActivity {
+        switch kind {
+        case .lift: return .lift
+        case .basketball: return .basketball
+        case .swim: return .swim
+        case .custom: return .custom
+        }
+    }
+}
+
+#endif

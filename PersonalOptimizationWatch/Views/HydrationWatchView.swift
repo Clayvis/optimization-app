@@ -96,6 +96,7 @@ struct HydrationWatchView: View {
         // recoverable user error; the haptic still fires to confirm tap.
         _ = try? service.logBottle(oz: oz)
         WKInterfaceDevice.current().play(.success)
+        WatchComplications.reloadAfterWaterLog()
         // Real-time signal to the phone so the iOS UI updates within seconds
         // instead of waiting on CloudKit propagation. Persisted SwiftData
         // row + CloudKit sync remain the source of truth.
@@ -112,6 +113,7 @@ struct HydrationWatchView: View {
         // MARK: - try? justified because the failure path mirrors logBottle.
         _ = try? service.logElectrolyte()
         WKInterfaceDevice.current().play(.success)
+        WatchComplications.reloadAfterWaterLog()
         WatchConnectivityService.shared.send(
             WatchConnectivityEvent(
                 kind: .waterLogged,

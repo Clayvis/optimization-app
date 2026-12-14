@@ -136,6 +136,9 @@ PersonalOptimizationTests/
 │   ├── WorkoutEffortServiceTests.swift   # effort records: writes, Health enrichment, reconcile supersedes (never deletes), load summary, HR profile from records, DailyLog and date of birth
 │   ├── SessionEffortCaptureTests.swift   # phone session end (lift, swim, basketball, custom): record saved with the session, Health average/max/zones after, estimates never stored as measured, rating sent with the Health workout
 │   ├── TrainingLoadPresentationTests.swift # load line in plain words, effort and heart-rate text, zone bar and basketball zone minutes, weekly buckets, session-to-record matching, strength without sets
+│   ├── WatchWorkoutSummaryTests.swift    # watch live capture: zone time from live readings (gap cap, pauses), end summary from Health statistics with live fallback, watch effort input, Always On elapsed text
+│   ├── WatchTrainMenuTests.swift         # watch Train page order (today's plan, New, three repeats, sports, activities), set-entry clamps, start/end sync payloads, schedule seed gate
+│   ├── WatchSessionCaptureTests.swift    # watch end flow through the session services: measured HR on the session, watch effort record and event linked to the HKWorkout, set undo, discard of unfinished sessions only
 │   ├── RecoveryGateTests.swift           # recovery thresholds plus the training-load downgrade (spike, heavy yesterday with HRV below baseline)
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
 │   ├── BiomarkerParserTests.swift

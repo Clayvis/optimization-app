@@ -4,21 +4,83 @@ import SwiftData
 /// Watch root. Vertical-page TabView so the user thumbs from idle home down
 /// through hydration, training, learning, schedule. Idle home is page 0 — the
 /// glance most opens land on.
+///
+/// While a workout runs it replaces the pages (so it cannot be left behind),
+/// including one watchOS kept running across a relaunch. When the store could
+/// not open (recovery mode) logging is blocked: writes would not persist.
 struct ContentView: View {
+    let persistenceMode: PersistenceMode
+    @Environment(\.modelContext) private var modelContext
+    @State private var router = WatchWorkoutRouter.shared
+    @State private var live = LiveWorkoutSessionService.shared
+    @State private var page = 0
+
+    init(persistenceMode: PersistenceMode = .full) {
+        self.persistenceMode = persistenceMode
+    }
+
     var body: some View {
-        TabView {
-            IdleHomeWatchView()
-                .tag(0)
-            HydrationWatchView()
-                .tag(1)
-            TrainingWatchView()
-                .tag(2)
-            LearningWatchView()
-                .tag(3)
-            ScheduleWatchView()
-                .tag(4)
+        Group {
+            if case .recovery = persistenceMode {
+                WatchStorageUnavailableView()
+            } else if let destination = router.destination {
+                NavigationStack {
+                    WorkoutHostView(destination: destination, onClose: { router.close() })
+                }
+                .id(router.token)
+            } else {
+                TabView(selection: $page) {
+                    IdleHomeWatchView(syncPaused: isLocalOnly)
+                        .tag(0)
+                    HydrationWatchView()
+                        .tag(1)
+                    TrainingWatchView()
+                        .tag(2)
+                    LearningWatchView()
+                        .tag(3)
+                    ScheduleWatchView()
+                        .tag(4)
+                }
+                .tabViewStyle(.verticalPage)
+            }
         }
-        .tabViewStyle(.verticalPage)
+        .onAppear(perform: openRecoveredWorkout)
+        .onChange(of: live.recoveredContext) { _, _ in openRecoveredWorkout() }
+    }
+
+    private var isLocalOnly: Bool {
+        if case .localOnly = persistenceMode { return true }
+        return false
+    }
+
+    /// Reopens the screen of a workout watchOS kept running across a relaunch.
+    private func openRecoveredWorkout() {
+        guard persistenceMode.isDurable, router.destination == nil, let context = live.recoveredContext else { return }
+        router.open(WatchWorkoutRecovery.destination(for: context, modelContext: modelContext))
+    }
+}
+
+/// Shown when the watch's store could not open. Logging is off so nothing is
+/// entered into a store that would not keep it.
+struct WatchStorageUnavailableView: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Image(systemName: "externaldrive.badge.exclamationmark")
+                    .font(.title2)
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text("Can't open your data")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text("Logging is off on this watch so nothing is lost. Restart the app to try again. Your iPhone still has your data.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 4)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

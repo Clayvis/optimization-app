@@ -229,6 +229,44 @@ final class LiftService {
         }
     }
 
+    /// Removes a logged set from an unfinished workout (the watch's Undo, an
+    /// explicit user action). Later sets keep their order.
+    /// Throws when the workout already finished, the set is not in it, or the
+    /// save fails.
+    func deleteSet(_ set: LiftSet, in session: LiftSession) throws {
+        guard session.durationMinutes == 0 else { throw LiftServiceError.sessionFinished }
+        guard let exercise = (session.exercises ?? []).first(where: { ($0.sets ?? []).contains(where: { $0 === set }) }) else {
+            throw LiftServiceError.setNotFound
+        }
+        try modelContext.transaction {
+            exercise.sets = (exercise.sets ?? []).filter { $0 !== set }
+            modelContext.delete(set)
+            try modelContext.save()
+        }
+    }
+
+    /// Discards an unfinished workout the user chose not to keep (the watch's
+    /// Discard, confirmed by the user): the session and its sets are removed
+    /// and a coach plan it was started from goes back to suggested, so it can
+    /// be started again. A finished workout is never discarded.
+    /// Throws `sessionFinished` for a finished workout, or the save error.
+    func discardSession(_ session: LiftSession) throws {
+        guard session.durationMinutes == 0 else { throw LiftServiceError.sessionFinished }
+        let prescriptions = try modelContext.fetch(FetchDescriptor<PrescribedWorkout>())
+        let title = session.template
+        try modelContext.transaction {
+            if let id = session.sessionID {
+                for prescription in prescriptions where prescription.sessionUUID == id {
+                    prescription.sessionUUID = nil
+                    prescription.status = .suggested
+                }
+            }
+            modelContext.delete(session)
+            try modelContext.save()
+        }
+        logger.info("Discarded an unfinished \(title, privacy: .public) workout at the user's request")
+    }
+
     private func validateSet(weightLbs: Double, reps: Int, restSeconds: Int?, rir: Int?) throws {
         guard weightLbs.isFinite, (0...10_000).contains(weightLbs), (1...1_000).contains(reps),
               restSeconds.map({ (0...3_600).contains($0) }) ?? true,
@@ -260,10 +298,12 @@ final class LiftService {
     /// HealthKit write is dispatched fire-and-forget via SessionLifecycleService;
     /// HK failures never propagate here so the UI can update cleanly.
     ///
-    /// With `effort` (the phone end flow), the session's WorkoutEffortRecord is
-    /// saved with it, the user's rating goes to Health with the workout, and
-    /// the returned task then reads the session's heart rate from Health and
-    /// stores the real average in `avgHR` (it never waits on Health first).
+    /// With `effort` (the phone and watch end flows), the session's
+    /// WorkoutEffortRecord is saved with it, the user's rating goes to Health
+    /// with the workout, and the returned task then reads the session's heart
+    /// rate from Health and stores the real average in `avgHR` (it never waits
+    /// on Health first). The watch passes the heart rate it measured live and
+    /// its HKWorkout's UUID, which also goes on the ledger event.
     /// Tests await the task; production ignores it.
     @discardableResult
     func endSession(_ session: LiftSession,
@@ -283,7 +323,7 @@ final class LiftService {
         try modelContext.transaction {
             session.totalVolumeLbs = LiftService.totalVolume(session: session)
             session.durationMinutes = durationMinutes
-            session.avgHR = avgHR
+            session.avgHR = avgHR ?? effort?.measuredHeartRate?.averageBPM
             if let id = session.sessionID {
                 for prescription in prescriptions where prescription.sessionUUID == id {
                     prescription.status = .completed
@@ -293,7 +333,8 @@ final class LiftService {
                 // Rows from before SchemaV13 get an identity so the record can point at them.
                 session.sessionID = UUID()
             }
-            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift, sourceID: session.sessionID))
+            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift, sourceID: session.sessionID,
+                                             hkWorkoutUUID: effort?.hkWorkoutUUID))
             if let effort, let ref = session.sessionID?.uuidString {
                 let sessionWindow = SessionEffortWindow(activity: .lift, title: session.template,
                                                         start: session.date, end: end, sessionRef: ref)

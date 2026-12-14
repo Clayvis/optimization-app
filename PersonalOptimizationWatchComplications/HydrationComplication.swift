@@ -4,7 +4,8 @@ import SwiftData
 
 /// Hydration progress complication. Surfaces today's intake vs the day's
 /// target as a circular ring + corner glyph + inline text. Reload-on-write
-/// is event-driven (`WidgetCenter.shared.reloadAllTimelines()` after a log).
+/// is event-driven: the watch app reloads this kind after a water log, a
+/// saved workout and a CloudKit import (`WatchComplications`).
 /// This complication itself uses a 30-min timeline cadence as the safe
 /// fallback when no reload event fires.
 struct HydrationComplicationEntry: TimelineEntry, Sendable {

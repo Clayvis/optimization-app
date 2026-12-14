@@ -81,7 +81,19 @@ enum WorkoutMetrics {
         if n.contains("hik") || n.contains("ruck") { return .hiking }
         if n.contains("swim") { return .swimming }
         if n.contains("row") { return .rowing }
+        if n.contains("boxing") { return .boxing }
+        if n.contains("martial") { return .martialArts }
+        if n.contains("danc") { return .socialDance }
         return .other
+    }
+
+    /// True for activities usually done outside (GPS distance, outdoor
+    /// location). Everything else records as indoor.
+    static func isOutdoor(_ activityType: HKWorkoutActivityType) -> Bool {
+        switch activityType {
+        case .running, .walking, .hiking, .cycling: return true
+        default: return false
+        }
     }
 
     /// The distance sample type that matches an activity, nil when distance

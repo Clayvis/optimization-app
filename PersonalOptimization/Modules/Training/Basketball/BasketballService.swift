@@ -34,11 +34,13 @@ final class BasketballService {
     /// today's Achilles score so the cross-pillar dashboard surfaces it.
     /// HealthKit write is dispatched fire-and-forget via SessionLifecycleService.
     ///
-    /// With `effort` (the phone end flow), the session's WorkoutEffortRecord is
-    /// saved with the ledger entry (linked through the event's `sourceID`), the
-    /// user's rating goes to Health with the workout, and the returned task
-    /// then stores Health's average and max heart rate and the zone minutes on
-    /// the session. Tests await the task.
+    /// With `effort` (the phone and watch end flows), the session's
+    /// WorkoutEffortRecord is saved with the ledger entry (linked through the
+    /// event's `sourceID`, which the watch supplies), the user's rating goes to
+    /// Health with the workout, and the returned task then stores Health's
+    /// average and max heart rate and the zone minutes on the session. Heart
+    /// rate the watch measured live is stored right away, with its HKWorkout
+    /// UUID on the ledger event. Tests await the task.
     @discardableResult
     func endSession(_ session: BasketballSession,
                     endTime: Date,
@@ -55,8 +57,16 @@ final class BasketballService {
         let dailyLog = DailyLogStore(modelContext: modelContext, calendar: cal).upsert(for: session.date)
         if let achillesPostScore { dailyLog.achillesPain = achillesPostScore }
         let day = cal.startOfDay(for: session.date)
-        let sourceID = UUID()
-        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .basketball, sourceID: sourceID))
+        let sourceID = effort?.eventSourceID ?? UUID()
+        modelContext.insert(WorkoutEvent(date: day, completed: true, source: .basketball, sourceID: sourceID,
+                                         hkWorkoutUUID: effort?.hkWorkoutUUID))
+        if let measured = effort?.measuredHeartRate {
+            // The watch measured these live; Health is not read again.
+            if let average = measured.averageBPM { session.avgHR = average }
+            if let max = measured.maxBPM { session.maxHR = max }
+            let zones = TrainingLoadPresentation.zoneMinutes(measured.zoneSeconds)
+            if !zones.isEmpty { session.hrZoneMinutes = zones }
+        }
         let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit, calendar: cal)
         let window = SessionEffortWindow(activity: .basketball, title: "Basketball", start: session.startTime,
                                          end: endTime, sessionRef: sourceID.uuidString)
@@ -115,6 +125,16 @@ final class BasketballService {
             let zones = TrainingLoadPresentation.zoneMinutes(heartRate.zoneSeconds)
             if !zones.isEmpty { session.hrZoneMinutes = zones }
         }
+    }
+
+    /// Removes an unfinished session the user discarded (an explicit,
+    /// confirmed user action). A finished session is never removed.
+    /// Throws `SessionDiscardError.finished`, or the save error.
+    func discardSession(_ session: BasketballSession) throws {
+        guard session.startTime == session.endTime else { throw SessionDiscardError.finished }
+        modelContext.delete(session)
+        try modelContext.save()
+        logger.info("Discarded an unfinished basketball session at the user's request")
     }
 
     /// Active session = endTime equals startTime (placeholder set by startSession).
