@@ -107,6 +107,36 @@ final class SurpriseInsightServiceTests: XCTestCase {
         XCTAssertEqual(s?.body, "cached surprise")
     }
 
+    /// Today decides when the insights stack appears and SurpriseInsightCard
+    /// marks the surprise only once it is on screen, so deciding alone must
+    /// not start the cooldown or change the day's answer.
+    func test_decidingDoesNotMarkShown() throws {
+        let ctx = try makeContext()
+        seedStreak(ctx, longest: 12)
+        try ctx.save()
+        let svc = service(ctx, defaults: freshDefaults())
+        let first = svc.surpriseForToday(asOf: day(10), rollOverride: 0.10)
+        XCTAssertNotNil(first)
+        XCTAssertNil(svc.lastShown(), "Deciding must not mark the surprise shown.")
+        XCTAssertEqual(svc.surpriseForToday(asOf: day(10), rollOverride: 0.10), first,
+                       "The decision is the same each time Today decides again.")
+        XCTAssertNotNil(svc.surpriseForToday(asOf: day(11), rollOverride: 0.10),
+                        "A surprise never seen does not hold back the next day.")
+    }
+
+    /// The card marks the surprise Today decided: the same text stays all
+    /// day, and the cooldown starts from that day.
+    func test_markingTheDecidedSurprise_pinsItTodayAndStartsCooldown() throws {
+        let ctx = try makeContext()
+        seedStreak(ctx, longest: 12)
+        try ctx.save()
+        let svc = service(ctx, defaults: freshDefaults())
+        let decided = try XCTUnwrap(svc.surpriseForToday(asOf: day(10), rollOverride: 0.10))
+        svc.markShown(asOf: day(10), body: decided.body)
+        XCTAssertEqual(svc.surpriseForToday(asOf: day(10), rollOverride: 0.99), decided)
+        XCTAssertNil(svc.surpriseForToday(asOf: day(11), rollOverride: 0.10), "Cooldown after a seen surprise.")
+    }
+
     func test_dailyRoll_isStableAcrossCalls() throws {
         let ctx = try makeContext()
         seedStreak(ctx, longest: 12)

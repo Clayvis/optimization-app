@@ -31,8 +31,10 @@ struct DailyWorkoutCard: View {
     /// not start with the placeholder verdict and restart when the real one
     /// arrives.
     @State private var recoveryEvaluated = false
-    /// The plan request in flight (its task id), for the progress row.
-    @State private var planRequest: String?
+    /// The plan request in flight, for the progress row. A token per call, so
+    /// a cancelled request that ends late never hides the row of the request
+    /// that replaced it under the same task id.
+    @State private var planRequest: UUID?
     let now: Date
 
     init(now: Date) {
@@ -201,7 +203,12 @@ struct DailyWorkoutCard: View {
             }
             recoveryEvaluated = true
         }
-        .task(id: planTaskID) { await ensurePlan(snapshot: snapshot) }
+        // The id is captured with the task. SwiftUI runs the tasks above
+        // before the next render, so this one can start under an id that is
+        // already stale (the "pending" placeholder on first appearance, or
+        // yesterday's verdict at midnight). It then returns at once, and the
+        // restart under the current id makes the only coach request.
+        .task(id: planTaskID) { [id = planTaskID] in await ensurePlan(id: id, snapshot: snapshot) }
     }
 
     // MARK: - Today's plan
@@ -258,10 +265,11 @@ struct DailyWorkoutCard: View {
 
     /// Builds today's plan, or rebuilds one nobody started when the time
     /// budget or recovery changed (CoachService decides). Not on rest days or
-    /// once today's workout is done.
-    private func ensurePlan(snapshot: DailyWorkoutProgress) async {
-        guard recoveryEvaluated, !resting, !snapshot.trainedToday else { return }
-        let request = planTaskID
+    /// once today's workout is done, and not for a task whose `id` no longer
+    /// matches the current state (SwiftUI restarts it under the new id).
+    private func ensurePlan(id: String, snapshot: DailyWorkoutProgress) async {
+        guard id == planTaskID, recoveryEvaluated, !resting, !snapshot.trainedToday else { return }
+        let request = UUID()
         planRequest = request
         defer { if planRequest == request { planRequest = nil } }
         do {

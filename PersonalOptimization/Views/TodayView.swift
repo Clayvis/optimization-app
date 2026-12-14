@@ -24,6 +24,9 @@ struct TodayView: View {
     @State private var showingProtocolDetail = false
     @State private var quoteService = DailyQuoteService()
     @State private var dailyQuote: DailyQuote?
+    /// Today's surprise insight, decided when the insights stack appears.
+    /// SurpriseInsightCard marks it shown once it is on screen.
+    @State private var surprise: SurpriseInsight?
     @State private var pendingCelebration: MilestoneUnlock?
     @State private var showingMemorySheet = false
     @AppStorage("today.insightsExpanded") private var insightsExpanded = false
@@ -398,7 +401,9 @@ struct TodayView: View {
             }
             IntentionsStrip()
             ScheduleSuggestionInbox()
-            SurpriseInsightCard()
+            if let surprise {
+                SurpriseInsightCard(surprise: surprise)
+            }
             CoachInsightCard()
             Button {
                 showingMemorySheet = true
@@ -411,7 +416,13 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
         }
-        .task { await loadDailyQuote() }
+        .task {
+            // Decided here, on a view that is always present: the card has
+            // nothing to show until a surprise exists, so it cannot decide.
+            // Deciding does not mark the surprise shown.
+            surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday()
+            await loadDailyQuote()
+        }
     }
 
     /// Publishes a compact, privacy-safe snapshot to the App Group. WidgetKit
