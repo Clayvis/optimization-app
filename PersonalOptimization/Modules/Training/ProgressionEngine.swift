@@ -180,9 +180,9 @@ enum ProgressionEngine {
         return target(top.weightLbs, reps: top.reps, .repeatLast)
     }
 
-    /// A rep range for an exercise whose stored range was never chosen (the
-    /// 10-15 default on an exercise added by name) when the user trains
-    /// below it: the band holding the top set's reps, 1-3, 4-6 or 7-9.
+    /// A rep range for an exercise whose stored range was never chosen (a
+    /// 10-15 default, `unchosenDefaultRanges`) when the user trains below
+    /// it: the band holding the top set's reps, 1-3, 4-6 or 7-9.
     /// Only the top set (heaviest, then most reps) decides, as in
     /// `nextTarget`, so a lighter warm-up or back-off set of 10 reps does not
     /// keep the default. Fixed bands, so the range does not move with each
@@ -197,17 +197,32 @@ enum ProgressionEngine {
         }
     }
 
-    /// For one exercise's stored rows, oldest first (`addedByName` is
-    /// `LiftExercise.isCustom`): whether each row's range is still the
-    /// default nobody chose. An exercise added by name starts at the default
-    /// or copies the previous row's range, so the default stays unchosen
-    /// only while every row up to it was added by name with the default. A
-    /// plan's 10-15 copied into an exercise added by name stays chosen.
-    static func unchosenDefaultRanges(_ rows: [(addedByName: Bool, range: ClosedRange<Int>)],
+    /// For one exercise's stored rows, oldest first: whether each row's
+    /// range is still the default nobody chose. `addedByName` is
+    /// `LiftExercise.isCustom`; `topReps` is the reps of the row's top set
+    /// (`topSet(in:)`), nil without sets, and is read only for a row not
+    /// added by name that holds the default.
+    ///
+    /// A row chooses a range when it holds any other range, or when it was
+    /// not added by name, holds the default and its top set reached the
+    /// bottom of it (the user trained in it: a plan's 10-15 done at 12, a
+    /// Repeat at 12 reps). A row not added by name that holds the default
+    /// but was trained below it is no evidence of a choice: rows from
+    /// before SchemaV12 got 10-15 from the migration whatever their plan
+    /// was (a 4 x 5 squat), and a JSON restore drops `isCustom`. (A plan's
+    /// 10-15 missed before any row of the exercise reached it looks the
+    /// same, so it also reads a range from the logged reps.) An exercise
+    /// added by name that holds the default chose nothing: it starts at
+    /// the default or copies the previous row's range. The default stays
+    /// unchosen until a row chooses; from that row on, every row (a copy)
+    /// counts as chosen.
+    static func unchosenDefaultRanges(_ rows: [(addedByName: Bool, range: ClosedRange<Int>, topReps: Int?)],
                                       defaultRange: ClosedRange<Int>) -> [Bool] {
         var unchosen = true
         return rows.map { row in
-            unchosen = unchosen && row.addedByName && row.range == defaultRange
+            let chose = row.range != defaultRange
+                || (!row.addedByName && (row.topReps ?? 0) >= defaultRange.lowerBound)
+            unchosen = unchosen && !chose
             return unchosen
         }
     }

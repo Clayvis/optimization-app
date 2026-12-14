@@ -139,19 +139,26 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: backOff, below: 10), 4...6)
     }
 
-    /// The default stays unchosen only while every row up to it was added by
-    /// name with it. A plan's 10-15, or a range the user set, is a choice that
-    /// copies forward.
+    /// The default stays unchosen until a row chooses a range: any other
+    /// range, or the default on a row not added by name whose top set
+    /// reached 10. The choice copies forward.
     func test_unchosenDefaultRangesFollowTheChainOfCopies() {
-        func unchosen(_ rows: [(Bool, ClosedRange<Int>)]) -> [Bool] {
-            ProgressionEngine.unchosenDefaultRanges(rows.map { (addedByName: $0.0, range: $0.1) },
+        func unchosen(_ rows: [(Bool, ClosedRange<Int>, Int?)]) -> [Bool] {
+            ProgressionEngine.unchosenDefaultRanges(rows.map { (addedByName: $0.0, range: $0.1, topReps: $0.2) },
                                                     defaultRange: 10...15)
         }
-        XCTAssertEqual(unchosen([(true, 10...15), (true, 10...15)]), [true, true])
-        XCTAssertEqual(unchosen([(false, 10...15), (true, 10...15)]), [false, false], "Copied from a plan")
-        XCTAssertEqual(unchosen([(true, 10...15), (true, 8...12), (true, 10...15)]), [true, false, false],
+        XCTAssertEqual(unchosen([(true, 10...15, 5), (true, 10...15, 12)]), [true, true], "Added by name never chooses")
+        XCTAssertEqual(unchosen([(false, 10...15, 12), (true, 10...15, 9)]), [false, false],
+                       "A plan's 10-15 trained in, then copied")
+        XCTAssertEqual(unchosen([(false, 10...15, 10)]), [false], "The bottom of the range counts as trained in it")
+        XCTAssertEqual(unchosen([(false, 10...15, 5), (true, 10...15, 5)]), [true, true],
+                       "A migrated or restored row trained at 5 chose nothing")
+        XCTAssertEqual(unchosen([(false, 10...15, 9), (false, 10...15, 12), (true, 10...15, 5)]), [true, false, false],
+                       "The first row trained in the range chooses it")
+        XCTAssertEqual(unchosen([(false, 10...15, nil), (true, 10...15, 5)]), [true, true], "No sets, no evidence")
+        XCTAssertEqual(unchosen([(true, 10...15, 5), (true, 8...12, 8), (true, 10...15, 12)]), [true, false, false],
                        "Set back to 10-15 by hand")
-        XCTAssertEqual(unchosen([(true, 10...15), (false, 4...6), (true, 4...6)]), [true, false, false])
+        XCTAssertEqual(unchosen([(true, 10...15, 5), (false, 4...6, 5), (true, 4...6, 5)]), [true, false, false])
         XCTAssertEqual(unchosen([]), [])
     }
 
@@ -395,6 +402,36 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(curl.repsMax, 15)
     }
 
+    /// A Repeat of a workout done at 12 reps keeps 10-15 on a row not added
+    /// by name. Trained at 12, it chose the range, so a later miss by name
+    /// holds the load at 10 reps instead of reading 7-9.
+    func test_repeatTrainedInTheRangeChoosesIt() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        try finished(service, context: context, name: "Dumbbell curl", daysAgo: 20,
+                     sets: Array(repeating: (30.0, 12, Int?.none), count: 3), lower: 10, upper: 15)
+        let first = try XCTUnwrap(try context.fetch(FetchDescriptor<LiftSession>()).first)
+        let plan = try XCTUnwrap(LiftService.template(repeating: first))
+        try finishedPlan(service, context: context, plan, daysAgo: 13, sets: Array(repeating: (32.5, 12), count: 3))
+        let repeated = try context.fetch(FetchDescriptor<LiftExercise>()).filter { !$0.isCustom }
+        XCTAssertEqual(repeated.map { $0.progressionLowerReps...$0.progressionUpperReps }, [10...15],
+                       "12 falls inside the exercise's own 10-15")
+        try finished(service, context: context, name: "Dumbbell curl", daysAgo: 6,
+                     sets: Array(repeating: (35.0, 9, Int?.none), count: 3), lower: 10, upper: 15)
+
+        let today = try service.startFreestyleSession(name: "Arms", at: day)
+        let curl = try service.addCustomExercise(in: today, name: "Dumbbell curl")
+        let draft = try service.suggestedSet(for: curl, before: day)
+        XCTAssertEqual(draft.weightLbs, 35, "Not 37.5 from a 7-9 range")
+        XCTAssertEqual(draft.reps, 10)
+        XCTAssertEqual(draft.source, "Hold: missed reps last time")
+        let history = WorkoutPlanningContext.liftHistory(modelContext: context, asOf: day, calendar: Calendar.current)
+        let planned = try XCTUnwrap(history.first?.exercises.first)
+        XCTAssertEqual(planned.repsMin, 10)
+        XCTAssertEqual(planned.repsMax, 15)
+    }
+
     /// The planner's history reads a range from the logged reps for an
     /// exercise only ever added by name with the default.
     func test_plannerHistoryDerivesTheRangeForANeverChosenDefault() throws {
@@ -407,6 +444,97 @@ final class ProgressionEngineTests: XCTestCase {
         let squat = try XCTUnwrap(history.first?.exercises.first)
         XCTAssertEqual(squat.repsMin, 4)
         XCTAssertEqual(squat.repsMax, 6)
+    }
+
+    /// A "Lift A" row from before SchemaV12, written as the migration left
+    /// it: not added by name, 10-15 from the migration, trained at 4 x 5.
+    /// It chose nothing, so neither it nor the exercise added by name after
+    /// it (which copies 10-15) holds at 10 reps; both read 4-6 from the
+    /// logged reps, on the prefill and in the planner's history.
+    func test_migratedTemplateRowDoesNotChooseTheDefault() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        let liftA = LiftSession(date: day.addingTimeInterval(-90 * 86_400), template: "Lift A")
+        liftA.sessionID = nil
+        context.insert(liftA)
+        let legacy = LiftExercise(name: "Back Squat", orderIndex: 0)
+        context.insert(legacy)
+        legacy.session = liftA
+        liftA.exercises = [legacy]
+        var sets: [LiftSet] = []
+        for index in 0..<4 {
+            let set = LiftSet(weightLbs: 205, reps: 5, orderIndex: index)
+            context.insert(set)
+            set.exercise = legacy
+            sets.append(set)
+        }
+        legacy.sets = sets
+        liftA.durationMinutes = 50
+        try context.save()
+        XCTAssertFalse(legacy.isCustom)
+        XCTAssertEqual(legacy.progressionLowerReps...legacy.progressionUpperReps, 10...15)
+
+        let lastWeekDate = day.addingTimeInterval(-7 * 86_400)
+        let lastWeek = try service.startFreestyleSession(name: "Legs", at: lastWeekDate)
+        let added = try service.addCustomExercise(in: lastWeek, name: "back squat")
+        XCTAssertEqual(added.progressionLowerReps...added.progressionUpperReps, 10...15, "Copied from the Lift A row")
+        let fromLegacy = try service.suggestedSet(for: added, before: lastWeekDate)
+        XCTAssertEqual(fromLegacy.weightLbs, 205)
+        XCTAssertEqual(fromLegacy.reps, 5, "Not 10 reps at the 5-rep load")
+        XCTAssertEqual(fromLegacy.source, "Previous workout")
+        for _ in 0..<5 { try service.logSet(in: lastWeek, exercise: added, weightLbs: 225, reps: 5, restSeconds: 120) }
+        lastWeek.durationMinutes = 45
+        try context.save()
+
+        let today = try service.startFreestyleSession(name: "Legs", at: day)
+        let squat = try service.addCustomExercise(in: today, name: "Back Squat")
+        let draft = try service.suggestedSet(for: squat, before: day)
+        XCTAssertEqual(draft.weightLbs, 225)
+        XCTAssertEqual(draft.reps, 5, "Not 225 x 10, held for missed reps")
+        XCTAssertEqual(draft.source, "Previous workout")
+
+        let history = WorkoutPlanningContext.liftHistory(modelContext: context, asOf: day, calendar: Calendar.current)
+        let planned = try XCTUnwrap(history.first?.exercises.first)
+        XCTAssertEqual(planned.repsMin, 4)
+        XCTAssertEqual(planned.repsMax, 6)
+    }
+
+    /// A JSON restore drops `isCustom`: 5 x 5 rows added by name come back
+    /// not added by name, with 10-15. Trained below the range, they chose
+    /// nothing, so the prefill and the planner still read 4-6, and an
+    /// exercise added by name after the restore still progresses.
+    func test_restoredRowsDoNotChooseTheDefault() throws {
+        let source = try InMemoryContainer.make()
+        let fiveByFive = Array(repeating: (225.0, 5, Int?.none), count: 5)
+        try finished(liftService(source.mainContext), context: source.mainContext, name: "Back squat", daysAgo: 10,
+                     sets: fiveByFive, lower: 10, upper: 15)
+        let restored = try InMemoryContainer.make()
+        try JSONImportService.restore(data: try JSONExportService.export(modelContext: source.mainContext),
+                                      modelContext: restored.mainContext)
+        let rows = try restored.mainContext.fetch(FetchDescriptor<LiftExercise>())
+        XCTAssertEqual(rows.map(\.isCustom), [false], "The export does not carry isCustom")
+        XCTAssertEqual(rows.first.map { $0.progressionLowerReps...$0.progressionUpperReps }, 10...15)
+
+        let service = liftService(restored.mainContext)
+        let today = try service.startFreestyleSession(name: "Legs", at: day)
+        let squat = try service.addCustomExercise(in: today, name: "Back squat")
+        let draft = try service.suggestedSet(for: squat, before: day)
+        XCTAssertEqual(draft.weightLbs, 225)
+        XCTAssertEqual(draft.reps, 5, "Not 225 x 10, held for missed reps")
+        XCTAssertEqual(draft.source, "Previous workout")
+        let history = WorkoutPlanningContext.liftHistory(modelContext: restored.mainContext, asOf: day,
+                                                         calendar: Calendar.current)
+        let planned = try XCTUnwrap(history.first?.exercises.first)
+        XCTAssertEqual(planned.repsMin, 4)
+        XCTAssertEqual(planned.repsMax, 6)
+
+        try finished(service, context: restored.mainContext, name: "Back squat", daysAgo: 3,
+                     sets: Array(repeating: (225.0, 6, Int?.none), count: 5), lower: 10, upper: 15)
+        let next = try service.suggestedSet(for: squat, before: day)
+        XCTAssertEqual(next.weightLbs, 230)
+        XCTAssertEqual(next.reps, 4)
+        XCTAssertEqual(next.source, "Progression: +5 lb")
     }
 
     func test_downgradeDayHoldsTheHistoryPrefill() throws {

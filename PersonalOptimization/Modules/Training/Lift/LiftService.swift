@@ -232,7 +232,9 @@ final class LiftService {
     }
 
     /// LiftExercise's model defaults: the range an exercise added by name
-    /// (New workout, the watch) has until a plan or the user sets one.
+    /// (New workout, the watch) has until a plan or the user sets one. Rows
+    /// from before SchemaV12 got it from the migration, and a JSON restore
+    /// gives it to rows whose export has no range.
     static let defaultRepRange = 10...15
 
     /// One exercise's sets and targets as ProgressionEngine reads them; nil
@@ -247,10 +249,7 @@ final class LiftService {
                                    lightened: Bool = false,
                                    unchosenRange: Bool = false) -> ProgressionEngine.ExerciseSession? {
         guard let date = exercise.session?.date else { return nil }
-        let sets = (exercise.sets ?? []).map {
-            ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
-                                        order: $0.orderIndex, restSeconds: $0.restSeconds)
-        }
+        let sets = loggedSets(exercise)
         guard !sets.isEmpty else { return nil }
         var range = storedRange(exercise)
         if unchosenRange, range == defaultRepRange,
@@ -267,17 +266,33 @@ final class LiftService {
         return lower...max(lower, exercise.progressionUpperReps)
     }
 
+    private static func loggedSets(_ exercise: LiftExercise) -> [ProgressionEngine.LoggedSet] {
+        (exercise.sets ?? []).map {
+            ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
+                                        order: $0.orderIndex, restSeconds: $0.restSeconds)
+        }
+    }
+
     /// Finished-workout exercises (any names, any order) whose stored range
-    /// is still the 10-15 default nobody chose: every row with that name up
-    /// to it was added by name with the default
-    /// (`ProgressionEngine.unchosenDefaultRanges`). A plan's 10-15 that
-    /// `addCustomExercise` copied stays a chosen range.
+    /// is still the 10-15 default nobody chose
+    /// (`ProgressionEngine.unchosenDefaultRanges`): no row with that name up
+    /// to it chose a range. A plan's or a Repeat's 10-15 trained at 10 reps
+    /// or more is a choice that `addCustomExercise` copies forward; a row
+    /// from before SchemaV12, or one restored from JSON, that holds 10-15
+    /// but was trained below it (4 x 5) is not. Sets are read only for rows
+    /// not added by name that hold the default, the only rows whose top
+    /// set decides.
     static func unchosenRangeRows(_ exercises: [LiftExercise]) -> Set<PersistentIdentifier> {
         var result = Set<PersistentIdentifier>()
         for rows in Dictionary(grouping: exercises, by: { $0.name.lowercased() }).values {
             let ordered = rows.sorted { ($0.session?.date ?? .distantPast) < ($1.session?.date ?? .distantPast) }
-            let unchosen = ProgressionEngine.unchosenDefaultRanges(ordered.map { ($0.isCustom, storedRange($0)) },
-                                                                   defaultRange: defaultRepRange)
+            let chain = ordered.map { row in
+                let range = storedRange(row)
+                let topReps = !row.isCustom && range == defaultRepRange
+                    ? ProgressionEngine.topSet(in: loggedSets(row))?.reps : nil
+                return (addedByName: row.isCustom, range: range, topReps: topReps)
+            }
+            let unchosen = ProgressionEngine.unchosenDefaultRanges(chain, defaultRange: defaultRepRange)
             for (row, isUnchosen) in zip(ordered, unchosen) where isUnchosen { result.insert(row.persistentModelID) }
         }
         return result
