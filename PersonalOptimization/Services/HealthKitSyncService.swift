@@ -191,9 +191,9 @@ final class HealthKitSyncService {
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: day) {
             do {
                 let workouts = try await healthKit.fetchWorkouts(in: DateInterval(start: day, end: tomorrow))
-                let imported = workouts.filter { $0.startDate >= day && $0.startDate < tomorrow }
-                    .compactMap { ImportedWorkout(hkWorkout: $0) }
-                try WorkoutImportService(modelContext: modelContext, calendar: calendar).importWorkouts(imported)
+                    .filter { $0.startDate >= day && $0.startDate < tomorrow }
+                try await WorkoutImportService(modelContext: modelContext, calendar: calendar)
+                    .importHealthKitWorkouts(workouts, healthKit: healthKit)
             } catch {
                 recordFetchError(error)
             }

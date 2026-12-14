@@ -19,11 +19,16 @@ import os
 struct RecoveryGate {
     let modelContext: ModelContext
     let timezone: TimeZone
+    /// Training load before today (WorkoutEffortService.summary with
+    /// `includeToday: false`). Nil keeps the gate on recovery markers only.
+    let trainingLoad: TrainingLoad.Summary?
 
     init(modelContext: ModelContext,
-         timezone: TimeZone = TimeZone.current) {
+         timezone: TimeZone = TimeZone.current,
+         trainingLoad: TrainingLoad.Summary? = nil) {
         self.modelContext = modelContext
         self.timezone = timezone
+        self.trainingLoad = trainingLoad
     }
 
     /// Evaluates today's recovery and returns a recommendation + reason.
@@ -59,9 +64,10 @@ struct RecoveryGate {
             hrvDelta: hrvDelta,
             sleepHours: sleepHours,
             restingHRDelta: restingHRDelta,
-            achillesPain: achillesPain
+            achillesPain: achillesPain,
+            trainingLoad: trainingLoad
         )
-        let components = buildComponents(log: log, baseline: baseline)
+        let components = buildComponents(log: log, baseline: baseline) + loadComponents(trainingLoad)
         let (loadText, loadMultiplier) = loadAdjustment(for: recommendation)
         return RecoveryDetail(
             recommendation: recommendation,
@@ -81,7 +87,8 @@ struct RecoveryGate {
         hrvDelta: Double,
         sleepHours: Double,
         restingHRDelta: Double,
-        achillesPain: Int
+        achillesPain: Int,
+        trainingLoad: TrainingLoad.Summary?
     ) -> (RecoveryRecommendation, String) {
         // Hard rest-day rules — any one trips it.
         if hrvDelta < -0.30 {
@@ -108,7 +115,42 @@ struct RecoveryGate {
             return (.downgrade, "Achilles pain at \(achillesPain)/10 — keep the load light.")
         }
 
+        // Training-load rule (checked last, so every recovery-marker reason
+        // above keeps priority): a heavy day yesterday with HRV below
+        // baseline, or an acute:chronic spike above 1.5.
+        if let trainingLoad {
+            if trainingLoad.heavyYesterday && hrvDelta < -Self.hrvBelowBaselineDeadband {
+                return (.downgrade, "Yesterday's training was heavier than usual and HRV is below baseline.")
+            }
+            if trainingLoad.isSpike, let ratio = trainingLoad.ratio {
+                return (.downgrade, "Training load this week is \(String(format: "%.1f", ratio))x your 4-week average.")
+            }
+        }
+
         return (.normal, "Recovery markers within range.")
+    }
+
+    /// HRV counts as below baseline past the same 3% deadband the HRV
+    /// component uses for its down arrow, so the card and the verdict agree.
+    static let hrvBelowBaselineDeadband = 0.03
+
+    /// A "Training load" component when the load flags shaped the verdict, so
+    /// the card shows the cause. Nothing when no summary or no flag.
+    private func loadComponents(_ summary: TrainingLoad.Summary?) -> [RecoveryComponent] {
+        guard let summary, summary.isSpike || summary.heavyYesterday else { return [] }
+        let valueText: String
+        if summary.isSpike, let ratio = summary.ratio {
+            valueText = "Ratio \(String(format: "%.2f", ratio))"
+        } else {
+            valueText = "Yesterday \(TrainingLoad.loadText(summary.yesterdayLoad))"
+        }
+        return [RecoveryComponent(
+            label: "Training load",
+            valueText: valueText,
+            baselineText: "7-day \(TrainingLoad.loadText(summary.acuteLoad)), 4-week avg \(TrainingLoad.loadText(summary.chronicWeeklyLoad))",
+            direction: .up,
+            isFavorable: false
+        )]
     }
 
     /// Builds the visible input components (HRV, resting HR, sleep) with today's

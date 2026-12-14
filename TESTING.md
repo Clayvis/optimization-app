@@ -132,6 +132,9 @@ PersonalOptimizationTests/
 │   ├── MascotMotionTests.swift           # companion rig: blink timing, training limbs, gentle recovery, celebration settles
 │   ├── BarcodeLookupTests.swift          # barcode check digits and spellings, Open Food Facts parsing and transport, lookup caching
 │   ├── LiftServiceTests.swift            # set logging, prefill, suggestion-to-session linking, backup of session identity, workouts built as you go, repeats, quick picks
+│   ├── TrainingLoadTests.swift           # pure effort engine: max/resting HR, HRR zones, gap cap, effort basis, acute/chronic ratio and flags, duplicate grouping, copy
+│   ├── WorkoutEffortServiceTests.swift   # effort records: writes, Health enrichment, reconcile supersedes (never deletes), load summary, HR profile from records, DailyLog and date of birth
+│   ├── RecoveryGateTests.swift           # recovery thresholds plus the training-load downgrade (spike, heavy yesterday with HRV below baseline)
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
 │   ├── BiomarkerParserTests.swift
 │   ├── PhenoAgeTests.swift
@@ -141,7 +144,8 @@ PersonalOptimizationTests/
 ├── Services/
 │   ├── HealthKitServiceTests.swift
 │   ├── ActiveStatusServiceTests.swift    # Lock Screen status text and freshness deadline
-│   ├── ReleasedStoreMigrationTests.swift # stores from released builds (V10, V11, V12) open and upgrade to the current schema
+│   ├── ReleasedStoreMigrationTests.swift # stores from released builds (V10, V11, V12, V13) open and upgrade to the current schema
+│   ├── WorkoutImportServiceTests.swift   # Health workout import: dedupe by UUID, no second event for own-watch workouts, effort records and reconcile
 │   ├── KeychainServiceTests.swift
 │   └── ...
 └── PerformanceTests.swift

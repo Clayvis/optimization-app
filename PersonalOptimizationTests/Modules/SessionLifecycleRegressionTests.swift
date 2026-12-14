@@ -201,4 +201,15 @@ final class FailingHealthKitService: HealthKitServiceProtocol, @unchecked Sendab
     func fetchSleepHours(for date: Date) async throws -> Double? { nil }
     func fetchMindfulMinutes(for date: Date) async throws -> Double? { nil }
     func fetchWorkouts(in range: DateInterval) async throws -> [HKWorkout] { [] }
+
+    // SchemaV14 effort surface: nothing to read; a rating cannot be stored.
+    func heartRateSummary(in interval: DateInterval) async throws -> HeartRateSummary { .empty }
+    func workoutStatistics(for workout: HKWorkout) async throws -> WorkoutStatisticsSummary {
+        WorkoutStatisticsSummary(durationSeconds: workout.duration)
+    }
+    func effortScores(for workout: HKWorkout) async throws -> WorkoutEffortScores { .none }
+    func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws {
+        throw FailingError.simulated
+    }
+    func fetchDateOfBirth() async -> Date? { nil }
 }

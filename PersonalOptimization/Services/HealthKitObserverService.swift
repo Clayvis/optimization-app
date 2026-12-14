@@ -220,11 +220,10 @@ final class HealthKitObserverService {
         let end = Date()
         let start = Calendar.current.date(byAdding: .day, value: -7, to: end) ?? end
         do {
-            let workouts = try await LiveHealthKitService.shared
-                .fetchWorkouts(in: DateInterval(start: start, end: end))
-            let imported = workouts.compactMap { ImportedWorkout(hkWorkout: $0) }
-            let count = try WorkoutImportService.forUser(modelContext: modelContext)
-                .importWorkouts(imported)
+            let healthKit = LiveHealthKitService.shared
+            let workouts = try await healthKit.fetchWorkouts(in: DateInterval(start: start, end: end))
+            let count = try await WorkoutImportService.forUser(modelContext: modelContext)
+                .importHealthKitWorkouts(workouts, healthKit: healthKit)
             if count > 0 {
                 // Rederive streaks + character state now that new workouts landed.
                 NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)

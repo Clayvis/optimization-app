@@ -29,6 +29,9 @@ struct ExportPayload: Codable {
     let weeklyPrograms: [WeeklyProgramDTO]?
     var inBodyScans: [InBodyValues]? = nil
     var savedNutritionMeals: [SavedNutritionMealDTO]? = nil
+    /// SchemaV14. Nil in older backups, which then leave current effort
+    /// records untouched on restore.
+    var workoutEffortRecords: [WorkoutEffortRecordDTO]? = nil
 }
 
 // MARK: - DTOs
@@ -259,6 +262,29 @@ struct WeeklyProgramDTO: Codable {
     let statusRaw: String
     let tokenUsage: Int
     let modelUsed: String
+}
+
+/// One WorkoutEffortRecord, superseded rows included so a restore is lossless.
+struct WorkoutEffortRecordDTO: Codable, Equatable {
+    let id: UUID
+    let startDate: Date
+    let endDate: Date
+    let activityRaw: String
+    let title: String
+    let originRaw: String
+    let sessionRef: String?
+    let hkWorkoutUUID: String?
+    let durationSeconds: Double
+    let activeKcal: Double?
+    let avgHR: Double?
+    let maxHR: Double?
+    let zoneSecondsCSV: String
+    let userEffort: Double?
+    let estimatedEffort: Double?
+    let load: Double
+    let loadBasisRaw: String
+    let supersededAt: Date?
+    let createdAt: Date
 }
 
 // MARK: - Mappers (model -> DTO)
@@ -497,6 +523,32 @@ extension WeeklyProgramDTO {
     }
 }
 
+extension WorkoutEffortRecordDTO {
+    init(_ m: WorkoutEffortRecord) {
+        self.init(
+            id: m.id,
+            startDate: m.startDate,
+            endDate: m.endDate,
+            activityRaw: m.activityRaw,
+            title: m.title,
+            originRaw: m.originRaw,
+            sessionRef: m.sessionRef,
+            hkWorkoutUUID: m.hkWorkoutUUID,
+            durationSeconds: m.durationSeconds,
+            activeKcal: m.activeKcal,
+            avgHR: m.avgHR,
+            maxHR: m.maxHR,
+            zoneSecondsCSV: m.zoneSecondsCSV,
+            userEffort: m.userEffort,
+            estimatedEffort: m.estimatedEffort,
+            load: m.load,
+            loadBasisRaw: m.loadBasisRaw,
+            supersededAt: m.supersededAt,
+            createdAt: m.createdAt
+        )
+    }
+}
+
 // MARK: - Service
 
 @MainActor
@@ -548,7 +600,9 @@ enum JSONExportService {
             scheduleSuggestions: suggestions.map(ScheduleSuggestionDTO.init),
             weeklyPrograms: weeklyPrograms.map(WeeklyProgramDTO.init),
             inBodyScans: try modelContext.fetch(FetchDescriptor<InBodyScan>()).map(\.values),
-            savedNutritionMeals: try modelContext.fetch(FetchDescriptor<SavedMeal>()).map(SavedNutritionMealDTO.init)
+            savedNutritionMeals: try modelContext.fetch(FetchDescriptor<SavedMeal>()).map(SavedNutritionMealDTO.init),
+            workoutEffortRecords: try modelContext.fetch(FetchDescriptor<WorkoutEffortRecord>())
+                .map(WorkoutEffortRecordDTO.init)
         )
 
         let encoder = JSONEncoder()

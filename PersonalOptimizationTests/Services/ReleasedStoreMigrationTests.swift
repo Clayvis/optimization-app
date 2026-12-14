@@ -117,6 +117,73 @@ final class ReleasedStoreMigrationTests: XCTestCase {
         XCTAssertEqual(try relaunched.mainContext.fetch(FetchDescriptor<LiftSet>()).first?.repsInReserve, 1)
     }
 
+    /// Released V13 stores (suggestion-linked workouts) upgrade to V14 with
+    /// every row intact and an empty effort table; an effort record saved
+    /// after the upgrade survives the next launch. V14 changes no V13 model,
+    /// so SchemaV13 itself is the released shape.
+    func test_upgradeFromReleasedV13StoreAddsEmptyEffortTable() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".store")
+        defer { SchemaMigrationTestHarness.cleanup(at: url) }
+        let healthIDs = [UUID(), UUID()]
+        let workoutUUID = UUID()
+        let sessionID: UUID
+        let sessionDate = Date(timeIntervalSince1970: 1_765_670_400)
+        do {
+            let schema = Schema(versionedSchema: SchemaV13.self)
+            let original = try ModelContainer(for: schema,
+                configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+            let session = LiftSession(date: sessionDate, template: "Linked workout")
+            sessionID = try XCTUnwrap(session.sessionID)
+            let exercise = LiftExercise(name: "Calf raise", orderIndex: 0)
+            exercise.progressionSets = 4
+            let set = LiftSet(weightLbs: 90, reps: 15, orderIndex: 0)
+            set.repsInReserve = 2
+            set.exercise = exercise; exercise.sets = [set]
+            exercise.session = session; session.exercises = [exercise]
+            original.mainContext.insert(session)
+            original.mainContext.insert(WorkoutEvent(date: sessionDate, completed: true, source: .lift,
+                                                     hkWorkoutUUID: workoutUUID))
+            original.mainContext.insert(UserProfile(name: "V13 fixture"))
+            var values = InBodyValues()
+            values.weightLb = 205
+            original.mainContext.insert(InBodyScan(values: values))
+            seedNutrition(context: original.mainContext, healthIDs: healthIDs)
+            try original.mainContext.save()
+        }
+        let schema = AppSchema.schema()
+        let upgraded = try ModelContainer(for: schema, migrationPlan: AppMigrationPlan.self,
+            configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+        let context = upgraded.mainContext
+        let session = try XCTUnwrap(context.fetch(FetchDescriptor<LiftSession>()).first)
+        XCTAssertEqual(session.template, "Linked workout")
+        XCTAssertEqual(session.sessionID, sessionID)
+        XCTAssertEqual(session.exercises?.first?.progressionSets, 4)
+        XCTAssertEqual(session.exercises?.first?.sets?.first?.repsInReserve, 2)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<WorkoutEvent>()).first?.hkWorkoutUUID, workoutUUID)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<UserProfile>()).first?.name, "V13 fixture")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<InBodyScan>()).first?.weightLb, 205)
+        try verifyNutrition(context: context, healthIDs: healthIDs)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEffortRecord>()), 0, "V14 starts with no effort records")
+
+        let effort = WorkoutEffortService(modelContext: context, calendar: Calendar(identifier: .gregorian))
+        let record = try effort.record(WorkoutEffortService.SessionInput(
+            activity: .lift, title: "Linked workout", origin: .phone,
+            start: sessionDate, end: sessionDate.addingTimeInterval(2700),
+            sessionRef: sessionID.uuidString, userEffort: 7))
+        let recordID = record.id
+
+        // The next launch recognizes the upgraded V14 store and keeps the record.
+        let relaunched = try ModelContainer(for: schema, migrationPlan: AppMigrationPlan.self,
+            configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+        let records = try relaunched.mainContext.fetch(FetchDescriptor<WorkoutEffortRecord>())
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.id, recordID)
+        XCTAssertEqual(records.first?.sessionRef, sessionID.uuidString)
+        XCTAssertEqual(records.first?.userEffort, 7)
+        XCTAssertEqual(records.first?.load ?? 0, 7 * 45, accuracy: 1e-9)
+        XCTAssertEqual(try relaunched.mainContext.fetch(FetchDescriptor<LiftSession>()).first?.sessionID, sessionID)
+    }
+
     private func seedNutrition(context: ModelContext, healthIDs: [UUID]) {
         let food = FoodItem(name: "Preserved oats", calories: 150, protein: 5, carbs: 27, fat: 3)
         food.useCount = 8

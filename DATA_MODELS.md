@@ -650,6 +650,41 @@ Additive only. LiftSession gains `sessionID: UUID?`: nil for rows created before
 
 Rule since the 2026-09-28 data-open failure: never change a persisted model class that a released VersionedSchema references. Freeze the released shape as nested classes in that schema first, add an independent fixture under PersonalOptimizationTests/Fixtures, and extend ReleasedStoreMigrationTests. An "old" store built from modified live classes hides real upgrade failures.
 
+## SchemaV14 (per-workout effort and training load)
+
+Additive only: `SchemaV14 = SchemaV13.models + [WorkoutEffortRecord]`, lightweight migration from V13. No existing model changes, so V13's live classes are its released shape (freeze them in SchemaV13.swift before any later edit). Spec: `docs/planning/DUO_WATCH_EFFORT_WOD_HANDOFF_2026-12-14.md`.
+
+New @Model entity `WorkoutEffortRecord` (Models/WorkoutEffortRecord.swift). Every field is defaulted or optional and nothing is unique (CloudKit-safe):
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| id | UUID | Record identity |
+| startDate, endDate | Date | Workout window |
+| activityRaw | String | `WorkoutEffortActivity`: lift, basketball, swim, custom, cardio, other |
+| title | String | Display name |
+| originRaw | String | `WorkoutEffortOrigin`: phone, watch, healthImport |
+| sessionRef | String? | LiftSession.sessionID or WorkoutEvent.sourceID string for in-app sessions |
+| hkWorkoutUUID | String? | HKWorkout UUID when the workout is in Health |
+| durationSeconds | Double | endDate - startDate |
+| activeKcal, avgHR, maxHR | Double? | Measured values; nil means not measured |
+| zoneSecondsCSV | String | Seconds in zones 1-5 by % heart-rate reserve (Z1 < 60, Z2 60-70, Z3 70-80, Z4 80-90, Z5 >= 90) |
+| userEffort | Double? | The user's 1-10 rating (Apple `workoutEffortScore`) |
+| estimatedEffort | Double? | Apple `estimatedWorkoutEffortScore` |
+| load | Double | Effort x minutes (session-RPE units), recomputed on every input change |
+| loadBasisRaw | String | `WorkoutEffortLoadBasis`: userEffort, appleEffort, heartRate, default |
+| supersededAt | Date? | Set when a better record of the same workout exists; queries skip it |
+| createdAt | Date | Insert time |
+
+The raw-value enums live in Models/WorkoutEffortKinds.swift (Foundation only, so the complications target and the pure engine share them).
+
+Effort resolution (Modules/Training/TrainingLoad.swift): user rating, else Apple's estimate, else average %HRR mapped to 1 + 9 x clamp((hrr - 0.40) / 0.50), else the activity default (lift 6, basketball 7, swim 6, others 5). Max HR is the highest record max in the last 120 days when it beats Tanaka (208 - 0.7 x age, age from UserProfile.dob, else Health's date of birth), else Tanaka, default 185. Resting HR is the median of the last 7 DailyLog values, default 60.
+
+Dedupe (WorkoutEffortService.reconcile): one live record per HKWorkout UUID; a record without a UUID matches a record of the same activity starting within 2 minutes; two different UUIDs never merge. Kept record: user effort, then watch origin, then phone, then heart-rate data, then oldest. The kept record takes missing values from the others, which are superseded, never deleted. Reads collapse unreconciled duplicates the same way, so a load is never counted twice.
+
+Health imports (WorkoutImportService) write or refresh one record per HKWorkout (statistics, zones from heart-rate samples, both effort scores). Workouts from this app's own watch app no longer create a WorkoutEvent on import (the watch's own event arrives by CloudKit); their effort record dedupes by UUID.
+
+JSON backup: `workoutEffortRecords` (superseded rows included). Older backups without the key restore and leave current records untouched.
+
 ## Schema Versioning
 
 From M1, all schemas use `VersionedSchema`:

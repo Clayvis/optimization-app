@@ -45,6 +45,25 @@ protocol HealthKitServiceProtocol: AnyObject, Sendable {
     /// Removes everything this app wrote for `entryID`, by tag and by the
     /// stored `sampleIDs`. Nothing to remove is not an error.
     func deleteNutrition(entryID: UUID, sampleIDs: [UUID]) async throws
+
+    // Effort surface (SchemaV14 WorkoutEffortRecord). Per-workout heart rate,
+    // energy and Apple workout effort scores (iOS 18 / watchOS 11 APIs, the
+    // deployment targets). Defaulted in the protocol extension so fakes and
+    // any future conformers stay source-compatible.
+    /// Average and max heart rate plus the time-ordered readings in `interval`.
+    /// No readings is not an error: the summary comes back empty.
+    func heartRateSummary(in interval: DateInterval) async throws -> HeartRateSummary
+    /// Duration, active energy and heart-rate average/max from the workout's
+    /// own statistics.
+    func workoutStatistics(for workout: HKWorkout) async throws -> WorkoutStatisticsSummary
+    /// The user's effort rating and Apple's estimate related to `workout`.
+    func effortScores(for workout: HKWorkout) async throws -> WorkoutEffortScores
+    /// Saves a 1-10 workout effort score and relates it to `workout`.
+    /// - Throws: `HealthKitError.invalidEffortScore` outside 1-10, HealthKit
+    ///   errors when unauthorized or the relationship fails.
+    func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws
+    /// Date of birth from Health, nil when unset or unauthorized.
+    func fetchDateOfBirth() async -> Date?
 }
 
 extension HealthKitServiceProtocol {
@@ -58,6 +77,62 @@ extension HealthKitServiceProtocol {
     func requestNutritionAuthorization() async throws -> Bool { false }
     func saveNutrition(_ sample: NutritionSample) async throws -> [UUID] { [] }
     func deleteNutrition(entryID: UUID, sampleIDs: [UUID]) async throws {}
+    func heartRateSummary(in interval: DateInterval) async throws -> HeartRateSummary { .empty }
+    func workoutStatistics(for workout: HKWorkout) async throws -> WorkoutStatisticsSummary {
+        WorkoutStatisticsSummary(durationSeconds: workout.duration)
+    }
+    func effortScores(for workout: HKWorkout) async throws -> WorkoutEffortScores { .none }
+    /// A conformer that cannot store the rating says so instead of dropping it.
+    func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws {
+        throw HealthKitError.dataNotAvailable
+    }
+    func fetchDateOfBirth() async -> Date? { nil }
+}
+
+/// Heart rate over an interval: HealthKit's average and max plus the
+/// individual readings that zone time is built from.
+struct HeartRateSummary: Sendable, Equatable {
+    var average: Double?
+    var maximum: Double?
+    var samples: [TrainingLoad.HeartRateSample]
+
+    init(average: Double? = nil, maximum: Double? = nil, samples: [TrainingLoad.HeartRateSample] = []) {
+        self.average = average
+        self.maximum = maximum
+        self.samples = samples
+    }
+
+    static let empty = HeartRateSummary()
+}
+
+/// A workout's own statistics as HealthKit computed them.
+struct WorkoutStatisticsSummary: Sendable, Equatable {
+    var durationSeconds: Double
+    var activeKcal: Double?
+    var averageHR: Double?
+    var maxHR: Double?
+
+    init(durationSeconds: Double, activeKcal: Double? = nil, averageHR: Double? = nil, maxHR: Double? = nil) {
+        self.durationSeconds = durationSeconds
+        self.activeKcal = activeKcal
+        self.averageHR = averageHR
+        self.maxHR = maxHR
+    }
+}
+
+/// Apple workout effort scores related to one workout, on the 1-10 scale.
+struct WorkoutEffortScores: Sendable, Equatable {
+    /// `workoutEffortScore`: the user's rating (entered here, on the watch or in Fitness).
+    var user: Double?
+    /// `estimatedWorkoutEffortScore`: Apple's estimate.
+    var estimated: Double?
+
+    init(user: Double? = nil, estimated: Double? = nil) {
+        self.user = user
+        self.estimated = estimated
+    }
+
+    static let none = WorkoutEffortScores()
 }
 
 /// A logged meal's nutrition as HealthKit will see it. A value so the write
@@ -90,11 +165,13 @@ struct NutritionSample: Sendable, Equatable {
 enum HealthKitError: LocalizedError {
     case dataNotAvailable
     case authorizationDenied
+    case invalidEffortScore(Double)
 
     var errorDescription: String? {
         switch self {
         case .dataNotAvailable: return "HealthKit not available on this device"
         case .authorizationDenied: return "HealthKit authorization was denied"
+        case .invalidEffortScore: return "Effort must be from 1 to 10"
         }
     }
 }
@@ -123,7 +200,9 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
             HKQuantityType(.activeEnergyBurned),
             HKQuantityType(.distanceWalkingRunning),
             HKQuantityType(.distanceSwimming),
-            HKQuantityType(.distanceCycling)
+            HKQuantityType(.distanceCycling),
+            // Effort ratings entered in the app, related to the workout.
+            HKQuantityType(.workoutEffortScore)
         ]
 
         // M4.2 — expanded read scope. Each addition surfaces a specific
@@ -164,7 +243,10 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
             HKQuantityType(.dietaryFatTotal),
             HKQuantityType(.dietaryCaffeine),
             HKCategoryType(.appleStandHour),
-            HKCategoryType(.mindfulSession)
+            HKCategoryType(.mindfulSession),
+            // Per-workout effort: the user's rating and Apple's estimate.
+            HKQuantityType(.workoutEffortScore),
+            HKQuantityType(.estimatedWorkoutEffortScore)
         ]
         if #available(iOS 17.0, *) {
             readTypes.insert(HKQuantityType(.timeInDaylight))
@@ -511,6 +593,91 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
             }
             store.execute(query)
         }
+    }
+
+    // MARK: - Effort surface (SchemaV14)
+
+    private static let beatsPerMinute = HKUnit.count().unitDivided(by: .minute())
+    /// Upper bound on readings returned for one interval (a 3-hour watch
+    /// workout at one reading every 5 seconds is about 2,200).
+    private static let heartRateSampleLimit = 10_000
+
+    func heartRateSummary(in interval: DateInterval) async throws -> HeartRateSummary {
+        guard HKHealthStore.isHealthDataAvailable() else { throw HealthKitError.dataNotAvailable }
+        let type = HKQuantityType(.heartRate)
+        let predicate = HKQuery.predicateForSamples(withStart: interval.start, end: interval.end,
+                                                    options: .strictStartDate)
+        let statistics: HKStatistics?
+        do {
+            statistics = try await HKStatisticsQueryDescriptor(
+                predicate: .quantitySample(type: type, predicate: predicate),
+                options: [.discreteAverage, .discreteMax]
+            ).result(for: store)
+        } catch let error as HKError where error.code == .errorNoData {
+            // No readings in the window (no watch worn): an empty summary, not a failure.
+            return .empty
+        }
+        let samples = try await HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: type, predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate, order: .forward)],
+            limit: Self.heartRateSampleLimit
+        ).result(for: store)
+        return HeartRateSummary(
+            average: statistics?.averageQuantity()?.doubleValue(for: Self.beatsPerMinute),
+            maximum: statistics?.maximumQuantity()?.doubleValue(for: Self.beatsPerMinute),
+            samples: samples.map {
+                TrainingLoad.HeartRateSample(date: $0.startDate, bpm: $0.quantity.doubleValue(for: Self.beatsPerMinute))
+            }
+        )
+    }
+
+    func workoutStatistics(for workout: HKWorkout) async throws -> WorkoutStatisticsSummary {
+        let heartRate = workout.statistics(for: HKQuantityType(.heartRate))
+        let energy = workout.statistics(for: HKQuantityType(.activeEnergyBurned))
+        return WorkoutStatisticsSummary(
+            durationSeconds: workout.duration,
+            activeKcal: energy?.sumQuantity()?.doubleValue(for: .kilocalorie()),
+            averageHR: heartRate?.averageQuantity()?.doubleValue(for: Self.beatsPerMinute),
+            maxHR: heartRate?.maximumQuantity()?.doubleValue(for: Self.beatsPerMinute)
+        )
+    }
+
+    func effortScores(for workout: HKWorkout) async throws -> WorkoutEffortScores {
+        guard HKHealthStore.isHealthDataAvailable() else { throw HealthKitError.dataNotAvailable }
+        let related = HKQuery.predicateForWorkoutEffortSamplesRelated(workout: workout, activity: nil)
+        let user = try await latestEffortScore(.workoutEffortScore, predicate: related)
+        let estimated = try await latestEffortScore(.estimatedWorkoutEffortScore, predicate: related)
+        return WorkoutEffortScores(user: user, estimated: estimated)
+    }
+
+    func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws {
+        guard HKHealthStore.isHealthDataAvailable() else { throw HealthKitError.dataNotAvailable }
+        guard score.isFinite, (1...10).contains(score) else { throw HealthKitError.invalidEffortScore(score) }
+        let sample = HKQuantitySample(
+            type: HKQuantityType(.workoutEffortScore),
+            quantity: HKQuantity(unit: .appleEffortScore(), doubleValue: score),
+            start: workout.startDate,
+            end: workout.endDate
+        )
+        try await store.save(sample)
+        _ = try await store.relateWorkoutEffortSample(sample, with: workout, activity: nil)
+        logger.info("Saved workout effort \(score, privacy: .public) related to a workout")
+    }
+
+    func fetchDateOfBirth() async -> Date? {
+        // MARK: try? justified - an unset or unauthorized characteristic means "unknown"; callers fall back to defaults.
+        guard let components = try? store.dateOfBirthComponents() else { return nil }
+        return Calendar.current.date(from: components)
+    }
+
+    private func latestEffortScore(_ identifier: HKQuantityTypeIdentifier,
+                                   predicate: NSPredicate) async throws -> Double? {
+        let samples = try await HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(identifier), predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
+            limit: 1
+        ).result(for: store)
+        return samples.first?.quantity.doubleValue(for: .appleEffortScore())
     }
 
     // MARK: - Body characteristics (onboarding prefill)

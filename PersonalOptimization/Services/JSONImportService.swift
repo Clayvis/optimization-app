@@ -38,6 +38,7 @@ enum JSONImportService {
         for value in payload.savedNutritionMeals ?? [] { try value.validate() }
         try modelContext.transaction {
             if payload.inBodyScans != nil { try modelContext.delete(model: InBodyScan.self) }
+            if payload.workoutEffortRecords != nil { try modelContext.delete(model: WorkoutEffortRecord.self) }
             if payload.savedNutritionMeals != nil {
                 try modelContext.delete(model: SavedMealItem.self)
                 try modelContext.delete(model: SavedMeal.self)
@@ -84,6 +85,7 @@ enum JSONImportService {
     private static func insertAll(from payload: ExportPayload, into ctx: ModelContext) throws {
         for value in payload.inBodyScans ?? [] { ctx.insert(InBodyScan(values: value)) }
         for meal in payload.savedNutritionMeals ?? [] { ctx.insert(meal.model()) }
+        for dto in payload.workoutEffortRecords ?? [] { ctx.insert(makeWorkoutEffortRecord(from: dto)) }
         if let p = payload.userProfile {
             ctx.insert(makeUserProfile(from: p))
         }
@@ -129,6 +131,35 @@ enum JSONImportService {
         if let v = d.weeklyTrainingTargetSessions { p.weeklyTrainingTargetSessions = v }
         if let v = d.restrictionsCSV { p.restrictionsCSV = v }
         return p
+    }
+
+    // MARK: - SchemaV14 factories
+
+    /// Restores a record as exported. Unknown kinds fall back to the model's
+    /// defaults and the zone list is normalized to five non-negative values.
+    private static func makeWorkoutEffortRecord(from d: WorkoutEffortRecordDTO) -> WorkoutEffortRecord {
+        let record = WorkoutEffortRecord(
+            activity: WorkoutEffortActivity(rawValue: d.activityRaw) ?? .other,
+            origin: WorkoutEffortOrigin(rawValue: d.originRaw) ?? .phone,
+            startDate: d.startDate,
+            endDate: d.endDate,
+            title: d.title,
+            createdAt: d.createdAt
+        )
+        record.id = d.id
+        record.sessionRef = d.sessionRef
+        record.hkWorkoutUUID = d.hkWorkoutUUID
+        record.durationSeconds = max(0, d.durationSeconds)
+        record.activeKcal = d.activeKcal
+        record.avgHR = d.avgHR
+        record.maxHR = d.maxHR
+        record.zoneSecondsCSV = WorkoutEffortRecord.zoneCSV(WorkoutEffortRecord.parseZoneCSV(d.zoneSecondsCSV))
+        record.userEffort = d.userEffort
+        record.estimatedEffort = d.estimatedEffort
+        record.load = max(0, d.load)
+        record.loadBasis = WorkoutEffortLoadBasis(rawValue: d.loadBasisRaw) ?? .activityDefault
+        record.supersededAt = d.supersededAt
+        return record
     }
 
     // MARK: - M3.7 factories

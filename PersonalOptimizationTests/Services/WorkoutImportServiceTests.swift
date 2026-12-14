@@ -109,12 +109,22 @@ final class WorkoutImportServiceTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEvent>()), 0)
     }
 
-    func test_watchWorkoutArrivingBeforeCloudKitStillEarnsCredit() throws {
+    /// Previously asserted one WorkoutEvent here, which double-counted the
+    /// workout once the watch's own event arrived by CloudKit. The watch's
+    /// event is the credit; the import only writes the effort record.
+    func test_ownWatchWorkoutWritesEffortRecordButNoSecondWorkoutEvent() throws {
         let start = Date(timeIntervalSince1970: 1_760_000_000)
         let workout = ImportedWorkout(hkUUID: UUID(), source: .custom, start: start,
                                       end: start.addingTimeInterval(600),
-                                      sourceBundleIdentifier: "\(BuildConfig.bundlePrefix).watchkitapp")
-        XCTAssertEqual(try service().importWorkouts([workout]), 1)
+                                      sourceBundleIdentifier: "\(BuildConfig.bundlePrefix).watchkitapp",
+                                      estimatedEffort: 4)
+        XCTAssertEqual(try service().importWorkouts([workout]), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEvent>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<CompletionHistory>()), 0)
+        let record = try XCTUnwrap(try context.fetch(FetchDescriptor<WorkoutEffortRecord>()).first)
+        XCTAssertEqual(record.origin, .healthImport)
+        XCTAssertEqual(record.hkWorkoutUUID, workout.hkUUID.uuidString)
+        XCTAssertEqual(record.load, 40, accuracy: 1e-9)
     }
 
     func test_watchWorkoutWithMatchingLocalSessionIsNotCountedAgain() throws {
@@ -143,5 +153,142 @@ final class WorkoutImportServiceTests: XCTestCase {
                                           end: start.addingTimeInterval(duration))
             XCTAssertEqual(try service().importWorkouts([workout]), 0)
         }
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEffortRecord>()), 0)
+    }
+
+    // MARK: - Effort records (SchemaV14)
+
+    private func effortRecords() throws -> [WorkoutEffortRecord] {
+        try context.fetch(FetchDescriptor<WorkoutEffortRecord>(sortBy: [SortDescriptor(\.createdAt)]))
+    }
+
+    func test_import_writesEffortRecordWithStatisticsZonesAndAppleEffort() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        // Default profile (max 185, resting 60): 150 bpm is 72% of reserve, zone 3.
+        let samples = (0..<30).map {
+            TrainingLoad.HeartRateSample(date: start.addingTimeInterval(Double($0) * 60), bpm: 150)
+        }
+        let workout = ImportedWorkout(hkUUID: UUID(), source: .lift, start: start, end: start.addingTimeInterval(1800),
+                                      sourceBundleIdentifier: "com.apple.health.workout",
+                                      title: "Strength training", activeKcal: 260, averageHR: 150, maxHR: 168,
+                                      heartRateSamples: samples, estimatedEffort: 6)
+        XCTAssertEqual(try service().importWorkouts([workout]), 1)
+        let record = try XCTUnwrap(try effortRecords().first)
+        XCTAssertEqual(record.activity, .lift)
+        XCTAssertEqual(record.title, "Strength training")
+        XCTAssertEqual(record.origin, .healthImport)
+        XCTAssertEqual(record.durationSeconds, 1800)
+        XCTAssertEqual(record.activeKcal, 260)
+        XCTAssertEqual(record.avgHR, 150)
+        XCTAssertEqual(record.maxHR, 168)
+        XCTAssertEqual(record.zoneSeconds, [0, 0, 1800, 0, 0])
+        XCTAssertEqual(record.estimatedEffort, 6)
+        XCTAssertEqual(record.loadBasis, .appleEffort)
+        XCTAssertEqual(record.load, 180, accuracy: 1e-9)
+    }
+
+    func test_reimport_refreshesEffortRecordInPlace() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let uuid = UUID()
+        let first = ImportedWorkout(hkUUID: uuid, source: .basketball, start: start,
+                                    end: start.addingTimeInterval(3600), averageHR: 140)
+        try service().importWorkouts([first])
+        // Apple's estimate and the user's rating land in Health later.
+        let later = ImportedWorkout(hkUUID: uuid, source: .basketball, start: start,
+                                    end: start.addingTimeInterval(3600), userEffort: 8, estimatedEffort: 7)
+        XCTAssertEqual(try service().importWorkouts([later]), 0, "No second WorkoutEvent")
+        let records = try effortRecords()
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.avgHR, 140, "A later read without heart rate keeps the stored value")
+        XCTAssertEqual(records.first?.userEffort, 8)
+        XCTAssertEqual(records.first?.loadBasis, .userEffort)
+        XCTAssertEqual(records.first?.load ?? 0, 480, accuracy: 1e-9)
+    }
+
+    func test_ownWatchWorkout_enrichesTheWatchRecordByUUID() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let uuid = UUID()
+        let watch = WorkoutEffortRecord(activity: .lift, origin: .watch, startDate: start,
+                                        endDate: start.addingTimeInterval(2400))
+        watch.hkWorkoutUUID = uuid.uuidString
+        watch.userEffort = 7
+        context.insert(watch)
+        try context.save()
+
+        let workout = ImportedWorkout(hkUUID: uuid, source: .lift, start: start, end: start.addingTimeInterval(2400),
+                                      sourceBundleIdentifier: "\(BuildConfig.bundlePrefix).watchkitapp",
+                                      activeKcal: 300, averageHR: 128, estimatedEffort: 5)
+        XCTAssertEqual(try service().importWorkouts([workout]), 0)
+        let records = try effortRecords()
+        XCTAssertEqual(records.count, 1, "The import enriches the watch's record instead of adding one")
+        XCTAssertEqual(records.first?.origin, .watch)
+        XCTAssertEqual(records.first?.userEffort, 7)
+        XCTAssertEqual(records.first?.estimatedEffort, 5)
+        XCTAssertEqual(records.first?.avgHR, 128)
+        XCTAssertEqual(records.first?.activeKcal, 300)
+        XCTAssertEqual(records.first?.load ?? 0, 7 * 40, accuracy: 1e-9)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEvent>()), 0)
+    }
+
+    func test_watchRecordArrivingAfterImport_supersedesTheImportOnTheNextRun() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let uuid = UUID()
+        let workout = ImportedWorkout(hkUUID: uuid, source: .custom, start: start, end: start.addingTimeInterval(1200),
+                                      sourceBundleIdentifier: "\(BuildConfig.bundlePrefix).watchkitapp",
+                                      averageHR: 135, estimatedEffort: 5)
+        try service().importWorkouts([workout])
+        // The watch's own record syncs in through CloudKit as a separate row.
+        let watch = WorkoutEffortRecord(activity: .custom, origin: .watch, startDate: start,
+                                        endDate: start.addingTimeInterval(1200))
+        watch.hkWorkoutUUID = uuid.uuidString
+        watch.userEffort = 6
+        context.insert(watch)
+        try context.save()
+
+        try service().importWorkouts([workout])
+        let records = try effortRecords()
+        XCTAssertEqual(records.count, 2, "Superseded, never deleted")
+        let live = records.filter { $0.supersededAt == nil }
+        XCTAssertEqual(live.count, 1)
+        XCTAssertEqual(live.first?.origin, .watch)
+        XCTAssertEqual(live.first?.avgHR, 135)
+        XCTAssertEqual(live.first?.loadBasis, .userEffort)
+    }
+
+    func test_phoneLogAndAppleWorkoutOverlap_keepOneLiveEffortRecord() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let phone = WorkoutEffortRecord(activity: .lift, origin: .phone, startDate: start,
+                                        endDate: start.addingTimeInterval(3000))
+        phone.sessionRef = UUID().uuidString
+        context.insert(phone)
+        try context.save()
+        let workout = ImportedWorkout(hkUUID: UUID(), source: .lift, start: start.addingTimeInterval(45),
+                                      end: start.addingTimeInterval(3000),
+                                      sourceBundleIdentifier: "com.apple.health.workout", averageHR: 118)
+        try service().importWorkouts([workout])
+        let live = try effortRecords().filter { $0.supersededAt == nil }
+        XCTAssertEqual(live.count, 1)
+        XCTAssertEqual(live.first?.origin, .phone)
+        XCTAssertEqual(live.first?.hkWorkoutUUID, workout.hkUUID.uuidString)
+        XCTAssertEqual(live.first?.avgHR, 118)
+    }
+
+    func test_ownPhoneExportsWriteNoEffortRecord() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let workout = ImportedWorkout(hkUUID: UUID(), source: .lift, start: start, end: start.addingTimeInterval(600),
+                                      sourceBundleIdentifier: BuildConfig.bundlePrefix, averageHR: 120)
+        try service().importWorkouts([workout])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEffortRecord>()), 0)
+    }
+
+    func test_effortActivityMapping() {
+        XCTAssertEqual(WorkoutEffortActivity.from(.traditionalStrengthTraining), .lift)
+        XCTAssertEqual(WorkoutEffortActivity.from(.basketball), .basketball)
+        XCTAssertEqual(WorkoutEffortActivity.from(.swimming), .swim)
+        XCTAssertEqual(WorkoutEffortActivity.from(.running), .cardio)
+        XCTAssertEqual(WorkoutEffortActivity.from(.highIntensityIntervalTraining), .cardio)
+        XCTAssertEqual(WorkoutEffortActivity.from(.yoga), .other)
+        XCTAssertEqual(WorkoutEffortActivity(WorkoutEventSource.custom), .custom)
+        XCTAssertEqual(WorkoutEffortActivity.title(for: .walking), "Walk")
     }
 }
