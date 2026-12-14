@@ -143,9 +143,10 @@ final class ProgressionEngineTests: XCTestCase {
     /// range, or the default on a row not added by name whose top set
     /// reached 10. The choice copies forward.
     func test_unchosenDefaultRangesFollowTheChainOfCopies() {
-        func unchosen(_ rows: [(Bool, ClosedRange<Int>, Int?)]) -> [Bool] {
-            ProgressionEngine.unchosenDefaultRanges(rows.map { (addedByName: $0.0, range: $0.1, topReps: $0.2) },
-                                                    defaultRange: 10...15)
+        func unchosen(_ rows: [(Bool, ClosedRange<Int>, Int?)], fromPlan: Set<Int> = []) -> [Bool] {
+            ProgressionEngine.unchosenDefaultRanges(
+                rows.enumerated().map { (addedByName: $1.0, fromPlan: fromPlan.contains($0), range: $1.1, topReps: $1.2) },
+                defaultRange: 10...15)
         }
         XCTAssertEqual(unchosen([(true, 10...15, 5), (true, 10...15, 12)]), [true, true], "Added by name never chooses")
         XCTAssertEqual(unchosen([(false, 10...15, 12), (true, 10...15, 9)]), [false, false],
@@ -160,6 +161,10 @@ final class ProgressionEngineTests: XCTestCase {
                        "Set back to 10-15 by hand")
         XCTAssertEqual(unchosen([(true, 10...15, 5), (false, 4...6, 5), (true, 4...6, 5)]), [true, false, false])
         XCTAssertEqual(unchosen([]), [])
+        XCTAssertEqual(unchosen([(false, 10...15, 9), (true, 10...15, 9)], fromPlan: [0]), [false, false],
+                       "A plan's 10-15 is a choice even when its first session missed the bottom")
+        XCTAssertEqual(unchosen([(true, 10...15, 9)], fromPlan: [0]), [true],
+                       "Added by name inside a plan's workout still chose nothing")
     }
 
     func test_downgradeDayHoldsAnIncrease() throws {
@@ -399,6 +404,40 @@ final class ProgressionEngineTests: XCTestCase {
         let history = WorkoutPlanningContext.liftHistory(modelContext: context, asOf: day, calendar: Calendar.current)
         let curl = try XCTUnwrap(history.first?.exercises.first)
         XCTAssertEqual(curl.repsMin, 10, "The planner reads the chosen range too")
+        XCTAssertEqual(curl.repsMax, 15)
+    }
+
+    /// A coach or planner plan's 10-15 missed on the exercise's very first
+    /// session (the user picked a weight that was too heavy) is still the
+    /// plan's choice: the next prefill and the planner hold the load at 10
+    /// reps instead of reading 7-9 and adding weight.
+    func test_planRangeMissedOnItsFirstSessionStaysChosen() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        let curls = LiftTemplate(name: "Arms", focus: "", exercises: [
+            LiftTemplateExercise(name: "Dumbbell curl", orderIndex: 0, targetSets: 3, targetReps: 10, targetRepsMax: 15)
+        ])
+        let started = day.addingTimeInterval(-7 * 86_400)
+        let prescription = PrescribedWorkout(generatedAt: started, forDate: started, workoutType: .liftA,
+                                             modelUsed: "local-rules")
+        context.insert(prescription)
+        try finishedPlan(service, context: context, curls, daysAgo: 7, prescription: prescription,
+                         sets: Array(repeating: (35, 9), count: 3))
+        let planned = try XCTUnwrap(context.fetch(FetchDescriptor<LiftExercise>()).first)
+        XCTAssertFalse(planned.isCustom)
+        XCTAssertEqual(LiftService.planSessionIDs(modelContext: context), Set([planned.session?.sessionID].compactMap { $0 }))
+
+        let today = try service.startFreestyleSession(name: "Arms", at: day)
+        let next = try service.addCustomExercise(in: today, name: "Dumbbell curl")
+        let draft = try service.suggestedSet(for: next, before: day)
+        XCTAssertEqual(draft.weightLbs, 35, "Not 37.5 from a 7-9 range")
+        XCTAssertEqual(draft.reps, 10)
+        XCTAssertEqual(draft.source, "Hold: missed reps last time")
+
+        let history = WorkoutPlanningContext.liftHistory(modelContext: context, asOf: day, calendar: Calendar.current)
+        let curl = try XCTUnwrap(history.first { !$0.exercises.isEmpty }?.exercises.first)
+        XCTAssertEqual(curl.repsMin, 10, "The planner keeps the plan's range")
         XCTAssertEqual(curl.repsMax, 15)
     }
 

@@ -276,26 +276,41 @@ final class LiftService {
     /// Finished-workout exercises (any names, any order) whose stored range
     /// is still the 10-15 default nobody chose
     /// (`ProgressionEngine.unchosenDefaultRanges`): no row with that name up
-    /// to it chose a range. A plan's or a Repeat's 10-15 trained at 10 reps
-    /// or more is a choice that `addCustomExercise` copies forward; a row
-    /// from before SchemaV12, or one restored from JSON, that holds 10-15
-    /// but was trained below it (4 x 5) is not. Sets are read only for rows
-    /// not added by name that hold the default, the only rows whose top
-    /// set decides.
-    static func unchosenRangeRows(_ exercises: [LiftExercise]) -> Set<PersistentIdentifier> {
+    /// to it chose a range. A plan's 10-15 (the row's session is in
+    /// `planSessionIDs`, see `planSessionIDs(modelContext:)`), or a Repeat's
+    /// 10-15 trained at 10 reps or more, is a choice that
+    /// `addCustomExercise` copies forward; a row from before SchemaV12, or
+    /// one restored from JSON, that holds 10-15 but was trained below it
+    /// (4 x 5) is not. Sets are read only for rows not added by name and
+    /// not from a plan that hold the default, the only rows whose top set
+    /// decides.
+    static func unchosenRangeRows(_ exercises: [LiftExercise],
+                                  planSessionIDs: Set<UUID> = []) -> Set<PersistentIdentifier> {
         var result = Set<PersistentIdentifier>()
         for rows in Dictionary(grouping: exercises, by: { $0.name.lowercased() }).values {
             let ordered = rows.sorted { ($0.session?.date ?? .distantPast) < ($1.session?.date ?? .distantPast) }
             let chain = ordered.map { row in
                 let range = storedRange(row)
-                let topReps = !row.isCustom && range == defaultRepRange
+                let fromPlan = row.session?.sessionID.map(planSessionIDs.contains) ?? false
+                let topReps = !row.isCustom && !fromPlan && range == defaultRepRange
                     ? ProgressionEngine.topSet(in: loggedSets(row))?.reps : nil
-                return (addedByName: row.isCustom, range: range, topReps: topReps)
+                return (addedByName: row.isCustom, fromPlan: fromPlan, range: range, topReps: topReps)
             }
             let unchosen = ProgressionEngine.unchosenDefaultRanges(chain, defaultRange: defaultRepRange)
             for (row, isUnchosen) in zip(ordered, unchosen) where isUnchosen { result.insert(row.persistentModelID) }
         }
         return result
+    }
+
+    /// Session IDs of workouts started from any coach or planner plan (a
+    /// PrescribedWorkout linked to the session). A plan's rep range is a
+    /// choice even when its first session missed the bottom of it
+    /// (`unchosenRangeRows`). Reads the stored `sessionUUIDString`, which
+    /// SwiftData can filter on.
+    static func planSessionIDs(modelContext: ModelContext) -> Set<UUID> {
+        let started = modelContext.fetchOrEmpty(FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.sessionUUIDString != nil }))
+        return Set(started.compactMap(\.sessionUUID))
     }
 
     /// Session IDs of workouts started from a plan built on a downgrade day
@@ -455,7 +470,7 @@ final class LiftService {
         }
         let lightened = Self.lightenedSessionIDs(modelContext: modelContext)
         let rows = try completedHistory(named: exercise.name, before: date)
-        let unchosen = Self.unchosenRangeRows(rows)
+        let unchosen = Self.unchosenRangeRows(rows, planSessionIDs: Self.planSessionIDs(modelContext: modelContext))
         // The whole history: the engine leaves lightened sessions out before
         // it keeps the newest few.
         let history = rows.compactMap { row in

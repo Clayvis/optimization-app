@@ -308,6 +308,27 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(d.recommendation, .normal)
     }
 
+    func test_trainingLoad_heavyYesterdayAloneOnANormalDayHasNoData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        // No same-day HRV, resting HR, sleep or Achilles entry.
+        let heavy = loadSummary(ratio: 1.2, flags: [.heavyYesterday], yesterday: 700)
+        let d = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: heavy).evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .normal)
+        XCTAssertTrue(d.components.isEmpty, "No marker claims recovery is within range")
+        XCTAssertFalse(d.hasData, "The readiness card stays hidden")
+    }
+
+    func test_trainingLoad_spikeAloneStillShowsItsCause() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let spiking = loadSummary(ratio: 1.67, flags: [.spike])
+        let d = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: spiking).evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.components.map(\.label), ["Training load"])
+        XCTAssertTrue(d.hasData, "The card explains the downgrade")
+    }
+
     func test_trainingLoad_withoutFlagsChangesNothing() throws {
         let profile = UserProfile()
         context.insert(profile)

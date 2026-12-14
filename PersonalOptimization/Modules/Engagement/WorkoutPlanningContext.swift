@@ -165,7 +165,8 @@ struct WorkoutPlanningContext {
         let lightened = LiftService.lightenedSessionIDs(modelContext: modelContext, since: plansSince)
         let finished = modelContext.fetchOrEmpty(FetchDescriptor<LiftExercise>())
             .filter { ($0.session?.durationMinutes ?? 0) > 0 }
-        let unchosen = LiftService.unchosenRangeRows(finished)
+        let unchosen = LiftService.unchosenRangeRows(finished,
+                                                     planSessionIDs: LiftService.planSessionIDs(modelContext: modelContext))
         return sessions.map { session in
             let exercises = (session.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }.compactMap { exercise in
                 LiftService.progressionSession(exercise, unchosenRange: unchosen.contains(exercise.persistentModelID)).map {

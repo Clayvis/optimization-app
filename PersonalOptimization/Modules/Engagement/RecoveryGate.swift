@@ -81,7 +81,13 @@ struct RecoveryGate {
             achillesPain: achillesPain,
             trainingLoad: trainingLoad
         )
-        let components = buildComponents(log: log, baseline: baseline) + loadComponents(trainingLoad)
+        let markers = buildComponents(log: log, baseline: baseline)
+        // The load chip explains a verdict or sits beside today's markers. On
+        // its own next to a normal verdict it would make the card say
+        // "Recovery markers within range" with no marker to show, so the
+        // detail then has no data and the card stays hidden.
+        let load = markers.isEmpty && recommendation == .normal ? [] : loadComponents(trainingLoad)
+        let components = markers + load
         let (loadText, loadMultiplier) = loadAdjustment(for: recommendation)
         return RecoveryDetail(
             recommendation: recommendation,
