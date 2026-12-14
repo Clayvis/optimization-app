@@ -138,9 +138,18 @@ final class CoachService {
     // MARK: - Coach v2 (M3.7)
 
     /// Builds the full v2 context (M3.6 today snapshot + historical summary + goals
-    /// + equipment + restrictions + minutes-available + temperature stub).
+    /// + equipment + restrictions + minutes-available + temperature stub), plus
+    /// the workout-of-the-day inputs: weekday, today's scheduled training, the
+    /// time budget, 14 days of training with top sets and muscle recency, and
+    /// the user's exercise names.
     func gatherFullContext(profile: UserProfile,
                            historicalRange: DateRange? = nil) -> CoachContextV2 {
+        gatherFullContext(profile: profile, historicalRange: historicalRange, planning: nil)
+    }
+
+    private func gatherFullContext(profile: UserProfile,
+                                   historicalRange: DateRange?,
+                                   planning: WorkoutPlanningContext?) -> CoachContextV2 {
         let today = gatherContext(profile: profile)
         let range = historicalRange ?? DateRange.lastNDays(30, asOf: now(), timezone: timezone)
         let trends = TrendAnalyticsService(
@@ -165,14 +174,15 @@ final class CoachService {
             + InBodyService.coachContext(context: modelContext, profile: profile, asOf: now())
         let recentInsightsBlock = recentInsightsSummary()
         let lapseNote = lapseStateNote()
-        // One load summary (before today) feeds both the coach line and the
-        // recovery verdict, so the prompt and the gate agree.
-        let trainingLoad = WorkoutEffortService(modelContext: modelContext, calendar: jstCalendar())
-            .summary(asOf: now(), includeToday: false)
-        let recoveryNote = recoveryStateNote(profile: profile, trainingLoad: trainingLoad)
+        // One load summary (before today) feeds the coach line, the recovery
+        // verdict and the workout planner, so the prompt and the gate agree.
+        let planning = planning ?? WorkoutPlanningContext.make(modelContext: modelContext, profile: profile,
+                                                               asOf: now(), calendar: jstCalendar())
+        let trainingLoad = planning.trainingLoad
+        let recoveryNote = recoveryStateNote(planning.recovery)
         let personaBlock = PersonaService(modelContext: modelContext).promptContextBlock()
 
-        return CoachContextV2(
+        var context = CoachContextV2(
             today: today,
             historical: historical,
             primaryGoal: profile.primaryGoal,
@@ -190,6 +200,12 @@ final class CoachService {
             personaBlock: personaBlock,
             trainingLoadNote: Self.trainingLoadLine(trainingLoad)
         )
+        context.weekdayText = planning.weekdayText
+        context.scheduledTrainingNote = planning.scheduledText
+        context.workoutTimeBudgetMinutes = planning.input.timeBudgetMinutes
+        context.trainingHistoryBlock = planning.historyBlock
+        context.exerciseVocabulary = planning.vocabulary
+        return context
     }
 
     /// One context line: the 7-day load, the 4-week weekly average, the ratio
@@ -246,9 +262,7 @@ final class CoachService {
     /// Composes a recovery note when the RecoveryGate flagged a downgrade or
     /// rest day. Lets the prescribe/dailyInsight prompts honor recovery
     /// without each prompt re-deriving the rules.
-    private func recoveryStateNote(profile: UserProfile, trainingLoad: TrainingLoad.Summary) -> String {
-        let gate = RecoveryGate(modelContext: modelContext, timezone: timezone, trainingLoad: trainingLoad)
-        let status = gate.evaluate(profile: profile, asOf: now())
+    private func recoveryStateNote(_ status: RecoveryDetail) -> String {
         switch status.recommendation {
         case .normal:
             return ""
@@ -259,23 +273,49 @@ final class CoachService {
         }
     }
 
-    /// Generates and persists today's PrescribedWorkout. Idempotent: a second call
-    /// for the same day reuses the existing row in `.suggested` status. Manual
-    /// re-prescription requires deleting the prior row (or using a new `forDate`).
+    /// The note on a plan built locally because the coach failed or replied
+    /// with something unusable.
+    static let offlineNote = "Coach offline, built from your history"
+    /// The note when the coach's plan had nothing left after the Achilles limits.
+    static let restrictedNote = "Coach plan did not fit your limits, built from your history"
+
+    /// Generates and persists today's PrescribedWorkout, idempotent per day:
+    /// a second call returns the day's newest row, except that a plan still
+    /// suggested (not started) is rebuilt when today's recovery verdict or
+    /// time budget no longer match what it was built for.
+    ///
+    /// With no API key the plan comes from LocalWorkoutPlanner (`modelUsed`
+    /// "local-rules"). When the coach call fails, or its reply is not a JSON
+    /// object with a known workout type, or a lift template fails validation,
+    /// the local plan is saved with the note "Coach offline, built from your
+    /// history" instead (never a silent rest day). Coach plans pass through
+    /// PrescriptionGuard (recovery and Achilles limits) before saving.
+    /// - Throws: `CoachServiceError.workoutAlreadyStarted` when a started plan
+    ///   would be replaced; `CancellationError` when the calling task was
+    ///   cancelled during the coach call (nothing is saved); SwiftData save errors.
     func prescribeTodaysWorkout(profile: UserProfile? = nil,
                                 forceRefresh: Bool = false) async throws -> PrescribedWorkout {
         let resolvedProfile = profile ?? ensureProfile()
         let cal = jstCalendar()
         let today = cal.startOfDay(for: now())
+        var planning: WorkoutPlanningContext?
 
         if !forceRefresh, let existing = existingPrescription(for: today) {
-            return existing
+            guard existing.status == .suggested, existing.sessionUUID == nil,
+                  let built = WorkoutPlan.Template.read(existing.template).generatedWith else { return existing }
+            let current = WorkoutPlanningContext.make(modelContext: modelContext, profile: resolvedProfile,
+                                                      asOf: now(), calendar: cal)
+            guard built != current.fingerprint else { return existing }
+            logger.info("Rebuilding today's plan: recovery or time budget changed")
+            planning = current
         }
         if let existing = existingPrescription(for: today), existing.sessionUUID != nil, existing.status != .completed {
             throw CoachServiceError.workoutAlreadyStarted
         }
 
-        let context = gatherFullContext(profile: resolvedProfile)
+        let inputs = planning ?? WorkoutPlanningContext.make(modelContext: modelContext, profile: resolvedProfile,
+                                                             asOf: now(), calendar: cal)
+        let context = gatherFullContext(profile: resolvedProfile, historicalRange: nil, planning: inputs)
         let systemPrompt = CoachPrompts.system(
             for: .prescribeWorkout,
             style: resolvedProfile.motivationStyle,
@@ -290,34 +330,75 @@ final class CoachService {
                 maxTokens: CoachPrompts.defaultMaxTokens(for: .prescribeWorkout)
             )
         } catch ClaudeAPIError.missingAPIKey {
-            throw CoachServiceError.missingAPIKey
+            return try saveLocalPlan(inputs, note: nil, tokens: 0, day: today)
         } catch {
-            throw CoachServiceError.generationFailed(error)
+            // A cancelled request (the screen went away, or a newer request
+            // replaced it) saves nothing; the next request builds the plan.
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            logger.error("Coach prescription failed, using the local plan: \(error.localizedDescription, privacy: .public)")
+            return try saveLocalPlan(inputs, note: Self.offlineNote, tokens: 0, day: today)
         }
 
-        let parsed = parsePrescription(jsonText: response.text)
-        // Recheck after the network suspension: another view may have started it.
-        let current = existingPrescription(for: today)
+        guard let coachPlan = Self.parsePrescription(response.text) else {
+            logger.warning("Coach prescription unusable (malformed, truncated or invalid); using the local plan")
+            return try saveLocalPlan(inputs, note: Self.offlineNote, tokens: response.totalTokens, day: today)
+        }
+        var guarded = PrescriptionGuard.apply(coachPlan, context: inputs.guardContext)
+        if guarded.kind.isLift, (guarded.template.exercises ?? []).isEmpty {
+            return try saveLocalPlan(inputs, note: Self.restrictedNote, tokens: response.totalTokens, day: today)
+        }
+        guarded.template.source = "coach"
+        let saved = try save(guarded, fingerprint: inputs.fingerprint, model: resolvedProfile.anthropicModel,
+                             tokens: response.totalTokens, day: today)
+        logger.info("Prescription generated type=\(saved.workoutTypeRaw, privacy: .public) tokens=\(response.totalTokens, privacy: .public)")
+        return saved
+    }
+
+    /// The local plan for today, saved like a coach plan. `note` marks a
+    /// fallback (shown on the card and before the rationale).
+    private func saveLocalPlan(_ planning: WorkoutPlanningContext, note: String?, tokens: Int,
+                               day: Date) throws -> PrescribedWorkout {
+        var plan = LocalWorkoutPlanner.plan(planning.input)
+        if let note {
+            plan.template.note = note
+            plan.rationale = "\(note). \(plan.rationale)"
+        }
+        let saved = try save(plan, fingerprint: planning.fingerprint, model: LocalWorkoutPlanner.source,
+                             tokens: tokens, day: day)
+        logger.info("Local plan saved type=\(saved.workoutTypeRaw, privacy: .public) fallback=\(note != nil, privacy: .public)")
+        return saved
+    }
+
+    /// Writes `plan` as the day's prescription. A finished plan keeps its row
+    /// and workout link (a new row is added beside it); otherwise the day's
+    /// row is updated. Rechecks the started-plan guard, since the coach call
+    /// suspends and another screen may have started the plan meanwhile.
+    private func save(_ plan: WorkoutPlan, fingerprint: WorkoutPlan.Fingerprint, model: String, tokens: Int,
+                      day: Date) throws -> PrescribedWorkout {
+        let current = existingPrescription(for: day)
         if let current, current.sessionUUID != nil, current.status != .completed {
             throw CoachServiceError.workoutAlreadyStarted
         }
+        let type = PrescribedWorkoutType(rawValue: plan.kind.rawValue) ?? .rest
+        var template = plan.template
+        template.generatedWith = fingerprint
+        let json = try template.jsonString()
         let prescription: PrescribedWorkout
         if current?.sessionUUID != nil {
-            prescription = PrescribedWorkout(generatedAt: now(), forDate: today, workoutType: parsed.workoutType)
+            prescription = PrescribedWorkout(generatedAt: now(), forDate: day, workoutType: type)
             modelContext.insert(prescription)
         } else {
-            prescription = upsertPrescription(for: today)
+            prescription = upsertPrescription(for: day)
         }
         prescription.generatedAt = now()
-        prescription.workoutTypeRaw = parsed.workoutType.rawValue
-        prescription.template = parsed.templateJSON
-        prescription.rationale = parsed.rationale
-        prescription.creativeTitle = parsed.creativeTitle
+        prescription.workoutTypeRaw = type.rawValue
+        prescription.template = json
+        prescription.rationale = plan.rationale
+        prescription.creativeTitle = plan.title
         prescription.statusRaw = PrescribedWorkoutStatus.suggested.rawValue
-        prescription.tokenUsage = response.totalTokens
-        prescription.modelUsed = resolvedProfile.anthropicModel
+        prescription.tokenUsage = tokens
+        prescription.modelUsed = model
         try modelContext.save()
-        logger.info("Prescription generated type=\(parsed.workoutType.rawValue, privacy: .public) tokens=\(response.totalTokens, privacy: .public)")
         return prescription
     }
 
@@ -408,11 +489,12 @@ final class CoachService {
     }
 
     /// Generates a WeeklyProgram for the upcoming week. Idempotent per
-    /// `weekStartDate` (Monday of next week, or current week if today is Monday).
+    /// `weekStartDate` (`programWeekStart`: next Monday on a Sunday, this
+    /// week's Monday otherwise).
     func generateWeeklyProgrammingPass(profile: UserProfile? = nil,
                                        forceRefresh: Bool = false) async throws -> WeeklyProgram {
         let resolvedProfile = profile ?? ensureProfile()
-        let weekStart = mondayOfThisWeek()
+        let weekStart = Self.programWeekStart(for: now(), calendar: jstCalendar())
 
         if !forceRefresh, let existing = existingWeeklyProgram(weekStart: weekStart) {
             return existing
@@ -468,9 +550,18 @@ final class CoachService {
         return Array(all.filter { $0.statusRaw == pendingRaw }.prefix(limit))
     }
 
-    /// Active weekly program for the current week, if any.
+    /// The weekly program for the week `programWeekStart` names, if any.
     func activeWeeklyProgram() -> WeeklyProgram? {
-        existingWeeklyProgram(weekStart: mondayOfThisWeek())
+        existingWeeklyProgram(weekStart: Self.programWeekStart(for: now(), calendar: jstCalendar()))
+    }
+
+    /// The Monday a weekly program covers: on Sunday the coming week (the
+    /// Sunday pass plans ahead), on other days this week's Monday.
+    static func programWeekStart(for date: Date, calendar: Calendar) -> Date {
+        let today = calendar.startOfDay(for: date)
+        let weekday = ProtocolRules.isoWeekday(for: today, calendar: calendar)
+        let delta = weekday == 7 ? 1 : 1 - weekday
+        return calendar.date(byAdding: .day, value: delta, to: today) ?? today
     }
 
     // MARK: - Internal helpers (v2)
@@ -524,27 +615,12 @@ final class CoachService {
         return new
     }
 
-    private func mondayOfThisWeek() -> Date {
-        let cal = jstCalendar()
-        let today = cal.startOfDay(for: now())
-        let weekday = isoWeekday(for: today)
-        let delta = -(weekday - 1)
-        return cal.date(byAdding: .day, value: delta, to: today) ?? today
-    }
-
     private func isoWeekday(for date: Date) -> Int {
         let raw = jstCalendar().component(.weekday, from: date)
         return raw == 1 ? 7 : raw - 1
     }
 
     // MARK: - JSON parsing (Coach v2 outputs)
-
-    private struct ParsedPrescription {
-        var workoutType: PrescribedWorkoutType
-        var templateJSON: String
-        var rationale: String
-        var creativeTitle: String
-    }
 
     private struct ParsedSuggestion {
         var summary: String
@@ -558,34 +634,60 @@ final class CoachService {
         var programJSON: String
     }
 
-    private func parsePrescription(jsonText: String) -> ParsedPrescription {
-        let cleaned = stripCodeFences(jsonText)
-        guard let data = cleaned.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
-            return ParsedPrescription(
-                workoutType: .rest,
-                templateJSON: "{}",
-                rationale: jsonText.trimmingCharacters(in: .whitespacesAndNewlines),
-                creativeTitle: ""
-            )
+    /// The JSON object in a coach reply: from the first "{" to the last "}",
+    /// so a code fence or a sentence around it does not break parsing. Nil
+    /// when there is no such span.
+    static func jsonObjectText(_ text: String) -> String? {
+        guard let open = text.firstIndex(of: "{"), let close = text.lastIndex(of: "}"), open < close else { return nil }
+        return String(text[open...close])
+    }
+
+    /// A coach reply as a plan, or nil when it cannot be used: not a JSON
+    /// object (including a reply cut off mid-object), an unknown workout
+    /// type, or a lift whose template fails SuggestedLiftPlan's validation.
+    /// "reasons" and "estimatedMinutes" are read at the top level or in the
+    /// template.
+    static func parsePrescription(_ text: String) -> WorkoutPlan? {
+        guard let objectText = jsonObjectText(text), let data = objectText.data(using: .utf8),
+              // MARK: try? justified - an unreadable reply is the expected failure; the caller falls back to the local plan.
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let typeRaw = object["workoutType"] as? String,
+              let kind = WorkoutPlan.Kind(rawValue: typeRaw) else { return nil }
+        let templateObject = object["template"] as? [String: Any] ?? [:]
+        // MARK: try? justified - a dictionary from JSONSerialization always re-encodes; nil falls back to the local plan.
+        guard let templateData = try? JSONSerialization.data(withJSONObject: templateObject),
+              let templateText = String(data: templateData, encoding: .utf8) else { return nil }
+        var template = WorkoutPlan.Template.read(templateText)
+        if kind.isLift {
+            // MARK: try? justified - a lift that fails validation is replaced by the local plan.
+            guard let lift = try? SuggestedLiftPlan.decode(templateJSON: templateText) else { return nil }
+            template.exercises = lift.exercises.map { exercise in
+                WorkoutPlan.Exercise(name: exercise.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                     muscleGroup: exercise.muscleGroup ?? MuscleGroup.classify(exercise.name),
+                                     sets: exercise.sets, repsMin: exercise.reps, repsMax: exercise.repsMax ?? exercise.reps,
+                                     rir: exercise.rir, weightLbs: exercise.weightLbs, restSec: exercise.restSec,
+                                     note: exercise.note)
+            }
+        } else {
+            template.exercises = nil
         }
-        let typeRaw = (obj["workoutType"] as? String) ?? "rest"
-        let workoutType = PrescribedWorkoutType(rawValue: typeRaw) ?? .rest
-        let rationale = (obj["rationale"] as? String) ?? ""
-        let title = (obj["creativeTitle"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var templateJSON = "{}"
-        // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
-        if let template = obj["template"], let templateData = try? JSONSerialization.data(withJSONObject: template),
-           let templateString = String(data: templateData, encoding: .utf8) {
-            templateJSON = templateString
+        let reasons = ((object["reasons"] as? [String]) ?? template.reasons ?? []).map(cleanReason).filter { !$0.isEmpty }
+        template.reasons = reasons.isEmpty ? nil : Array(reasons.prefix(PrescriptionGuard.maxReasons))
+        if let minutes = object["estimatedMinutes"] as? Int, minutes > 0 { template.estimatedMinutes = minutes }
+        if template.estimatedMinutes == nil, let exercises = template.exercises {
+            template.estimatedMinutes = WorkoutPlan.estimatedMinutes(for: exercises)
         }
-        return ParsedPrescription(
-            workoutType: workoutType,
-            templateJSON: templateJSON,
-            rationale: rationale,
-            creativeTitle: title
-        )
+        template.note = nil
+        template.generatedWith = nil
+        let title = ((object["creativeTitle"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rationale = ((object["rationale"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return WorkoutPlan(kind: kind, title: title, rationale: rationale, template: template)
+    }
+
+    /// One short reason line: trimmed, no em dashes.
+    private static func cleanReason(_ text: String) -> String {
+        text.replacingOccurrences(of: " \u{2014} ", with: ", ").replacingOccurrences(of: "\u{2014}", with: ", ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func parseSuggestion(jsonText: String) -> ParsedSuggestion? {

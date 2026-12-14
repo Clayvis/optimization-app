@@ -132,8 +132,11 @@ struct LiftSessionView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text("\(exercise.targetSets) × \(exercise.targetReps) reps")
+                        Text(targetText(exercise))
                             .font(.body.weight(.medium))
+                    }
+                    if let note = exercise.note {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
                     }
                     if let weight = exercise.suggestedWeightLbs {
                         Text("Suggested load: \(weight.formatted()) lb. Adjust to your ability today.")
@@ -233,8 +236,11 @@ struct LiftSessionView: View {
                     Button {
                         do {
                             editingSet = nil
+                            // Names compare without case: a plan's "back squat"
+                            // starts as the history spelling "Back Squat".
                             setDraft = try service.suggestedSet(for: exercise,
-                                target: template?.exercises.first { $0.orderIndex == exercise.orderIndex && $0.name == exercise.name })
+                                target: template?.exercises.first { $0.orderIndex == exercise.orderIndex
+                                    && $0.name.caseInsensitiveCompare(exercise.name) == .orderedSame })
                             addSetExercise = exercise
                             showingAddSet = true
                         } catch { setError = error.localizedDescription }
@@ -322,6 +328,14 @@ struct LiftSessionView: View {
                 }
             }
         }
+    }
+
+    /// "3 × 8–12 reps" for a range, "3 × 10 reps" for a single target.
+    private func targetText(_ exercise: LiftTemplateExercise) -> String {
+        if let top = exercise.targetRepsMax, top > exercise.targetReps {
+            return "\(exercise.targetSets) × \(exercise.targetReps)–\(top) reps"
+        }
+        return "\(exercise.targetSets) × \(exercise.targetReps) reps"
     }
 
     private func sortedExercises(session: LiftSession) -> [LiftExercise] {

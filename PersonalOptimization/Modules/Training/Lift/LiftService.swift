@@ -33,18 +33,25 @@ final class LiftService {
             throw LiftServiceError.linkedSessionUnavailable
         }
         guard !template.exercises.isEmpty,
-              template.exercises.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                  && (1...10).contains($0.targetSets) && (1...40).contains($0.targetReps) }) else {
+              template.exercises.allSatisfy({ entry in
+                  !entry.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && (1...10).contains(entry.targetSets) && (1...40).contains(entry.targetReps)
+                      && (entry.targetRepsMax.map { (entry.targetReps...40).contains($0) } ?? true) }) else {
             throw LiftServiceError.invalidPlan
         }
+        let previous = try latestCompletedExercises(before: date)
         let session = LiftSession(date: date, template: template.name)
         try modelContext.transaction {
             modelContext.insert(session)
             session.exercises = template.exercises.map { entry in
-                let exercise = LiftExercise(name: entry.name, orderIndex: entry.orderIndex)
+                // History spelling keeps prefill, progression and quick picks
+                // on one exercise ("back squat" from a plan is "Back Squat").
+                let match = previous[entry.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
+                let exercise = LiftExercise(name: match?.name ?? entry.name, orderIndex: entry.orderIndex)
+                let range = Self.progressionRange(for: entry, previous: match)
                 exercise.progressionSets = entry.targetSets
-                exercise.progressionLowerReps = entry.targetReps
-                exercise.progressionUpperReps = entry.targetReps
+                exercise.progressionLowerReps = range.lowerBound
+                exercise.progressionUpperReps = range.upperBound
                 exercise.session = session
                 return exercise
             }
@@ -56,6 +63,31 @@ final class LiftService {
         }
         logger.info("Started \(template.name, privacy: .public) with \(template.exercises.count, privacy: .public) exercises")
         return session
+    }
+
+    /// The plan's rep range when it gives one; otherwise the exercise's own
+    /// range from history when the plan's single target falls inside it (a
+    /// repeat keeps 10-15 instead of collapsing to 10-10); else the target.
+    static func progressionRange(for entry: LiftTemplateExercise, previous: LiftExercise?) -> ClosedRange<Int> {
+        if let top = entry.targetRepsMax, top > entry.targetReps { return entry.targetReps...top }
+        if let previous {
+            let lower = max(1, previous.progressionLowerReps)
+            let upper = max(lower, previous.progressionUpperReps)
+            if (lower...upper).contains(entry.targetReps) { return lower...upper }
+        }
+        return entry.targetReps...entry.targetReps
+    }
+
+    /// The newest finished-workout exercise per lowercased name, before `date`.
+    private func latestCompletedExercises(before date: Date) throws -> [String: LiftExercise] {
+        var result: [String: LiftExercise] = [:]
+        for exercise in try modelContext.fetch(FetchDescriptor<LiftExercise>()) {
+            guard let session = exercise.session, session.durationMinutes > 0, session.date < date else { continue }
+            let key = exercise.name.lowercased()
+            if let current = result[key], (current.session?.date ?? .distantPast) >= session.date { continue }
+            result[key] = exercise
+        }
+        return result
     }
 
     /// Adds a custom exercise to the session inline. Marks `isCustom = true` so
@@ -109,17 +141,38 @@ final class LiftService {
         let sessions = try modelContext.fetch(FetchDescriptor<LiftSession>(
             predicate: #Predicate { $0.durationMinutes > 0 && $0.date <= date },
             sortBy: [SortDescriptor(\.date, order: .reverse)]))
+        return Self.distinctRoutines(sessions, limit: limit)
+    }
+
+    /// From finished sessions sorted newest first: one per title and exercise
+    /// list, skipping sessions without exercises, at most `limit`.
+    static func distinctRoutines(_ sessions: [LiftSession], limit: Int) -> [LiftSession] {
         var seen = Set<String>()
         var result: [LiftSession] = []
-        for session in sessions {
+        for session in sessions where result.count < limit {
             let names = (session.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }.map(\.name)
             guard !names.isEmpty, seen.insert(([session.template] + names).joined(separator: "\u{1F}")).inserted else {
                 continue
             }
             result.append(session)
-            if result.count == limit { break }
         }
         return result
+    }
+
+    /// The routine Train offers next: among recent distinct workouts, the one
+    /// whose muscle groups were trained longest ago (RoutineRotation), from
+    /// finished sessions sorted newest first.
+    static func nextInRotation(_ sessions: [LiftSession], limit: Int = 6) -> LiftSession? {
+        let routines = distinctRoutines(sessions, limit: limit)
+        func routine(_ session: LiftSession) -> RoutineRotation.Routine {
+            RoutineRotation.Routine(date: session.date, exerciseNames: (session.exercises ?? [])
+                .filter { !($0.sets ?? []).isEmpty }.map(\.name))
+        }
+        let trained = RoutineRotation.lastTrained(sessions.prefix(40).map(routine))
+        let candidates = routines.map { session in
+            RoutineRotation.Routine(date: session.date, exerciseNames: (session.exercises ?? []).map(\.name))
+        }
+        return RoutineRotation.nextIndex(routines: candidates, lastTrained: trained).map { routines[$0] }
     }
 
     /// Exercise names with at least one logged set in a finished workout, most
@@ -167,6 +220,29 @@ final class LiftService {
             best = (value, count)
         }
         return best?.value
+    }
+
+    /// Finished-workout exercises with this name (without case) before
+    /// `date`, newest first.
+    private func completedHistory(named name: String, before date: Date) throws -> [LiftExercise] {
+        try modelContext.fetch(FetchDescriptor<LiftExercise>())
+            .filter { $0.name.caseInsensitiveCompare(name) == .orderedSame
+                && ($0.session?.durationMinutes ?? 0) > 0 && ($0.session?.date ?? .distantFuture) < date }
+            .sorted { ($0.session?.date ?? .distantPast) > ($1.session?.date ?? .distantPast) }
+    }
+
+    /// One exercise's sets and targets as ProgressionEngine reads them; nil
+    /// without a finished session or a logged set.
+    static func progressionSession(_ exercise: LiftExercise) -> ProgressionEngine.ExerciseSession? {
+        guard let date = exercise.session?.date else { return nil }
+        let sets = (exercise.sets ?? []).map {
+            ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
+                                        order: $0.orderIndex, restSeconds: $0.restSeconds)
+        }
+        guard !sets.isEmpty else { return nil }
+        let lower = max(1, exercise.progressionLowerReps)
+        return ProgressionEngine.ExerciseSession(date: date, sets: sets, plannedSets: max(1, exercise.progressionSets),
+                                                 repsMin: lower, repsMax: max(lower, exercise.progressionUpperReps))
     }
 
     /// The newest finished-workout exercise with this name, compared without case.
@@ -273,25 +349,31 @@ final class LiftService {
               rir.map({ (0...10).contains($0) }) ?? true else { throw LiftServiceError.invalidSet }
     }
 
-    /// Prefills the last set in this session, then the latest completed session
-    /// for this exercise, then the exercise target. Never treats a suggested set
-    /// as performed. Throws fetch errors rather than hiding missing history.
+    /// Prefills the last set in this session; then today's plan load when the
+    /// plan gives one (plans are built from the same history and already
+    /// lightened on a downgrade day); then the next target from finished
+    /// sessions of this exercise (ProgressionEngine; names compared without
+    /// case); then the exercise target. Never treats a suggested set as
+    /// performed. Throws fetch errors rather than hiding missing history.
     func suggestedSet(for exercise: LiftExercise, target: LiftTemplateExercise? = nil, before date: Date = Date()) throws -> LiftSetDraft {
         if let previous = (exercise.sets ?? []).max(by: { $0.orderIndex < $1.orderIndex }) {
             return LiftSetDraft(set: previous, source: "Last set")
         }
-        let name = exercise.name
-        let matches = try modelContext.fetch(FetchDescriptor<LiftExercise>(predicate: #Predicate { $0.name == name }))
-        let history = matches.filter { ($0.session?.durationMinutes ?? 0) > 0 && ($0.session?.date ?? .distantFuture) < date }
-            .sorted { ($0.session?.date ?? .distantPast) > ($1.session?.date ?? .distantPast) }
-        for previousExercise in history {
-            if let previous = (previousExercise.sets ?? []).max(by: { $0.orderIndex < $1.orderIndex }) {
-                return LiftSetDraft(set: previous, source: "Previous workout")
-            }
+        if let target, let weight = target.suggestedWeightLbs {
+            return LiftSetDraft(weightLbs: weight, reps: max(1, exercise.progressionLowerReps),
+                                restSeconds: target.restSeconds ?? 120, repsInReserve: nil,
+                                source: target.note ?? "Coach suggestion · review the load")
         }
-        return LiftSetDraft(weightLbs: target?.suggestedWeightLbs ?? 0, reps: max(1, exercise.progressionLowerReps),
+        let history = try completedHistory(named: exercise.name, before: date)
+            .compactMap(Self.progressionSession).prefix(4)
+        if let next = ProgressionEngine.nextTarget(history: Array(history),
+                                                   muscleGroup: MuscleGroup.classify(exercise.name)) {
+            return LiftSetDraft(weightLbs: next.weightLbs, reps: next.reps, restSeconds: next.restSeconds ?? 0,
+                                repsInReserve: next.rir, source: next.sourceText)
+        }
+        return LiftSetDraft(weightLbs: 0, reps: max(1, exercise.progressionLowerReps),
                             restSeconds: target?.restSeconds ?? 120, repsInReserve: nil,
-                            source: target?.suggestedWeightLbs == nil ? "Plan target · enter your weight" : "Coach suggestion · review the load")
+                            source: "Plan target · enter your weight")
     }
 
     /// Closes the session, recomputing totalVolumeLbs and writing duration/avgHR.

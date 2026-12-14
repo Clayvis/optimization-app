@@ -14,14 +14,16 @@ struct WeeklyProgramCard: View {
     @State private var apiKeyMissing = false
     @State private var showingDetail = false
 
+    /// The program CoachService generates and reads for today: on Sunday the
+    /// coming week's.
     private var current: WeeklyProgram? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
-        let today = cal.startOfDay(for: Date())
-        let raw = cal.component(.weekday, from: today)
-        let iso = raw == 1 ? 7 : raw - 1
-        let monday = cal.date(byAdding: .day, value: -(iso - 1), to: today) ?? today
+        let cal = UserCalendar.current(modelContext: modelContext)
+        let monday = CoachService.programWeekStart(for: Date(), calendar: cal)
         return programs.first(where: { cal.isDate($0.weekStartDate, inSameDayAs: monday) })
+    }
+
+    private var isPlanningAhead: Bool {
+        UserCalendar.current(modelContext: modelContext).component(.weekday, from: Date()) == 1
     }
 
     var body: some View {
@@ -44,7 +46,7 @@ struct WeeklyProgramCard: View {
             HStack {
                 Image(systemName: "calendar.badge.clock")
                     .foregroundStyle(.tint)
-                Text("THIS WEEK'S PROGRAM")
+                Text(isPlanningAhead ? "NEXT WEEK'S PROGRAM" : "THIS WEEK'S PROGRAM")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -71,7 +73,8 @@ struct WeeklyProgramCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.orange)
             } else {
-                Text("No active weekly program. Generate this week's pass.")
+                Text(isPlanningAhead ? "No program for next week yet. Generate it now."
+                                     : "No active weekly program. Generate this week's pass.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Button {

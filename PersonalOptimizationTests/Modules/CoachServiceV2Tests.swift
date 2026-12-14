@@ -193,7 +193,7 @@ final class CoachServiceV2Tests: XCTestCase {
     func test_prescribeTodaysWorkout_keepsFinishedPlanAndProtectsStartedReplacement() async throws {
         var clock = Date(timeIntervalSince1970: 1_800_000_000)
         let api = PrescribeStubAPI(text: """
-        {"workoutType":"lift_a","rationale":"First","template":{}}
+        {"workoutType":"lift_a","rationale":"First","template":{"exercises":[{"name":"Squat","sets":3,"reps":5}]}}
         """)
         let service = CoachService(modelContext: context, api: api, now: { clock })
         let first = try await service.prescribeTodaysWorkout()
@@ -226,25 +226,32 @@ final class CoachServiceV2Tests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PrescribedWorkout>()), 2)
     }
 
-    func test_prescribeTodaysWorkout_invalidJSON_fallsBackToRest() async throws {
+    /// A reply that is not JSON used to become a silent rest day with the raw
+    /// reply as its rationale. It now saves the plan built from history, marked
+    /// as a coach outage.
+    func test_prescribeTodaysWorkout_invalidJSON_fallsBackToLocalPlan() async throws {
+        let profile = ensureProfile()
+        profile.setMetadata("dailyWorkout.goalMinutes", value: 30)
         let api = PrescribeStubAPI(text: "this is not json")
         let service = CoachService(modelContext: context, api: api)
-        let p = try await service.prescribeTodaysWorkout()
-        XCTAssertEqual(p.workoutType, .rest)
-        XCTAssertTrue(p.rationale.contains("not json"))
+        let p = try await service.prescribeTodaysWorkout(profile: profile)
+        XCTAssertEqual(p.modelUsed, "local-rules")
+        XCTAssertNotEqual(p.workoutType, .rest, "No schedule and no training this week: a lift, not a silent rest")
+        XCTAssertFalse(p.rationale.contains("not json"))
+        XCTAssertTrue(p.rationale.hasPrefix(CoachService.offlineNote))
+        XCTAssertEqual(WorkoutPlan.Template.read(p.template).note, CoachService.offlineNote)
+        XCTAssertNoThrow(try SuggestedLiftPlan.read(p))
     }
 
-    func test_prescribeTodaysWorkout_missingAPIKey_throws() async {
+    /// Without an API key the plan is built on the phone instead of failing.
+    func test_prescribeTodaysWorkout_missingAPIKey_savesLocalPlan() async throws {
         let api = PrescribeStubAPI(error: ClaudeAPIError.missingAPIKey)
         let service = CoachService(modelContext: context, api: api)
-        do {
-            _ = try await service.prescribeTodaysWorkout()
-            XCTFail("Expected throw")
-        } catch CoachServiceError.missingAPIKey {
-            // expected
-        } catch {
-            XCTFail("Expected missingAPIKey, got \(error)")
-        }
+        let p = try await service.prescribeTodaysWorkout()
+        XCTAssertEqual(p.modelUsed, "local-rules")
+        XCTAssertEqual(p.status, .suggested)
+        XCTAssertNil(WorkoutPlan.Template.read(p.template).note)
+        XCTAssertEqual(service.todaysPrescription()?.modelUsed, "local-rules")
     }
 
     func test_prescribeTodaysWorkout_stripsCodeFences() async throws {

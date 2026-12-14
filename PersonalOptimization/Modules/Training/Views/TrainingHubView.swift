@@ -257,9 +257,10 @@ private struct StartSessionGrid: View {
            sort: [SortDescriptor(\LiftSession.date, order: .reverse)])
     private var finishedLifts: [LiftSession]
 
-    /// The newest finished workout with exercises: the one to repeat.
-    private var lastLift: LiftSession? {
-        finishedLifts.first { !($0.exercises ?? []).isEmpty }
+    /// Among recent distinct workouts, the one whose muscle groups were
+    /// trained longest ago. "Repeat" of any recent workout stays on New workout.
+    private var nextLift: LiftSession? {
+        LiftService.nextInRotation(Array(finishedLifts.prefix(60)))
     }
 
     /// Latest completed workout recap per tile, keyed by tile identity.
@@ -279,7 +280,7 @@ private struct StartSessionGrid: View {
             SectionEyebrow(title: "Start a session")
             LazyVGrid(columns: columns, spacing: Theme.Space.m) {
                 // Workouts vary, so neither tile has a fixed plan: one builds a
-                // workout as you go, the other repeats the last one by name.
+                // workout as you go, the other offers the next routine in rotation.
                 ActivityTile(icon: "figure.strengthtraining.traditional",
                              title: "New workout",
                              subtitle: "Add exercises as you go",
@@ -287,14 +288,15 @@ private struct StartSessionGrid: View {
                              recap: recaps["lift"]?.line) {
                     NewLiftWorkoutView()
                 }
-                if let lastLift {
+                if let nextLift {
                     ActivityTile(icon: "arrow.counterclockwise",
-                                 title: lastLift.template,
-                                 subtitle: (lastLift.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }
+                                 title: nextLift.template,
+                                 subtitle: "Last done \(nextLift.date.formatted(.relative(presentation: .named))): "
+                                    + (nextLift.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }
                                     .prefix(3).map(\.name).joined(separator: ", "),
                                  tint: Theme.kurenai,
-                                 recap: "Repeat · \(lastLift.date.formatted(.relative(presentation: .named)))") {
-                        LiftSessionView(templateName: lastLift.template, repeatOf: lastLift)
+                                 recap: "Next in rotation") {
+                        LiftSessionView(templateName: nextLift.template, repeatOf: nextLift)
                     }
                 }
                 ActivityTile(icon: "basketball.fill",

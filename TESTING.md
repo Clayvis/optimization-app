@@ -142,6 +142,10 @@ PersonalOptimizationTests/
 │   ├── WatchTrainMenuTests.swift         # watch Train page order (today's plan, New, three repeats, sports, activities), set-entry clamps, start/end sync payloads, schedule seed gate
 │   ├── WatchSessionCaptureTests.swift    # watch end flow through the session services: measured HR on the session, watch effort record and event linked to the HKWorkout, set undo, discard of unfinished sessions only
 │   ├── RecoveryGateTests.swift           # recovery thresholds plus the training-load downgrade (spike, heavy yesterday with HRV below baseline)
+│   ├── ProgressionEngineTests.swift      # double progression (+5 lb lower, +2.5 lb upper, hold on missed reps or recovery, -5% when declining, bodyweight reps), whole-word muscle classifier, LiftService prefill from history without case and plan names normalized to history spelling
+│   ├── LocalWorkoutPlannerTests.swift    # pure workout of the day: schedule, rest and downgrade, Achilles, time budget, muscle rotation, focus priorities; Next in rotation, the coach's history block, the card summary
+│   ├── PrescriptionGuardTests.swift      # pure: rest verdict, downgrade x0.7 sets/loads +1 RIR, Achilles (no jumping or running, seated calf work short of failure, basketball to swim at pain 5+), reason order
+│   ├── CoachWorkoutPlanTests.swift       # stubbed API: local plan without a key, offline note on failure or malformed/truncated/invalid replies, guarded coach plans, schedule/budget/history in the prompt, rebuild of an unstarted plan, Sunday weekly-program week
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
 │   ├── BiomarkerParserTests.swift
 │   ├── PhenoAgeTests.swift

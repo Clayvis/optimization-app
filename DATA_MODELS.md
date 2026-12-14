@@ -699,6 +699,13 @@ Hydration with real effort (stage 4, no model change).
 - Basketball water: the phone and watch session screens log each +8 oz as its own HydrationEntry (note "basketball") at once, through HydrationService. `BasketballSession.hydrationOz` = water logged between start and end from any screen, plus any unlogged amount still passed to `endSession(hydrationOz:)` (bridged as before). Minus removes the latest entry that session's control logged (an explicit user undo through `HydrationService.deleteEntry`); water logged elsewhere is never removed.
 - Apple Health water is not written: HydrationEntry has no stable identity field to tag a sample with (`HKMetadataKeyExternalUUID`) and to delete it by, and adding one needs a schema change. Open issue in the handoff.
 
+Workout of the day (stage 5, no model change).
+
+- `PrescribedWorkout.template` stays a JSON string. Plans written from this stage on (WorkoutPlan.Template, sorted keys) may carry: `exercises` (lifts: `name`, `muscleGroup` (MuscleGroup raw value), `sets`, `reps` (= `repsMin`, so older app versions still read it), `repsMin`, `repsMax`, `rir`, `weightLbs` (nil when there is no history), `restSec`, `note` such as "Progression: +5 lb"), `activityName` (custom plans), `intensityZone`, `durationMin`, `reason` (rest), `reasons` (2-4 "why today" lines), `estimatedMinutes`, `note` ("Coach offline, built from your history" on a fallback), `source` ("local-rules" or "coach") and `generatedWith` (`recovery`: normal, downgrade or rest; `minutes`: the time budget). Every key is optional; SuggestedLiftPlan still accepts rows with a single `reps` and ignores unknown keys. A still-suggested plan whose `generatedWith` no longer matches today's verdict or time budget is rebuilt; rows without it are left alone.
+- `PrescribedWorkout.modelUsed` is "local-rules" for plans built on the phone (LocalWorkoutPlanner: no API key, or the coach failed or replied with something unusable).
+- UserProfile metadata `dailyWorkout.goalMinutes` (and the matching local default) is now also the workout time budget, chosen on Today from 10/20/30/45/60 minutes; older values (5 from onboarding) keep working.
+- Starting a plan (`LiftService.startSession(template:)`) writes the plan's rep range to `LiftExercise.progressionLowerReps/UpperReps` (a single target inside the exercise's own range from history keeps that range) and uses the history spelling of each exercise name, compared without case.
+
 ## Schema Versioning
 
 From M1, all schemas use `VersionedSchema`:
