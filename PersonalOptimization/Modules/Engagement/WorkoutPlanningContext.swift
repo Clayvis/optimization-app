@@ -150,6 +150,8 @@ struct WorkoutPlanningContext {
     /// Finished lifting sessions of the last 6 weeks, newest first. Sessions
     /// started from a plan lightened for a downgrade day are marked, so
     /// progression and the coach do not read them as the new baseline.
+    /// Whether a stored 10-15 range was ever chosen is read from all
+    /// finished workouts, since it can come from a plan older than 6 weeks.
     static func liftHistory(modelContext: ModelContext, asOf now: Date,
                             calendar: Calendar) -> [LocalWorkoutPlanner.HistorySession] {
         let start = calendar.date(byAdding: .day, value: -LocalWorkoutPlanner.historyDays,
@@ -157,10 +159,16 @@ struct WorkoutPlanningContext {
         let sessions = modelContext.fetchOrEmpty(FetchDescriptor<LiftSession>(
             predicate: #Predicate { $0.durationMinutes > 0 && $0.date >= start && $0.date <= now },
             sortBy: [SortDescriptor(\.date, order: .reverse)]))
-        let lightened = LiftService.lightenedSessionIDs(modelContext: modelContext)
+        // A plan is started on its own day; one day earlier covers a start
+        // just after midnight.
+        let plansSince = calendar.date(byAdding: .day, value: -1, to: start) ?? start
+        let lightened = LiftService.lightenedSessionIDs(modelContext: modelContext, since: plansSince)
+        let finished = modelContext.fetchOrEmpty(FetchDescriptor<LiftExercise>())
+            .filter { ($0.session?.durationMinutes ?? 0) > 0 }
+        let unchosen = LiftService.unchosenRangeRows(finished)
         return sessions.map { session in
             let exercises = (session.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }.compactMap { exercise in
-                LiftService.progressionSession(exercise).map {
+                LiftService.progressionSession(exercise, unchosenRange: unchosen.contains(exercise.persistentModelID)).map {
                     LocalWorkoutPlanner.HistoryExercise(name: exercise.name, plannedSets: $0.plannedSets,
                                                         repsMin: $0.repsMin, repsMax: $0.repsMax, sets: $0.sets)
                 }

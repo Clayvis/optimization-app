@@ -353,7 +353,9 @@ enum LocalWorkoutPlanner {
         for group in groups where exercises.count < maxExercises {
             guard let pick = chooseExercise(for: group, recent: recent, used: used, achillesLimited: achillesLimited)
             else { continue }
-            let history = Array((recent.exerciseHistory[pick.name.lowercased()] ?? []).prefix(4))
+            // The whole 6 weeks: the engine leaves lightened sessions out
+            // before it keeps the newest few.
+            let history = recent.exerciseHistory[pick.name.lowercased()] ?? []
             // Today's verdict holds an increase on a downgrade day (the guard
             // then lightens the load), so no "+5 lb" sits beside "Lighter today".
             let target = ProgressionEngine.nextTarget(history: history, muscleGroup: group, readiness: input.readiness)

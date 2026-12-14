@@ -238,22 +238,23 @@ final class LiftService {
     /// One exercise's sets and targets as ProgressionEngine reads them; nil
     /// without a finished session or a logged set. `lightened` marks a
     /// workout started from a plan lightened for a downgrade day
-    /// (`lightenedSessionIDs`). An exercise added by name that still has the
-    /// 10-15 default while every set was under 10 reps gets a range from
-    /// what was logged (5 x 5 reads as 4-6, `ProgressionEngine.derivedRange`),
-    /// so the next target is not 10 reps at the 5-rep load.
+    /// (`lightenedSessionIDs`). `unchosenRange` marks a stored 10-15 default
+    /// nobody chose (`unchosenRangeRows`); when the top set was under 10
+    /// reps it gets a range from what was logged (5 x 5 reads as 4-6,
+    /// `ProgressionEngine.derivedRange`), so the next target is not 10 reps
+    /// at the 5-rep load.
     static func progressionSession(_ exercise: LiftExercise,
-                                   lightened: Bool = false) -> ProgressionEngine.ExerciseSession? {
+                                   lightened: Bool = false,
+                                   unchosenRange: Bool = false) -> ProgressionEngine.ExerciseSession? {
         guard let date = exercise.session?.date else { return nil }
         let sets = (exercise.sets ?? []).map {
             ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
                                         order: $0.orderIndex, restSeconds: $0.restSeconds)
         }
         guard !sets.isEmpty else { return nil }
-        let lower = max(1, exercise.progressionLowerReps)
-        var range = lower...max(lower, exercise.progressionUpperReps)
-        if exercise.isCustom, range == defaultRepRange, sets.allSatisfy({ $0.reps < defaultRepRange.lowerBound }),
-           let derived = ProgressionEngine.derivedRange(fromSets: sets) {
+        var range = storedRange(exercise)
+        if unchosenRange, range == defaultRepRange,
+           let derived = ProgressionEngine.derivedRange(fromSets: sets, below: defaultRepRange.lowerBound) {
             range = derived
         }
         return ProgressionEngine.ExerciseSession(date: date, sets: sets, plannedSets: max(1, exercise.progressionSets),
@@ -261,12 +262,36 @@ final class LiftService {
                                                  lightened: lightened)
     }
 
+    private static func storedRange(_ exercise: LiftExercise) -> ClosedRange<Int> {
+        let lower = max(1, exercise.progressionLowerReps)
+        return lower...max(lower, exercise.progressionUpperReps)
+    }
+
+    /// Finished-workout exercises (any names, any order) whose stored range
+    /// is still the 10-15 default nobody chose: every row with that name up
+    /// to it was added by name with the default
+    /// (`ProgressionEngine.unchosenDefaultRanges`). A plan's 10-15 that
+    /// `addCustomExercise` copied stays a chosen range.
+    static func unchosenRangeRows(_ exercises: [LiftExercise]) -> Set<PersistentIdentifier> {
+        var result = Set<PersistentIdentifier>()
+        for rows in Dictionary(grouping: exercises, by: { $0.name.lowercased() }).values {
+            let ordered = rows.sorted { ($0.session?.date ?? .distantPast) < ($1.session?.date ?? .distantPast) }
+            let unchosen = ProgressionEngine.unchosenDefaultRanges(ordered.map { ($0.isCustom, storedRange($0)) },
+                                                                   defaultRange: defaultRepRange)
+            for (row, isUnchosen) in zip(ordered, unchosen) where isUnchosen { result.insert(row.persistentModelID) }
+        }
+        return result
+    }
+
     /// Session IDs of workouts started from a plan built on a downgrade day
-    /// (the plan's recorded verdict), whose loads were lightened to 70%.
-    /// Progression does not treat those sessions as the new baseline.
-    static func lightenedSessionIDs(modelContext: ModelContext) -> Set<UUID> {
+    /// (the plan's recorded verdict), whose loads were lightened to 70%,
+    /// from plans for `start` or later. Progression does not treat those
+    /// sessions as the new baseline. The predicate reads the stored
+    /// `sessionUUIDString`: SwiftData cannot read the computed `sessionUUID`
+    /// in a predicate and stops the app.
+    static func lightenedSessionIDs(modelContext: ModelContext, since start: Date = .distantPast) -> Set<UUID> {
         let started = modelContext.fetchOrEmpty(FetchDescriptor<PrescribedWorkout>(
-            predicate: #Predicate { $0.sessionUUID != nil }))
+            predicate: #Predicate { $0.sessionUUIDString != nil && $0.forDate >= start }))
         return Set(started.compactMap { prescription in
             WorkoutPlan.Template.read(prescription.template).generatedWith?.recovery == TrainingReadiness.downgrade.rawValue
                 ? prescription.sessionUUID : nil
@@ -414,10 +439,15 @@ final class LiftService {
                                 source: target.note ?? "Coach suggestion · review the load")
         }
         let lightened = Self.lightenedSessionIDs(modelContext: modelContext)
-        let history = try completedHistory(named: exercise.name, before: date)
-            .compactMap { Self.progressionSession($0, lightened: $0.session?.sessionID.map(lightened.contains) ?? false) }
-            .prefix(4)
-        if let next = ProgressionEngine.nextTarget(history: Array(history),
+        let rows = try completedHistory(named: exercise.name, before: date)
+        let unchosen = Self.unchosenRangeRows(rows)
+        // The whole history: the engine leaves lightened sessions out before
+        // it keeps the newest few.
+        let history = rows.compactMap { row in
+            Self.progressionSession(row, lightened: row.session?.sessionID.map(lightened.contains) ?? false,
+                                    unchosenRange: unchosen.contains(row.persistentModelID))
+        }
+        if let next = ProgressionEngine.nextTarget(history: history,
                                                    muscleGroup: MuscleGroup.classify(exercise.name),
                                                    readiness: readiness) {
             return LiftSetDraft(weightLbs: next.weightLbs, reps: next.reps, restSeconds: next.restSeconds ?? 0,

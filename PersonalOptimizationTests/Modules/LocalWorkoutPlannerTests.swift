@@ -134,6 +134,24 @@ final class LocalWorkoutPlannerTests: XCTestCase {
         XCTAssertTrue(block.contains("Dec 10 Thu, Legs (lighter recovery day at 70% loads, not a baseline)"), block)
     }
 
+    /// Four lightened leg days in a row do not hide the normal one before
+    /// them: the planner passes the whole 6 weeks, not the newest 4.
+    func test_aRunOfLightenedSessionsKeepsTheNormalBaseline() throws {
+        var day = input()
+        let lightDays: [Planner.HistorySession] = [10, 8, 6, 4].map { date in
+            var light = session(date, "Legs", [("Leg press", 210, 12, 2)])
+            light.lightened = true
+            return light
+        }
+        day.history = [session(13, "Pull", [("Lat pulldown", 140, 12, 3)]),
+                       session(11, "Push", [("Bench press", 185, 8, 3)])]
+            + lightDays + [session(1, "Legs", [("Leg press", 300, 12, 3)])]
+        let plan = Planner.plan(day)
+        XCTAssertEqual(plan.title, "Leg Day")
+        let press = try XCTUnwrap(plan.template.exercises?.first { $0.name == "Leg press" })
+        XCTAssertEqual(press.weightLbs, 305, "Not the 210 lb lightened load")
+    }
+
     // MARK: - Achilles
 
     func test_achillesRestrictionAvoidsJumpingAndStandingCalfWork() throws {

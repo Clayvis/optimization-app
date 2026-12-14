@@ -24,6 +24,9 @@ enum TrainingReadiness: String, CaseIterable, Codable, Sendable {
 /// (`ExerciseSession.lightened`): a planned 70% day is not the new baseline
 /// and not a decline. A lightened session still counts when no other
 /// exists, or when it was not actually lighter than the newest normal one.
+/// Callers pass the whole history; the engine reads the newest
+/// `baselineLimit` sessions left after that, so a run of lightened days
+/// does not push the last normal session out of view.
 enum ProgressionEngine {
     struct LoggedSet: Sendable, Equatable {
         var weightLbs: Double
@@ -90,6 +93,11 @@ enum ProgressionEngine {
     /// The share of the oldest session's best estimated 1RM that counts as a dip.
     static let decliningRatio = 0.95
 
+    /// Sessions read per exercise (the newest, after lightened ones are left
+    /// out): the last one sets the target, the oldest is the decline check's
+    /// reference.
+    static let baselineLimit = 4
+
     static func increment(for group: MuscleGroup?) -> Double {
         group?.isLowerBody == true ? 5 : 2.5
     }
@@ -116,7 +124,11 @@ enum ProgressionEngine {
 
     /// The heaviest set, then the one with the most reps.
     static func topSet(_ session: ExerciseSession) -> LoggedSet? {
-        session.sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) })
+        topSet(in: session.sets)
+    }
+
+    static func topSet(in sets: [LoggedSet]) -> LoggedSet? {
+        sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) })
     }
 
     /// The sessions progression reads, newest first: lightened (downgrade
@@ -128,12 +140,13 @@ enum ProgressionEngine {
         return sessions.filter { !$0.lightened || (topSet($0)?.weightLbs ?? 0) >= normalTop }
     }
 
-    /// The next target from `history` (newest first), nil when no session has
+    /// The next target from `history` (newest first, any length; the newest
+    /// `baselineLimit` baseline sessions are read), nil when no session has
     /// a logged set.
     static func nextTarget(history: [ExerciseSession],
                            muscleGroup: MuscleGroup?,
                            readiness: TrainingReadiness = .normal) -> Target? {
-        let sessions = baselineSessions(history)
+        let sessions = Array(baselineSessions(history).prefix(baselineLimit))
         guard let last = sessions.first, let top = topSet(last) else { return nil }
         let repsMin = max(1, last.repsMin)
         let repsMax = max(repsMin, last.repsMax)
@@ -169,18 +182,33 @@ enum ProgressionEngine {
 
     /// A rep range for an exercise whose stored range was never chosen (the
     /// 10-15 default on an exercise added by name) when the user trains
-    /// below 10 reps: the band holding the top set's reps, 1-3, 4-6 or 7-9.
-    /// Fixed bands, so the range does not move with each session's reps and
-    /// reaching its top still adds load (5 x 5 reads as 4-6). Nil when no
-    /// set has reps.
-    static func derivedRange(fromSets sets: [LoggedSet]) -> ClosedRange<Int>? {
-        guard let top = sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) }), top.reps > 0 else {
-            return nil
-        }
+    /// below it: the band holding the top set's reps, 1-3, 4-6 or 7-9.
+    /// Only the top set (heaviest, then most reps) decides, as in
+    /// `nextTarget`, so a lighter warm-up or back-off set of 10 reps does not
+    /// keep the default. Fixed bands, so the range does not move with each
+    /// session's reps and reaching its top still adds load (5 x 5 reads as
+    /// 4-6). Nil when no set has reps or the top set reached `limit` reps.
+    static func derivedRange(fromSets sets: [LoggedSet], below limit: Int) -> ClosedRange<Int>? {
+        guard let top = topSet(in: sets), top.reps > 0, top.reps < limit else { return nil }
         switch top.reps {
         case ...3: return 1...3
         case 4...6: return 4...6
         default: return 7...9
+        }
+    }
+
+    /// For one exercise's stored rows, oldest first (`addedByName` is
+    /// `LiftExercise.isCustom`): whether each row's range is still the
+    /// default nobody chose. An exercise added by name starts at the default
+    /// or copies the previous row's range, so the default stays unchosen
+    /// only while every row up to it was added by name with the default. A
+    /// plan's 10-15 copied into an exercise added by name stays chosen.
+    static func unchosenDefaultRanges(_ rows: [(addedByName: Bool, range: ClosedRange<Int>)],
+                                      defaultRange: ClosedRange<Int>) -> [Bool] {
+        var unchosen = true
+        return rows.map { row in
+            unchosen = unchosen && row.addedByName && row.range == defaultRange
+            return unchosen
         }
     }
 
