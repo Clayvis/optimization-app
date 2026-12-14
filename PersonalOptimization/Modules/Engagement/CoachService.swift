@@ -279,22 +279,57 @@ final class CoachService {
     /// The note when the coach's plan had nothing left after the Achilles limits.
     static let restrictedNote = "Coach plan did not fit your limits, built from your history"
 
+    /// Callers waiting for a plan request already in flight, per store and
+    /// day. Today's hero and the plan card each make their own CoachService
+    /// and can ask at the same moment; one coach call serves both.
+    private struct PlanRequestKey: Hashable {
+        let store: ObjectIdentifier
+        let day: Date
+    }
+    private static var planRequestWaiters: [PlanRequestKey: [CheckedContinuation<Void, Never>]] = [:]
+
     /// Generates and persists today's PrescribedWorkout, idempotent per day:
     /// a second call returns the day's newest row, except that a plan still
-    /// suggested (not started) is rebuilt when today's recovery verdict or
-    /// time budget no longer match what it was built for.
+    /// suggested (not started) is rebuilt when today's recovery verdict,
+    /// time budget or Achilles limits no longer match what it was built for.
     ///
     /// With no API key the plan comes from LocalWorkoutPlanner (`modelUsed`
     /// "local-rules"). When the coach call fails, or its reply is not a JSON
     /// object with a known workout type, or a lift template fails validation,
     /// the local plan is saved with the note "Coach offline, built from your
     /// history" instead (never a silent rest day). Coach plans pass through
-    /// PrescriptionGuard (recovery and Achilles limits) before saving.
+    /// PrescriptionGuard (recovery and Achilles limits) before saving. A rest
+    /// verdict saves the local rest day without asking the coach (the guard
+    /// would turn any reply into rest).
+    ///
+    /// One request per day runs at a time: a caller arriving while another
+    /// builds today's plan waits for it, then decides again (it gets the
+    /// saved plan unless the inputs changed meanwhile), so two cards never
+    /// pay for two coach calls.
     /// - Throws: `CoachServiceError.workoutAlreadyStarted` when a started plan
     ///   would be replaced; `CancellationError` when the calling task was
-    ///   cancelled during the coach call (nothing is saved); SwiftData save errors.
+    ///   cancelled during the coach call (nothing is saved) or while waiting;
+    ///   SwiftData save errors.
     func prescribeTodaysWorkout(profile: UserProfile? = nil,
                                 forceRefresh: Bool = false) async throws -> PrescribedWorkout {
+        let key = PlanRequestKey(store: ObjectIdentifier(modelContext.container),
+                                 day: jstCalendar().startOfDay(for: now()))
+        while Self.planRequestWaiters[key] != nil {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                Self.planRequestWaiters[key, default: []].append(waiter)
+            }
+        }
+        try Task.checkCancellation()
+        Self.planRequestWaiters[key] = []
+        defer {
+            for waiter in Self.planRequestWaiters.removeValue(forKey: key) ?? [] { waiter.resume() }
+        }
+        return try await buildTodaysWorkout(profile: profile, forceRefresh: forceRefresh)
+    }
+
+    /// The body of `prescribeTodaysWorkout`, run by one caller at a time.
+    private func buildTodaysWorkout(profile: UserProfile?,
+                                    forceRefresh: Bool) async throws -> PrescribedWorkout {
         let resolvedProfile = profile ?? ensureProfile()
         let cal = jstCalendar()
         let today = cal.startOfDay(for: now())
@@ -306,7 +341,7 @@ final class CoachService {
             let current = WorkoutPlanningContext.make(modelContext: modelContext, profile: resolvedProfile,
                                                       asOf: now(), calendar: cal)
             guard built != current.fingerprint else { return existing }
-            logger.info("Rebuilding today's plan: recovery or time budget changed")
+            logger.info("Rebuilding today's plan: recovery, time budget or Achilles limits changed")
             planning = current
         }
         if let existing = existingPrescription(for: today), existing.sessionUUID != nil, existing.status != .completed {
@@ -315,6 +350,11 @@ final class CoachService {
 
         let inputs = planning ?? WorkoutPlanningContext.make(modelContext: modelContext, profile: resolvedProfile,
                                                              asOf: now(), calendar: cal)
+        if inputs.input.readiness == .rest {
+            // PrescriptionGuard turns any plan into a rest day on a rest
+            // verdict, so the coach is not asked (and not billed).
+            return try saveLocalPlan(inputs, note: nil, tokens: 0, day: today)
+        }
         let context = gatherFullContext(profile: resolvedProfile, historicalRange: nil, planning: inputs)
         let systemPrompt = CoachPrompts.system(
             for: .prescribeWorkout,

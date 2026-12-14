@@ -125,13 +125,17 @@ struct TrainingLoadSection: View {
             daily: TrainingLoad.dailyLoads(live.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) },
                                            calendar: calendar),
             weeks: Self.weeks, asOf: now, calendar: calendar)
-        let summary = TrainingLoad.summary(sessions: live.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) },
-                                           asOf: now, calendar: calendar)
+        let sessions = live.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
+        let historyStart = records.first?.startDate
+        let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar, historyStart: historyStart)
+        // The comparison words follow Today's recovery verdict (window ending yesterday).
+        let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
+                                             includeToday: false, historyStart: historyStart)
         let unlogged = TrainingLoadPresentation.unloggedStrengthLine(count: unloggedStrengthCount(live, asOf: now, calendar: calendar))
 
         Section("Training load") {
             if weekly.contains(where: { $0.load > 0 }) {
-                if let line = TrainingLoadPresentation.weekLine(summary) {
+                if let line = TrainingLoadPresentation.weekLine(summary, readiness: readiness) {
                     Text(line).font(.subheadline.weight(.medium))
                 }
                 Chart(weekly, id: \.weekStart) { week in

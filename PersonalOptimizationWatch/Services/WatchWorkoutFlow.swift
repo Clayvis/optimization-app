@@ -49,6 +49,8 @@ final class WatchWorkoutFlow {
     private(set) var suggestedEffort = 5
     /// True once the rating step is done but has a notice to show.
     private(set) var ratingSettled = false
+    /// True once End finished the Health workout and Health saved it.
+    private(set) var savedToHealth = false
 
     @ObservationIgnored private var summary: LiveSessionSummary?
     @ObservationIgnored private var ended: EndedLiveWorkout?
@@ -69,6 +71,12 @@ final class WatchWorkoutFlow {
 
     /// True while the live Health session for this workout runs.
     var isRecordingHealth: Bool { usesHealth && live.isActive }
+
+    /// Discard is offered only while Health holds nothing for this workout.
+    /// Once End finished it (and the save failed), or watchOS stopped it and
+    /// Health saved what was collected, the workout is in Health and the
+    /// phone counts its training load, so End is the way out.
+    var canDiscard: Bool { !savedToHealth && !live.pendingResultInHealth }
 
     var isFailed: Bool {
         if case .failed = stage { return true }
@@ -127,11 +135,13 @@ final class WatchWorkoutFlow {
         stage = .active
     }
 
-    /// Reopens a workout watchOS kept running across a relaunch.
+    /// Reopens a workout watchOS kept running across a relaunch, or one that
+    /// ended before it was saved (`LiveWorkoutSessionService.restorePendingResult`):
+    /// End then saves the result measured before the relaunch.
     func attach(workoutID: UUID, start: Date) {
         self.workoutID = workoutID
         sessionStart = start
-        usesHealth = live.isActive
+        usesHealth = live.isActive || live.hasPendingResult
         live.markRecoveryHandled()
         if usesHealth { live.setContext(context) }
         handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
@@ -161,6 +171,7 @@ final class WatchWorkoutFlow {
             let endDate = Date()
             endedAt = endDate
             ended = finished
+            savedToHealth = finished?.summary.hkWorkoutUUID != nil
             summary = finished?.summary ?? .wallClock(start: sessionStart, end: endDate)
             if finished?.healthError != nil {
                 logger.error("Health did not save the workout; the session is saved on the watch")
@@ -257,9 +268,10 @@ final class WatchWorkoutFlow {
 
     /// Discards the workout after the user confirmed: nothing goes to Health
     /// and `remove` deletes the unfinished typed session. A failed removal
-    /// keeps the workout open with a notice (End still saves it).
+    /// keeps the workout open with a notice (End still saves it). Refused
+    /// once Health holds the workout (`canDiscard`).
     func discard(remove: () throws -> Void) async {
-        guard stage == .active else { return }
+        guard stage == .active, canDiscard else { return }
         live.discard()
         live.clearContext()
         do {

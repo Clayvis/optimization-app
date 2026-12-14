@@ -231,9 +231,19 @@ final class LiftService {
             .sorted { ($0.session?.date ?? .distantPast) > ($1.session?.date ?? .distantPast) }
     }
 
+    /// LiftExercise's model defaults: the range an exercise added by name
+    /// (New workout, the watch) has until a plan or the user sets one.
+    static let defaultRepRange = 10...15
+
     /// One exercise's sets and targets as ProgressionEngine reads them; nil
-    /// without a finished session or a logged set.
-    static func progressionSession(_ exercise: LiftExercise) -> ProgressionEngine.ExerciseSession? {
+    /// without a finished session or a logged set. `lightened` marks a
+    /// workout started from a plan lightened for a downgrade day
+    /// (`lightenedSessionIDs`). An exercise added by name that still has the
+    /// 10-15 default while every set was under 10 reps gets a range from
+    /// what was logged (5 x 5 reads as 4-6, `ProgressionEngine.derivedRange`),
+    /// so the next target is not 10 reps at the 5-rep load.
+    static func progressionSession(_ exercise: LiftExercise,
+                                   lightened: Bool = false) -> ProgressionEngine.ExerciseSession? {
         guard let date = exercise.session?.date else { return nil }
         let sets = (exercise.sets ?? []).map {
             ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
@@ -241,8 +251,42 @@ final class LiftService {
         }
         guard !sets.isEmpty else { return nil }
         let lower = max(1, exercise.progressionLowerReps)
+        var range = lower...max(lower, exercise.progressionUpperReps)
+        if exercise.isCustom, range == defaultRepRange, sets.allSatisfy({ $0.reps < defaultRepRange.lowerBound }),
+           let derived = ProgressionEngine.derivedRange(fromSets: sets) {
+            range = derived
+        }
         return ProgressionEngine.ExerciseSession(date: date, sets: sets, plannedSets: max(1, exercise.progressionSets),
-                                                 repsMin: lower, repsMax: max(lower, exercise.progressionUpperReps))
+                                                 repsMin: range.lowerBound, repsMax: range.upperBound,
+                                                 lightened: lightened)
+    }
+
+    /// Session IDs of workouts started from a plan built on a downgrade day
+    /// (the plan's recorded verdict), whose loads were lightened to 70%.
+    /// Progression does not treat those sessions as the new baseline.
+    static func lightenedSessionIDs(modelContext: ModelContext) -> Set<UUID> {
+        let started = modelContext.fetchOrEmpty(FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.sessionUUID != nil }))
+        return Set(started.compactMap { prescription in
+            WorkoutPlan.Template.read(prescription.template).generatedWith?.recovery == TrainingReadiness.downgrade.rawValue
+                ? prescription.sessionUUID : nil
+        })
+    }
+
+    /// Today's verdict as recorded on today's plan (its `generatedWith`
+    /// fingerprint), normal without one. The watch has no recovery gate, so
+    /// its set prefill reads the verdict the phone planned with.
+    static func plannedReadiness(on date: Date, modelContext: ModelContext) -> TrainingReadiness {
+        let calendar = UserCalendar.current(modelContext: modelContext)
+        let day = calendar.startOfDay(for: date)
+        let next = calendar.date(byAdding: .day, value: 1, to: day) ?? date
+        var descriptor = FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.forDate >= day && $0.forDate < next },
+            sortBy: [SortDescriptor(\.generatedAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        guard let plan = modelContext.fetchFirstOrNil(descriptor),
+              let recorded = WorkoutPlan.Template.read(plan.template).generatedWith?.recovery else { return .normal }
+        return TrainingReadiness(rawValue: recorded) ?? .normal
     }
 
     /// The newest finished-workout exercise with this name, compared without case.
@@ -353,9 +397,14 @@ final class LiftService {
     /// plan gives one (plans are built from the same history and already
     /// lightened on a downgrade day); then the next target from finished
     /// sessions of this exercise (ProgressionEngine; names compared without
-    /// case); then the exercise target. Never treats a suggested set as
-    /// performed. Throws fetch errors rather than hiding missing history.
-    func suggestedSet(for exercise: LiftExercise, target: LiftTemplateExercise? = nil, before date: Date = Date()) throws -> LiftSetDraft {
+    /// case; `readiness` holds an increase on a downgrade or rest day, and a
+    /// lightened downgrade-day session is not the baseline); then the
+    /// exercise target. Never treats a suggested set as performed. Throws
+    /// fetch errors rather than hiding missing history.
+    func suggestedSet(for exercise: LiftExercise,
+                      target: LiftTemplateExercise? = nil,
+                      before date: Date = Date(),
+                      readiness: TrainingReadiness = .normal) throws -> LiftSetDraft {
         if let previous = (exercise.sets ?? []).max(by: { $0.orderIndex < $1.orderIndex }) {
             return LiftSetDraft(set: previous, source: "Last set")
         }
@@ -364,10 +413,13 @@ final class LiftService {
                                 restSeconds: target.restSeconds ?? 120, repsInReserve: nil,
                                 source: target.note ?? "Coach suggestion · review the load")
         }
+        let lightened = Self.lightenedSessionIDs(modelContext: modelContext)
         let history = try completedHistory(named: exercise.name, before: date)
-            .compactMap(Self.progressionSession).prefix(4)
+            .compactMap { Self.progressionSession($0, lightened: $0.session?.sessionID.map(lightened.contains) ?? false) }
+            .prefix(4)
         if let next = ProgressionEngine.nextTarget(history: Array(history),
-                                                   muscleGroup: MuscleGroup.classify(exercise.name)) {
+                                                   muscleGroup: MuscleGroup.classify(exercise.name),
+                                                   readiness: readiness) {
             return LiftSetDraft(weightLbs: next.weightLbs, reps: next.reps, restSeconds: next.restSeconds ?? 0,
                                 repsInReserve: next.rir, source: next.sourceText)
         }

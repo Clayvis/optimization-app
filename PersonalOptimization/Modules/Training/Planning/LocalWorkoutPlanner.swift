@@ -52,14 +52,17 @@ enum LocalWorkoutPlanner {
         var exercises: [HistoryExercise]
         var minutes: Int?
         var averageHeartRate: Int?
+        /// Started from a plan lightened for a downgrade day: not a baseline.
+        var lightened: Bool
 
         init(date: Date, title: String, exercises: [HistoryExercise], minutes: Int? = nil,
-             averageHeartRate: Int? = nil) {
+             averageHeartRate: Int? = nil, lightened: Bool = false) {
             self.date = date
             self.title = title
             self.exercises = exercises
             self.minutes = minutes
             self.averageHeartRate = averageHeartRate
+            self.lightened = lightened
         }
     }
 
@@ -259,7 +262,7 @@ enum LocalWorkoutPlanner {
                 let key = exercise.name.lowercased()
                 result.exerciseHistory[key, default: []].append(ProgressionEngine.ExerciseSession(
                     date: session.date, sets: exercise.sets, plannedSets: exercise.plannedSets,
-                    repsMin: exercise.repsMin, repsMax: exercise.repsMax))
+                    repsMin: exercise.repsMin, repsMax: exercise.repsMax, lightened: session.lightened))
                 guard let group = MuscleGroup.classify(exercise.name) else { continue }
                 if seenNames.insert(key).inserted { result.vocabulary[group, default: []].append(exercise.name) }
                 if session.date >= recencyStart, result.lastTrained[group] == nil { result.lastTrained[group] = session.date }
@@ -351,7 +354,9 @@ enum LocalWorkoutPlanner {
             guard let pick = chooseExercise(for: group, recent: recent, used: used, achillesLimited: achillesLimited)
             else { continue }
             let history = Array((recent.exerciseHistory[pick.name.lowercased()] ?? []).prefix(4))
-            let target = ProgressionEngine.nextTarget(history: history, muscleGroup: group)
+            // Today's verdict holds an increase on a downgrade day (the guard
+            // then lightens the load), so no "+5 lb" sits beside "Lighter today".
+            let target = ProgressionEngine.nextTarget(history: history, muscleGroup: group, readiness: input.readiness)
             let compound = isCompound(pick.name, group: group)
             let rest = compound ? restCompound : ([.calves, .forearms, .core].contains(group) ? 60 : restIsolation)
             var exercise = WorkoutPlan.Exercise(

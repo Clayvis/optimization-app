@@ -4,12 +4,14 @@ import Foundation
 /// the coach or the local planner. Pure. Applied once, when a plan is built.
 ///
 /// - Rest verdict: the plan becomes a rest day.
-/// - Achilles (restriction listed, or pain 5 or more today): jumping,
+/// - Achilles (restriction listed, or recent pain 5 or more): jumping,
 ///   running and plyometric exercises are removed (a seated leg press takes
 ///   the place of jumping leg work); standing calf raises become seated
 ///   calf raises kept short of failure (2+ RIR), and calf work is dropped at
-///   pain 7 or more. With pain 5 or more, basketball becomes an easy swim;
-///   running-type activities become cycling.
+///   pain 7 or more. Running-type activities become cycling. With pain 5 or
+///   more, basketball becomes an easy swim, and any other activity that is
+///   not on the low-impact list (court and field sports included) becomes
+///   easy cycling.
 /// - Downgrade verdict: sets and loads x 0.7 (loads to the nearest 2.5 lb),
 ///   one more rep in reserve; sessions 30% shorter and easier.
 enum PrescriptionGuard {
@@ -59,13 +61,35 @@ enum PrescriptionGuard {
 
     // MARK: - Achilles
 
-    /// Running, jumping, hopping, bounding, skipping and plyometrics.
+    /// Running, jumping, hopping, bounding, skipping, rope work, strides,
+    /// agility drills and plyometrics.
     static func isImpact(_ name: String) -> Bool {
         let words = MuscleGroup.tokens(name)
         let impactWords: Set<String> = ["jump", "jumping", "plyo", "plyometric", "sprint", "sprinting", "run",
                                         "running", "jog", "jogging", "hop", "hopping", "bound", "bounding",
-                                        "skip", "skipping", "burpee", "jumprope"]
-        return words.contains { impactWords.contains($0) }
+                                        "skip", "skipping", "burpee", "jumprope", "stride", "striding", "pogo",
+                                        "agility", "suicide", "shuttle"]
+        if words.contains(where: { impactWords.contains($0) }) { return true }
+        return [["double", "under"], ["single", "under"], ["jump", "rope"]]
+            .contains { MuscleGroup.contains(words, phrase: $0) }
+    }
+
+    /// Court and field sports: cutting, jumping and sprinting on the Achilles.
+    static func isImpactSport(_ name: String) -> Bool {
+        let sports: Set<String> = ["basketball", "hoop", "soccer", "football", "futsal", "tennis", "volleyball",
+                                   "pickleball", "badminton", "squash", "racquetball", "handball", "rugby",
+                                   "lacrosse", "netball", "frisbee"]
+        return MuscleGroup.tokens(name).contains { sports.contains($0) }
+    }
+
+    /// Activities that spare the Achilles: walking, cycling, swimming, rowing,
+    /// the elliptical, yoga, stretching and other easy recovery work.
+    static func isLowImpactActivity(_ name: String) -> Bool {
+        let easy: Set<String> = ["walk", "walking", "cycling", "cycle", "bike", "biking", "ride", "spin", "swim",
+                                 "swimming", "pool", "row", "rowing", "elliptical", "yoga", "stretch", "stretching",
+                                 "mobility", "pilates", "recovery", "breathing", "meditation", "sauna"]
+        let words = MuscleGroup.tokens(name)
+        return words.contains { easy.contains($0) } || MuscleGroup.contains(words, phrase: ["tai", "chi"])
     }
 
     /// Calf work that loads a straight, standing ankle (not seated, bent-knee
@@ -139,7 +163,13 @@ enum PrescriptionGuard {
         case .custom:
             let name = plan.template.activityName ?? plan.title
             let words = MuscleGroup.tokens(name)
-            guard isImpact(name) || words.contains("hiit") else { return plan }
+            // Running-type work goes under the restriction alone; with pain,
+            // anything not known to be low impact goes too (a listed
+            // restriction alone keeps sports the user plays, as for
+            // basketball).
+            let runningType = isImpact(name) || words.contains("hiit")
+            let painfulAndNotEasy = context.achillesPainful && (isImpactSport(name) || !isLowImpactActivity(name))
+            guard runningType || painfulAndNotEasy else { return plan }
             result.title = "Easy Cycling"
             result.template.activityName = "Cycling"
             result.template.intensityZone = "z2"
@@ -170,7 +200,8 @@ enum PrescriptionGuard {
             result.template.estimatedMinutes = WorkoutPlan.estimatedMinutes(for: lighter)
         case .basketball, .swim, .custom:
             if let minutes = plan.template.durationMin {
-                result.template.durationMin = max(10, Int((Double(minutes) * downgradeMultiplier).rounded()))
+                // Shorter, never longer: a 5-minute walk stays 5 minutes.
+                result.template.durationMin = min(minutes, max(10, Int((Double(minutes) * downgradeMultiplier).rounded())))
                 result.template.estimatedMinutes = result.template.durationMin
             }
             result.template.intensityZone = "z1-z2"

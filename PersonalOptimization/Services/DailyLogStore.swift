@@ -74,10 +74,17 @@ final class DailyLogStore {
     /// HydrationRules.mergedWaterOz (entry sum, or the largest row), not by
     /// adding rows: after reconciling, both rows can already hold both
     /// devices' drinks. Days without entries still add up, as before.
+    ///
+    /// `resolvingRowsWithoutID` false (the watch) leaves a day alone when its
+    /// canonical row would be picked by fetch order: rows from before row IDs
+    /// (or from a JSON restore) have none, and each device fetches its own
+    /// row first, so two devices would keep different rows and supersede
+    /// each other's. Only the phone merges such days; the watch receives the
+    /// result through CloudKit.
     /// Returns how many rows were superseded.
     /// - Throws: SwiftData fetch or save errors.
     @discardableResult
-    func dedupe() throws -> Int {
+    func dedupe(resolvingRowsWithoutID: Bool = true) throws -> Int {
         let all = try modelContext
             .fetch(FetchDescriptor<DailyLog>(sortBy: [SortDescriptor(\.date, order: .forward)]))
             .filter { $0.supersededAt == nil }
@@ -93,6 +100,7 @@ final class DailyLogStore {
             // most filled; then by row ID so every device agrees). Merge the
             // rest into it, then supersede them.
             let logs = Self.canonicalOrder(dayLogs)
+            if !resolvingRowsWithoutID, !Self.canonicalIsDeviceIndependent(logs) { continue }
             let canonical = logs[0]
             let rowWaterTotals = logs.map(\.waterOz)
             if entryOzByDay == nil { entryOzByDay = try hydrationEntryOzByDay() }
@@ -124,6 +132,8 @@ final class DailyLogStore {
     /// order. Without the ID the phone and the watch, deduping the same pair
     /// at about the same time, would each keep their own row and supersede
     /// the other's, and after sync both rows would be neutralized tombstones.
+    /// Fetch order is only a last resort, so the watch skips days where it
+    /// would decide (`canonicalIsDeviceIndependent`).
     static func canonicalOrder(_ logs: [DailyLog]) -> [DailyLog] {
         logs.enumerated().sorted { lhs, rhs in
             if lhs.element.date != rhs.element.date { return lhs.element.date < rhs.element.date }
@@ -136,6 +146,19 @@ final class DailyLogStore {
         }.map(\.element)
     }
 
+    /// True when every device puts the same row first in `ordered` (a
+    /// `canonicalOrder` result): one row, an earlier date than the runner-up,
+    /// or a row ID the runner-up does not share. False when the first two
+    /// tie on date and the first has no row ID, so fetch order decided.
+    static func canonicalIsDeviceIndependent(_ ordered: [DailyLog]) -> Bool {
+        guard ordered.count > 1 else { return true }
+        let first = ordered[0]
+        let second = ordered[1]
+        if first.date != second.date { return true }
+        guard let id = first.metadata(rowIDKey, as: String.self) else { return false }
+        return second.metadata(rowIDKey, as: String.self) != id
+    }
+
     /// Effective ounces of every HydrationEntry, by start of day on the
     /// store's calendar. Fetched only when a duplicate day needs it.
     private func hydrationEntryOzByDay() throws -> [Date: [Double]] {
@@ -146,10 +169,16 @@ final class DailyLogStore {
         return result
     }
 
+    /// Metadata keys with a merge rule of their own (see `mergeMetadata`).
+    static let restDayKey = "dailyWorkout.restDay"
+    static let activitySyncedAtKey = "activitySyncedAt"
+
     /// Field-by-field merge favoring non-nil values, summing counters, and
     /// taking the max of streak-like measurements. Covers all DailyLog
-    /// fields including the M4.2 HealthKit-derived attributes.
+    /// fields including the M4.2 HealthKit-derived attributes, and the
+    /// metadata bag (`mergeMetadata`).
     private static func merge(source: DailyLog, into target: DailyLog) {
+        mergeMetadata(source: source, into: target)
         if target.fastStart == nil { target.fastStart = source.fastStart }
         if target.fastEnd == nil { target.fastEnd = source.fastEnd }
         if source.fastBrokeEarly { target.fastBrokeEarly = true }
@@ -192,6 +221,46 @@ final class DailyLogStore {
         if target.stepCount == nil { target.stepCount = source.stepCount }
         if target.activeEnergyBurnedKcal == nil { target.activeEnergyBurnedKcal = source.activeEnergyBurnedKcal }
         if target.healthKitSyncedAt == nil { target.healthKitSyncedAt = source.healthKitSyncedAt }
+    }
+
+    /// Copies the duplicate's metadata into the canonical row before
+    /// `neutralize` clears it: every key the canonical row lacks (never the
+    /// row ID, which names the canonical row); a Rest day set on either row
+    /// stays set; the later Health activity sync time wins. Without this the
+    /// user's Rest day choice was lost whenever their row lost the dedupe.
+    static func mergeMetadata(source: DailyLog, into target: DailyLog) {
+        guard let incoming = metadataDictionary(source), !incoming.isEmpty else { return }
+        var merged = metadataDictionary(target) ?? [:]
+        var changed = false
+        for (key, value) in incoming where key != rowIDKey && merged[key] == nil {
+            merged[key] = value
+            changed = true
+        }
+        if changed {
+            do {
+                target.metadataBlob = try JSONSerialization.data(withJSONObject: merged)
+            } catch {
+                Logger.persistence.error("DailyLog metadata merge failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if source.metadata(restDayKey, as: Bool.self) == true, target.metadata(restDayKey, as: Bool.self) != true {
+            target.setMetadata(restDayKey, value: true)
+        }
+        if let sourceSync = source.metadata(activitySyncedAtKey, as: Date.self),
+           let targetSync = target.metadata(activitySyncedAtKey, as: Date.self), sourceSync > targetSync {
+            target.setMetadata(activitySyncedAtKey, value: sourceSync)
+        }
+    }
+
+    /// The row's metadata bag; nil when it has none or it is unreadable.
+    private static func metadataDictionary(_ log: DailyLog) -> [String: Any]? {
+        guard let blob = log.metadataBlob else { return nil }
+        do {
+            return try JSONSerialization.jsonObject(with: blob) as? [String: Any]
+        } catch {
+            Logger.persistence.error("DailyLog metadata unreadable: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Resets every measurement field on a superseded duplicate to its zero

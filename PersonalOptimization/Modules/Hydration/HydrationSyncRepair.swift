@@ -13,12 +13,15 @@ import os
 enum HydrationSyncRepair {
 
     /// Runs the repair now. Failures are logged; the next import or log
-    /// retries. Returns true when a row changed.
+    /// retries. Returns true when a row changed. The watch passes
+    /// `resolvingRowsWithoutID: false` so only the phone merges days whose
+    /// rows predate row IDs (see `DailyLogStore.dedupe`).
     @discardableResult
-    static func run(modelContext: ModelContext) -> Bool {
+    static func run(modelContext: ModelContext, resolvingRowsWithoutID: Bool = true) -> Bool {
         var changed = false
         do {
-            changed = try DailyLogStore.forUser(modelContext: modelContext).dedupe() > 0
+            changed = try DailyLogStore.forUser(modelContext: modelContext)
+                .dedupe(resolvingRowsWithoutID: resolvingRowsWithoutID) > 0
         } catch {
             Logger.persistence.error("DailyLog dedupe after import failed: \(error.localizedDescription, privacy: .public)")
         }

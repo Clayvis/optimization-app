@@ -22,6 +22,8 @@ struct ImportedWorkout: Sendable, Equatable {
     var heartRateSamples: [TrainingLoad.HeartRateSample]
     var userEffort: Double?
     var estimatedEffort: Double?
+    /// HKWorkout.duration (pauses excluded), from the workout's statistics.
+    var activeDurationSeconds: Double?
 
     init(hkUUID: UUID, source: WorkoutEventSource, start: Date, end: Date,
          sourceBundleIdentifier: String? = nil,
@@ -32,7 +34,8 @@ struct ImportedWorkout: Sendable, Equatable {
          maxHR: Double? = nil,
          heartRateSamples: [TrainingLoad.HeartRateSample] = [],
          userEffort: Double? = nil,
-         estimatedEffort: Double? = nil) {
+         estimatedEffort: Double? = nil,
+         activeDurationSeconds: Double? = nil) {
         self.hkUUID = hkUUID
         self.source = source
         self.start = start
@@ -46,6 +49,7 @@ struct ImportedWorkout: Sendable, Equatable {
         self.heartRateSamples = heartRateSamples
         self.userEffort = userEffort
         self.estimatedEffort = estimatedEffort
+        self.activeDurationSeconds = activeDurationSeconds
     }
 
     /// This workout as an effort-record write from Health.
@@ -61,7 +65,8 @@ struct ImportedWorkout: Sendable, Equatable {
                                           maxHR: maxHR,
                                           heartRateSamples: heartRateSamples,
                                           userEffort: userEffort,
-                                          estimatedEffort: estimatedEffort)
+                                          estimatedEffort: estimatedEffort,
+                                          activeDurationSeconds: activeDurationSeconds)
     }
 
     /// True for workouts this app's own Apple Watch app recorded. Their
@@ -113,7 +118,8 @@ final class WorkoutImportService {
     }
 
     /// Reads each workout's statistics, heart rate and Apple effort scores from
-    /// Health (skipped when its effort record is already complete), then
+    /// Health (only the effort scores once heart rate is stored and while the
+    /// user's own rating is missing; nothing once both are stored), then
     /// imports them. A failed read keeps whatever was read; the workout still
     /// earns credit. Returns the number of new WorkoutEvents.
     /// - Throws: SwiftData fetch or save errors from `importWorkouts`.
@@ -125,8 +131,12 @@ final class WorkoutImportService {
         var values: [ImportedWorkout] = []
         for workout in workouts {
             guard var value = ImportedWorkout(hkWorkout: workout) else { continue }
-            if !value.isFromOwnPhoneApp, effort.needsHealthEnrichment(hkWorkoutUUID: value.hkUUID) {
-                value = await enrich(value, from: workout, healthKit: healthKit)
+            if !value.isFromOwnPhoneApp {
+                switch effort.healthRead(forHealthKitUUID: value.hkUUID) {
+                case .everything: value = await enrich(value, from: workout, healthKit: healthKit)
+                case .effortScores: value = await readEffortScores(value, from: workout, healthKit: healthKit)
+                case .nothing: break
+                }
             }
             values.append(value)
         }
@@ -197,6 +207,7 @@ final class WorkoutImportService {
         var result = value
         do {
             let statistics = try await healthKit.workoutStatistics(for: workout)
+            result.activeDurationSeconds = statistics.durationSeconds > 0 ? statistics.durationSeconds : nil
             result.activeKcal = statistics.activeKcal ?? result.activeKcal
             result.averageHR = statistics.averageHR ?? result.averageHR
             result.maxHR = statistics.maxHR ?? result.maxHR
@@ -211,6 +222,14 @@ final class WorkoutImportService {
         } catch {
             logger.warning("Workout heart-rate read failed: \(error.localizedDescription, privacy: .public)")
         }
+        return await readEffortScores(result, from: workout, healthKit: healthKit)
+    }
+
+    /// Reads only Apple's effort scores (the user's rating and the estimate).
+    private func readEffortScores(_ value: ImportedWorkout,
+                                  from workout: HKWorkout,
+                                  healthKit: any HealthKitServiceProtocol) async -> ImportedWorkout {
+        var result = value
         do {
             let scores = try await healthKit.effortScores(for: workout)
             result.userEffort = scores.user ?? result.userEffort

@@ -27,6 +27,10 @@ struct DailyWorkoutCard: View {
     @AppStorage("dailyWorkout.activityName") private var activityName = "Walking"
     @State private var errorMessage: String?
     @State private var recovery: RecoveryRecommendation = .normal
+    /// False until today's verdict has been read, so the plan request does
+    /// not start with the placeholder verdict and restart when the real one
+    /// arrives.
+    @State private var recoveryEvaluated = false
     /// The plan request in flight (its task id), for the progress row.
     @State private var planRequest: String?
     let now: Date
@@ -68,7 +72,8 @@ struct DailyWorkoutCard: View {
     /// Changes when the plan may need building or rebuilding: a new day, a
     /// new time budget or recovery verdict, or a rest day being set or cleared.
     private var planTaskID: String {
-        "\(Int(calendar.startOfDay(for: now).timeIntervalSince1970))-\(selectedGoalMinutes)-\(recovery.rawValue)-\(resting)"
+        let day = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+        return "\(day)-\(selectedGoalMinutes)-\(recoveryEvaluated ? recovery.rawValue : "pending")-\(resting)"
     }
     private var selectedWeeklyGoal: Int {
         min(7, max(1, profiles.first?.metadata("dailyWorkout.weeklyGoal", as: Int.self) ?? weeklyGoal))
@@ -194,6 +199,7 @@ struct DailyWorkoutCard: View {
                     .evaluateDetailed(profile: profile, asOf: now)
                 recovery = detail.hasData ? detail.recommendation : .normal
             }
+            recoveryEvaluated = true
         }
         .task(id: planTaskID) { await ensurePlan(snapshot: snapshot) }
     }
@@ -254,7 +260,7 @@ struct DailyWorkoutCard: View {
     /// budget or recovery changed (CoachService decides). Not on rest days or
     /// once today's workout is done.
     private func ensurePlan(snapshot: DailyWorkoutProgress) async {
-        guard !resting, !snapshot.trainedToday else { return }
+        guard recoveryEvaluated, !resting, !snapshot.trainedToday else { return }
         let request = planTaskID
         planRequest = request
         defer { if planRequest == request { planRequest = nil } }

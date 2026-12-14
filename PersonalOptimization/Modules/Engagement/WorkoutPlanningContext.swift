@@ -43,6 +43,15 @@ struct WorkoutPlanningContext {
         return TrainingReadiness(rawValue: detail.recommendation.rawValue) ?? .normal
     }
 
+    /// Today's verdict (recovery markers and training load) for the set
+    /// prefill: normal without a profile.
+    static func readiness(modelContext: ModelContext, asOf now: Date) -> TrainingReadiness {
+        guard let profile = modelContext.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else { return .normal }
+        let timezone = UserCalendar.current(modelContext: modelContext).timeZone
+        return readiness(RecoveryGate.withTrainingLoad(modelContext: modelContext, timezone: timezone, asOf: now)
+            .evaluateDetailed(profile: profile, asOf: now))
+    }
+
     static func make(modelContext: ModelContext,
                      profile: UserProfile?,
                      asOf now: Date,
@@ -61,8 +70,6 @@ struct WorkoutPlanningContext {
                                       loadAdjustment: "Full training load", loadMultiplier: 1, hasData: false)
         }
         let readiness = readiness(recovery)
-        let todayLog = modelContext.fetchFirstOrNil(FetchDescriptor<DailyLog>(
-            predicate: #Predicate { $0.date == today && $0.supersededAt == nil }))
         let block = scheduledBlock(modelContext: modelContext, asOf: now, calendar: calendar)
         let history = liftHistory(modelContext: modelContext, asOf: now, calendar: calendar)
         let budget = timeBudgetMinutes(profile: profile, defaults: defaults)
@@ -80,14 +87,16 @@ struct WorkoutPlanningContext {
                                                     ?? profile?.weeklyTrainingTargetSessions ?? 3))
         input.focusAreas = focus.enabled ? focus.priorities : []
         input.achillesRestricted = profile?.restrictionsCSV.lowercased().contains("achilles") == true
-        input.achillesPain = todayLog?.achillesPain
+        input.achillesPain = recentAchillesPain(modelContext: modelContext, asOf: today, calendar: calendar)
 
         let others = otherWorkouts(modelContext: modelContext, asOf: now, calendar: calendar)
         return WorkoutPlanningContext(
             input: input,
             recovery: recovery,
             trainingLoad: load,
-            fingerprint: WorkoutPlan.Fingerprint(recovery: readiness.rawValue, minutes: budget),
+            fingerprint: WorkoutPlan.Fingerprint(recovery: readiness.rawValue, minutes: budget,
+                                                 achillesRestricted: input.achillesRestricted,
+                                                 painScore: input.achillesPain),
             historyBlock: TrainingHistorySummary.text(sessions: history, otherWorkouts: others, asOf: now,
                                                       calendar: calendar),
             vocabulary: vocabulary(history),
@@ -97,6 +106,22 @@ struct WorkoutPlanningContext {
     }
 
     // MARK: - Reads
+
+    /// Days of DailyLog rows the Achilles pain score is read from (today and
+    /// the two before).
+    static let achillesPainDays = 3
+
+    /// The newest Achilles pain score from today or the two days before. The
+    /// score is logged after a basketball game (BasketballService), so
+    /// today's row has none until today's game is over; Wednesday's plan
+    /// needs Monday evening's score.
+    static func recentAchillesPain(modelContext: ModelContext, asOf today: Date, calendar: Calendar) -> Int? {
+        let since = calendar.date(byAdding: .day, value: -(achillesPainDays - 1), to: today) ?? today
+        let logs = modelContext.fetchOrEmpty(FetchDescriptor<DailyLog>(
+            predicate: #Predicate { $0.date >= since && $0.date <= today && $0.supersededAt == nil && $0.achillesPain != nil },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]))
+        return logs.first?.achillesPain
+    }
 
     private struct Block {
         let plannerBlock: LocalWorkoutPlanner.ScheduledBlock?
@@ -122,7 +147,9 @@ struct WorkoutPlanningContext {
                      text: text)
     }
 
-    /// Finished lifting sessions of the last 6 weeks, newest first.
+    /// Finished lifting sessions of the last 6 weeks, newest first. Sessions
+    /// started from a plan lightened for a downgrade day are marked, so
+    /// progression and the coach do not read them as the new baseline.
     static func liftHistory(modelContext: ModelContext, asOf now: Date,
                             calendar: Calendar) -> [LocalWorkoutPlanner.HistorySession] {
         let start = calendar.date(byAdding: .day, value: -LocalWorkoutPlanner.historyDays,
@@ -130,6 +157,7 @@ struct WorkoutPlanningContext {
         let sessions = modelContext.fetchOrEmpty(FetchDescriptor<LiftSession>(
             predicate: #Predicate { $0.durationMinutes > 0 && $0.date >= start && $0.date <= now },
             sortBy: [SortDescriptor(\.date, order: .reverse)]))
+        let lightened = LiftService.lightenedSessionIDs(modelContext: modelContext)
         return sessions.map { session in
             let exercises = (session.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }.compactMap { exercise in
                 LiftService.progressionSession(exercise).map {
@@ -139,7 +167,8 @@ struct WorkoutPlanningContext {
             }
             return LocalWorkoutPlanner.HistorySession(date: session.date, title: session.template, exercises: exercises,
                                                       minutes: session.durationMinutes,
-                                                      averageHeartRate: session.avgHR)
+                                                      averageHeartRate: session.avgHR,
+                                                      lightened: session.sessionID.map(lightened.contains) ?? false)
         }
     }
 

@@ -318,7 +318,9 @@ struct LiftWatchView: View {
                             service: LiftService) -> (values: WatchSetEntry.Values, source: String) {
         let target = target(for: exercise)
         do {
-            let draft = try service.suggestedSet(for: exercise, target: target, before: session.date)
+            // The watch has no recovery gate: today's plan records the verdict.
+            let readiness = LiftService.plannedReadiness(on: session.date, modelContext: modelContext)
+            let draft = try service.suggestedSet(for: exercise, target: target, before: session.date, readiness: readiness)
             return (WatchSetEntry.initialValues(weightLbs: draft.weightLbs, reps: draft.reps,
                                                 repsInReserve: draft.repsInReserve, restSeconds: draft.restSeconds),
                     draft.source)

@@ -13,6 +13,7 @@ struct SurpriseInsightCard: View {
     private let injected: SurpriseInsight?
 
     @State private var surprise: SurpriseInsight?
+    @State private var markedShown = false
 
     init(injected: SurpriseInsight? = nil) {
         self.injected = injected
@@ -24,6 +25,11 @@ struct SurpriseInsightCard: View {
         Group {
             if let shown {
                 card(shown)
+                    // Shown means seen: Today builds every card at once, so the
+                    // surprise is marked only once it is on screen.
+                    .onScrollVisibilityChange(threshold: 0.5) { visible in
+                        if visible { markShown() }
+                    }
             } else {
                 EmptyView()
             }
@@ -34,12 +40,16 @@ struct SurpriseInsightCard: View {
         }
     }
 
+    /// Today's surprise, if any. The day's decision is stable until it is
+    /// marked shown, so deciding early and marking later is safe.
     private func decide() {
-        let service = SurpriseInsightService(modelContext: modelContext)
-        if let s = service.surpriseForToday() {
-            surprise = s
-            service.markShown(body: s.body)
-        }
+        surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday()
+    }
+
+    private func markShown() {
+        guard injected == nil, !markedShown, let surprise else { return }
+        markedShown = true
+        SurpriseInsightService(modelContext: modelContext).markShown(body: surprise.body)
     }
 
     private func card(_ s: SurpriseInsight) -> some View {

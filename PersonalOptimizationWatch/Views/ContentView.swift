@@ -53,16 +53,31 @@ struct ContentView: View {
         return false
     }
 
-    /// Reopens the screen of a workout watchOS kept running across a relaunch.
+    /// Reopens the screen of a workout watchOS kept running across a
+    /// relaunch, or of one that ended but was never saved (its result was
+    /// kept, so End saves it). An ended workout whose session row is gone
+    /// (ended or discarded on the phone meanwhile) has nothing left to save.
     private func openRecoveredWorkout() {
-        guard persistenceMode.isDurable, router.destination == nil, let context = live.recoveredContext else { return }
-        router.open(WatchWorkoutRecovery.destination(for: context, modelContext: modelContext))
+        guard persistenceMode.isDurable, router.destination == nil else { return }
+        if live.recoveredContext == nil { live.restorePendingResult() }
+        guard let context = live.recoveredContext else { return }
+        let destination = WatchWorkoutRecovery.destination(for: context, modelContext: modelContext)
+        if case .recovered = destination, !live.isActive {
+            live.clearContext()
+            return
+        }
+        router.open(destination)
     }
 }
 
 /// Shown when the watch's store could not open. Logging is off so nothing is
-/// entered into a store that would not keep it.
+/// entered into a store that would not keep it. A workout watchOS kept
+/// running across the relaunch can still be ended here: Health keeps it with
+/// its heart rate (the session cannot be written to this store).
 struct WatchStorageUnavailableView: View {
+    @State private var live = LiveWorkoutSessionService.shared
+    @State private var ending = false
+
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
@@ -77,10 +92,27 @@ struct WatchStorageUnavailableView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                if live.isActive {
+                    Text("A workout is still recording. End it to save it to Health.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        ending = true
+                        Task {
+                            _ = await live.end()
+                            ending = false
+                        }
+                    } label: {
+                        Label("End workout", systemImage: "stop.circle.fill")
+                    }
+                    .tint(.red)
+                    .disabled(ending)
+                    .accessibilityHint("Ends the workout and saves it to Health")
+                }
             }
             .padding(.horizontal, 4)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -241,9 +241,12 @@ struct LiftSessionView: View {
                             editingSet = nil
                             // Names compare without case: a plan's "back squat"
                             // starts as the history spelling "Back Squat".
+                            // Today's verdict holds a history increase on a
+                            // downgrade or rest day.
                             setDraft = try service.suggestedSet(for: exercise,
                                 target: template?.exercises.first { $0.orderIndex == exercise.orderIndex
-                                    && $0.name.caseInsensitiveCompare(exercise.name) == .orderedSame })
+                                    && $0.name.caseInsensitiveCompare(exercise.name) == .orderedSame },
+                                readiness: WorkoutPlanningContext.readiness(modelContext: modelContext, asOf: Date()))
                             addSetExercise = exercise
                             showingAddSet = true
                         } catch { setError = error.localizedDescription }

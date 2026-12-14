@@ -168,13 +168,37 @@ final class CoachWorkoutPlanTests: XCTestCase {
         XCTAssertEqual(template(plan).generatedWith?.recovery, "downgrade")
     }
 
-    func test_restVerdictOverridesACoachLift() async throws {
+    func test_restVerdictSavesARestDayWithoutAskingTheCoach() async throws {
         try todayLog(sleep: 4.0)
         let api = PlanStubAPI(text: Self.validLift)
         let plan = try await awaitPlan(service(api))
         XCTAssertEqual(plan.workoutType, .rest)
         XCTAssertEqual(plan.creativeTitle, "Recovery Day")
         XCTAssertTrue(template(plan).reasons?.first?.hasPrefix("Sleep last night was 4h 0m") == true)
+        XCTAssertEqual(api.callCount, 0, "A rest verdict always ends as rest, so no paid call")
+        XCTAssertEqual(plan.modelUsed, LocalWorkoutPlanner.source)
+        XCTAssertEqual(template(plan).generatedWith?.recovery, "rest")
+    }
+
+    // MARK: - One request at a time
+
+    private var sharedResults: [PrescribedWorkout] = []
+
+    /// Today's hero and the plan card ask at the same moment; one coach call
+    /// serves both and both get the same row.
+    func test_concurrentRequestsShareOneCoachCall() async throws {
+        let api = PlanStubAPI(text: Self.validLift)
+        api.delayNanoseconds = 50_000_000
+        let hero = service(api)
+        let card = service(api)
+        let first = Task { @MainActor in self.sharedResults.append(try await hero.prescribeTodaysWorkout(profile: self.profile)) }
+        let second = Task { @MainActor in self.sharedResults.append(try await card.prescribeTodaysWorkout(profile: self.profile)) }
+        try await first.value
+        try await second.value
+        XCTAssertEqual(api.callCount, 1)
+        XCTAssertEqual(sharedResults.count, 2)
+        XCTAssertTrue(sharedResults[0] === sharedResults[1])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PrescribedWorkout>()), 1)
     }
 
     // MARK: - Rebuilding
@@ -210,6 +234,41 @@ final class CoachWorkoutPlanTests: XCTestCase {
         let kept = try await awaitPlan(coach)
         XCTAssertTrue(kept === easier, "A started plan is never rebuilt")
         XCTAssertEqual(api.callCount, 3)
+    }
+
+    /// The Achilles score is logged after a basketball game, so today's row
+    /// has none before the game. The plan reads the newest score from the
+    /// last three days.
+    func test_achillesPainFromTheLastDaysReachesThePlan() throws {
+        let twoDaysAgo = DailyLog(date: try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: clock)), calendar: calendar)
+        twoDaysAgo.achillesPain = 8
+        let older = DailyLog(date: try XCTUnwrap(calendar.date(byAdding: .day, value: -4, to: clock)), calendar: calendar)
+        older.achillesPain = 3
+        context.insert(twoDaysAgo)
+        context.insert(older)
+        try context.save()
+        let planning = WorkoutPlanningContext.make(modelContext: context, profile: profile, asOf: clock, calendar: calendar)
+        XCTAssertEqual(planning.input.achillesPain, 8)
+        XCTAssertEqual(planning.fingerprint.achillesPain, 7)
+        XCTAssertTrue(planning.guardContext.achillesPainful)
+
+        twoDaysAgo.achillesPain = nil
+        try context.save()
+        let later = WorkoutPlanningContext.make(modelContext: context, profile: profile, asOf: clock, calendar: calendar)
+        XCTAssertNil(later.input.achillesPain, "A score from four days ago is too old")
+        XCTAssertEqual(later.fingerprint, WorkoutPlan.Fingerprint(recovery: "normal", minutes: 30))
+    }
+
+    func test_addingAnAchillesRestrictionRebuildsASuggestedPlan() async throws {
+        let api = PlanStubAPI(error: ClaudeAPIError.missingAPIKey)
+        let coach = service(api)
+        _ = try await awaitPlan(coach)
+        XCTAssertEqual(api.callCount, 1)
+        profile.restrictionsCSV = "Achilles tendonosis"
+        try context.save()
+        let rebuilt = try await awaitPlan(coach)
+        XCTAssertEqual(api.callCount, 2)
+        XCTAssertEqual(template(rebuilt).generatedWith?.achillesRestricted, true)
     }
 
     func test_olderPlansWithoutAFingerprintAreKept() async throws {
@@ -256,6 +315,8 @@ private final class PlanStubAPI: CoachAPIInvoking {
     nonisolated(unsafe) var userPrompt = ""
     nonisolated(unsafe) var systemPrompt = ""
     nonisolated(unsafe) var maxTokens = 0
+    /// How long a call takes, so a second caller can arrive meanwhile.
+    nonisolated(unsafe) var delayNanoseconds: UInt64 = 0
 
     init(text: String = "{}", error: Error? = nil) {
         self.text = text
@@ -270,6 +331,7 @@ private final class PlanStubAPI: CoachAPIInvoking {
         self.systemPrompt = systemPrompt
         self.userPrompt = userPrompt
         self.maxTokens = maxTokens
+        if delayNanoseconds > 0 { try await Task.sleep(nanoseconds: delayNanoseconds) }
         if let error { throw error }
         return ClaudeAPIClient.Response(text: text, inputTokens: 100, outputTokens: 50, modelUsed: .sonnet46)
     }

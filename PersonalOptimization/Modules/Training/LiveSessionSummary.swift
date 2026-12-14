@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Plain values (Foundation only) so the typed-session writers, the phone
 /// tests and the macOS harness never need HealthKit.
-struct LiveSessionSummary: Sendable, Equatable {
+struct LiveSessionSummary: Sendable, Equatable, Codable {
     let start: Date
     let end: Date
     /// Seconds the workout was running, pauses excluded.

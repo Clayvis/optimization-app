@@ -15,10 +15,18 @@ enum TrainingLoadPresentation {
     /// with an effort record falls in the last 28 days (the card hides the
     /// line). The comparison is left out until there is enough history for a
     /// ratio.
-    static func weekLine(_ summary: TrainingLoad.Summary, locale: Locale = .current) -> String? {
+    ///
+    /// The load is `summary`'s rolling 7 days (today included, so a workout
+    /// just finished shows). The comparison comes from `readiness` when
+    /// given: the summary ending yesterday that Today's recovery verdict
+    /// uses, so Train never says "about usual" on a morning Today says the
+    /// load is well above usual.
+    static func weekLine(_ summary: TrainingLoad.Summary,
+                         readiness: TrainingLoad.Summary? = nil,
+                         locale: Locale = .current) -> String? {
         guard summary.hasHistory else { return nil }
         let load = "Load \(wholeNumber(summary.acuteLoad, locale: locale)) in the last 7 days"
-        guard let comparison = comparisonWords(summary) else { return load }
+        guard let comparison = comparisonWords(readiness ?? summary) else { return load }
         return "\(load), \(comparison)"
     }
 

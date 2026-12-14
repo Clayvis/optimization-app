@@ -45,6 +45,7 @@ enum TrainingHistorySummary {
             lines.append("Lift sessions:")
             for session in lifts.prefix(maxSessions) {
                 var head = "- \(formatter.string(from: session.date)), \(session.title)"
+                if session.lightened { head += " (lighter recovery day at 70% loads, not a baseline)" }
                 if let minutes = session.minutes, minutes > 0 { head += ", \(minutes) min" }
                 if let heartRate = session.averageHeartRate { head += ", avg HR \(heartRate)" }
                 let exercises = session.exercises.filter { !$0.sets.isEmpty }.prefix(maxExercisesPerSession)

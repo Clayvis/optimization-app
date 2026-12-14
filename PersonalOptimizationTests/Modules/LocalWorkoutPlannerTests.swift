@@ -104,14 +104,34 @@ final class LocalWorkoutPlannerTests: XCTestCase {
                        session(6, "Legs", [("Leg press", 300, 12, 3)])]
         let normal = Planner.plan(day)
         XCTAssertEqual(normal.template.exercises?.first { $0.name == "Leg press" }?.weightLbs, 305)
+        XCTAssertTrue(normal.template.reasons?.contains("Leg press: +5 lb from last time") == true)
         day.readiness = .downgrade
         day.readinessReason = "Sleep last night was 5h 0m."
         let easier = Planner.plan(day)
         let press = try XCTUnwrap(easier.template.exercises?.first { $0.name == "Leg press" })
-        XCTAssertEqual(press.weightLbs, 212.5, "305 x 0.7 to the nearest 2.5 lb")
+        XCTAssertEqual(press.weightLbs, 210, "The increase is held on a downgrade day: 300 x 0.7")
         XCTAssertEqual(press.sets, 2)
         XCTAssertEqual(press.rir, 3)
         XCTAssertEqual(easier.template.reasons?.first, "Lighter today: Sleep last night was 5h 0m")
+        XCTAssertFalse(easier.template.reasons?.contains { $0.contains("from last time") } == true,
+                       "No \"+5 lb\" beside \"Lighter today\"")
+    }
+
+    /// The day after a downgrade day: the 70% session is not the baseline.
+    func test_lightenedSessionIsNotTheNextBaseline() throws {
+        var day = input()
+        var light = session(10, "Legs", [("Leg press", 210, 12, 2)])
+        light.lightened = true
+        day.history = [session(13, "Pull", [("Lat pulldown", 140, 12, 3)]),
+                       session(11, "Push", [("Bench press", 185, 8, 3)]),
+                       light,
+                       session(3, "Legs", [("Leg press", 300, 12, 3)])]
+        let plan = Planner.plan(day)
+        XCTAssertEqual(plan.title, "Leg Day")
+        let press = try XCTUnwrap(plan.template.exercises?.first { $0.name == "Leg press" })
+        XCTAssertEqual(press.weightLbs, 305, "Not 215 from the lightened day")
+        let block = TrainingHistorySummary.text(sessions: day.history, otherWorkouts: [], asOf: monday, calendar: calendar)
+        XCTAssertTrue(block.contains("Dec 10 Thu, Legs (lighter recovery day at 70% loads, not a baseline)"), block)
     }
 
     // MARK: - Achilles
@@ -200,6 +220,19 @@ final class LocalWorkoutPlannerTests: XCTestCase {
                        "The pull routine's back was trained 1 day ago, so push is next")
         XCTAssertEqual(RoutineRotation.nextIndex(routines: [routines[0]], lastTrained: trained), 0)
         XCTAssertNil(RoutineRotation.nextIndex(routines: [], lastTrained: [:]))
+    }
+
+    /// A plank on push and pull days must not make a push routine done 5
+    /// days ago look as fresh as yesterday's pull.
+    func test_nextInRotationIgnoresSharedAccessoryWork() {
+        let routines = [RoutineRotation.Routine(date: date(13), exerciseNames: ["Barbell row", "Lat pulldown", "Plank"]),
+                        RoutineRotation.Routine(date: date(12), exerciseNames: ["Back squat", "Romanian deadlift"]),
+                        RoutineRotation.Routine(date: date(9), exerciseNames: ["Bench press", "Overhead press", "Plank"])]
+        let trained = RoutineRotation.lastTrained(routines)
+        XCTAssertEqual(RoutineRotation.nextIndex(routines: routines, lastTrained: trained), 2,
+                       "Push, trained 5 days ago, comes before legs from 2 days ago")
+        let coreOnly = RoutineRotation.Routine(date: date(8), exerciseNames: ["Plank", "Hanging knee raise"])
+        XCTAssertEqual(coreOnly.mainGroups, [.core], "A routine of only accessory work keeps its groups")
     }
 
     // MARK: - Coach history and card summary

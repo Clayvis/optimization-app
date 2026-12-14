@@ -54,14 +54,50 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(target.sourceText, "Hold: missed reps last time")
     }
 
-    func test_unfinishedSetsOrEasyRIRRepeatLastTime() throws {
+    func test_unfinishedSetsRepeatLastTimeAndEasySetsProgress() throws {
         let short = try XCTUnwrap(ProgressionEngine.nextTarget(
             history: [session([(100, 12, 2), (100, 12, 2)])], muscleGroup: .quads))
         XCTAssertEqual(short.decision, .repeatLast)
         XCTAssertEqual(short.sourceText, "Previous workout")
         let easy = try XCTUnwrap(ProgressionEngine.nextTarget(
-            history: [session([(100, 12, 4), (100, 12, 4), (100, 12, 4)])], muscleGroup: .quads))
-        XCTAssertEqual(easy.decision, .repeatLast, "Only sets at or below the target RIR earn the increase")
+            history: [session([(100, 12, 5), (100, 12, 5), (100, 12, 5)])], muscleGroup: .quads))
+        XCTAssertEqual(easy.decision, .increase(5), "Reps in reserve at the top of the range mean the load is light")
+        XCTAssertEqual(easy.weightLbs, 105)
+    }
+
+    /// A downgrade day's plan runs at 70%. That session is not the next
+    /// baseline (no "+5 lb" from the light load) and not a decline.
+    func test_lightenedSessionIsNotTheBaseline() throws {
+        func light(_ reps: Int) -> ExerciseSession {
+            var lightDay = session(daysAgo: 2, [(142.5, reps, 3), (142.5, reps, 3)], planned: 2)
+            lightDay.lightened = true
+            return lightDay
+        }
+        let normal = session(daysAgo: 5, [(200, 12, 2), (200, 12, 2), (200, 12, 2)])
+        let afterLightDay = try XCTUnwrap(ProgressionEngine.nextTarget(history: [light(12), normal], muscleGroup: .quads))
+        XCTAssertEqual(afterLightDay.weightLbs, 205, "Progression continues from the last normal session")
+        XCTAssertEqual(afterLightDay.decision, .increase(5))
+
+        let missedOnLightDay = try XCTUnwrap(ProgressionEngine.nextTarget(history: [light(10), normal], muscleGroup: .quads))
+        XCTAssertEqual(missedOnLightDay.weightLbs, 205, "The planned lightening is not read as a decline")
+
+        let onlyLight = try XCTUnwrap(ProgressionEngine.nextTarget(history: [light(12)], muscleGroup: .quads))
+        XCTAssertEqual(onlyLight.lastTopSet.weightLbs, 142.5, "With nothing else, the light session still counts")
+
+        var fullLoad = session(daysAgo: 2, [(205, 12, 2), (205, 12, 2), (205, 12, 2)])
+        fullLoad.lightened = true
+        let ignoredPlan = try XCTUnwrap(ProgressionEngine.nextTarget(history: [fullLoad, normal], muscleGroup: .quads))
+        XCTAssertEqual(ignoredPlan.weightLbs, 210, "A downgrade-day session done at full load still counts")
+    }
+
+    func test_derivedRangeFollowsTheLoggedReps() {
+        func sets(_ reps: Int) -> [LoggedSet] { [LoggedSet(weightLbs: 225, reps: reps, order: 0)] }
+        XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: sets(5)), 4...6)
+        XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: sets(6)), 4...6)
+        XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: sets(7)), 7...9)
+        XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: sets(8)), 7...9)
+        XCTAssertEqual(ProgressionEngine.derivedRange(fromSets: sets(1)), 1...3)
+        XCTAssertNil(ProgressionEngine.derivedRange(fromSets: []))
     }
 
     func test_downgradeDayHoldsAnIncrease() throws {
@@ -215,6 +251,73 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(exercises[0].progressionSets, 3, "Sets follow today's plan")
         XCTAssertEqual(exercises[1].progressionLowerReps, 20)
         XCTAssertEqual(exercises[1].progressionUpperReps, 20, "No history: the plan's single target")
+    }
+
+    /// An exercise added by name keeps the 10-15 default. A user who trains
+    /// it at 5 x 5 gets their own 5-rep load back (4-6 range), not 10 reps at
+    /// that load held forever, and progresses once every set reaches 6.
+    func test_freestyleDefaultRangeFollowsTheLoggedReps() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        let fiveByFive = Array(repeating: (225.0, 5, Int?.none), count: 5)
+        try finished(service, context: context, name: "Back squat", daysAgo: 6, sets: fiveByFive, lower: 10, upper: 15)
+        let today = try service.startFreestyleSession(name: "Legs", at: day)
+        let squat = try service.addCustomExercise(in: today, name: "Back squat")
+        XCTAssertEqual(squat.progressionLowerReps, 10, "The stored default is unchanged")
+        let draft = try service.suggestedSet(for: squat, before: day)
+        XCTAssertEqual(draft.weightLbs, 225)
+        XCTAssertEqual(draft.reps, 5, "Not 10 reps at the 5-rep load")
+        XCTAssertEqual(draft.source, "Previous workout")
+
+        let sixes = Array(repeating: (225.0, 6, Int?.none), count: 5)
+        try finished(service, context: context, name: "Back squat", daysAgo: 3, sets: sixes, lower: 10, upper: 15)
+        let next = try service.suggestedSet(for: squat, before: day)
+        XCTAssertEqual(next.weightLbs, 230)
+        XCTAssertEqual(next.reps, 4)
+        XCTAssertEqual(next.source, "Progression: +5 lb")
+    }
+
+    func test_downgradeDayHoldsTheHistoryPrefill() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        try finished(service, context: context, name: "Leg press", daysAgo: 3, sets: [(200, 12, 2), (200, 12, 2), (200, 12, 2)])
+        let session = try service.startFreestyleSession(name: "Legs", at: day)
+        let press = try service.addCustomExercise(in: session, name: "Leg press")
+        XCTAssertEqual(try service.suggestedSet(for: press, before: day).weightLbs, 205)
+        let held = try service.suggestedSet(for: press, before: day, readiness: .downgrade)
+        XCTAssertEqual(held.weightLbs, 200)
+        XCTAssertEqual(held.source, "Hold: recovery is low today")
+    }
+
+    /// A workout started from a downgrade-day plan is marked lightened, so
+    /// the next prefill progresses from the last normal session.
+    func test_suggestedSetSkipsALightenedSession() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let service = liftService(context)
+        try finished(service, context: context, name: "Leg press", daysAgo: 5, sets: [(200, 12, 2), (200, 12, 2), (200, 12, 2)])
+        let lighter = LiftTemplate(name: "Legs", focus: "", exercises: [
+            LiftTemplateExercise(name: "Leg press", orderIndex: 0, targetSets: 2, targetReps: 8,
+                                 suggestedWeightLbs: 142.5, targetRepsMax: 12)
+        ])
+        let plan = PrescribedWorkout(generatedAt: day, forDate: day, workoutType: .liftA,
+                                     template: try WorkoutPlan.Template(
+                                        generatedWith: WorkoutPlan.Fingerprint(recovery: "downgrade", minutes: 30))
+                                        .jsonString())
+        context.insert(plan)
+        let lightDay = try service.startSession(template: lighter, at: day.addingTimeInterval(-2 * 86_400), prescription: plan)
+        let press = try XCTUnwrap(lightDay.exercises?.first)
+        for _ in 0..<2 { try service.logSet(in: lightDay, exercise: press, weightLbs: 142.5, reps: 12, restSeconds: 120) }
+        lightDay.durationMinutes = 30
+        try context.save()
+        XCTAssertEqual(LiftService.lightenedSessionIDs(modelContext: context), Set([lightDay.sessionID].compactMap { $0 }))
+
+        let today = try service.startFreestyleSession(name: "Legs", at: day)
+        let next = try service.addCustomExercise(in: today, name: "Leg press")
+        let draft = try service.suggestedSet(for: next, before: day)
+        XCTAssertEqual(draft.weightLbs, 205, "Not 147.5 from the 70% day")
     }
 
     func test_planWithAnInvertedRangeCannotStart() throws {

@@ -73,10 +73,31 @@ struct WorkoutPlan: Equatable, Sendable {
     }
 
     /// What the plan was built for. A suggested plan is rebuilt when today's
-    /// recovery verdict or time budget no longer match.
+    /// recovery verdict, time budget or Achilles limits no longer match.
+    /// The Achilles fields are nil without a limit, so plans saved before
+    /// they existed still match for everyone without one.
     struct Fingerprint: Codable, Equatable, Sendable {
         var recovery: String
         var minutes: Int
+        /// True when the profile lists an Achilles restriction; else nil.
+        var achillesRestricted: Bool?
+        /// Recent Achilles pain bucket the guard acts on (5 or 7); else nil.
+        var achillesPain: Int?
+
+        init(recovery: String, minutes: Int, achillesRestricted: Bool? = nil, achillesPain: Int? = nil) {
+            self.recovery = recovery
+            self.minutes = minutes
+            self.achillesRestricted = achillesRestricted == true ? true : nil
+            self.achillesPain = achillesPain
+        }
+
+        /// The fingerprint for a planning input: the Achilles pain bucket is
+        /// 7 at pain 7 or more, 5 at 5-6, nil below (the guard's thresholds).
+        init(recovery: String, minutes: Int, achillesRestricted: Bool, painScore: Int?) {
+            let pain = painScore ?? 0
+            self.init(recovery: recovery, minutes: minutes, achillesRestricted: achillesRestricted,
+                      achillesPain: pain >= 7 ? 7 : pain >= 5 ? 5 : nil)
+        }
     }
 
     /// The JSON stored in `PrescribedWorkout.template`. Every key is

@@ -284,7 +284,8 @@ enum TrainingLoad {
         let acuteLoad: Double
         let chronicWeeklyLoad: Double
         /// acute / chronic; nil when chronic is below one average session
-        /// (fewer than 4 sessions in 28 days) or there is no history.
+        /// (fewer than 4 sessions in 28 days), when tracked history does not
+        /// yet cover the whole chronic window, or there is no history.
         let ratio: Double?
         /// Mean load of training days in the chronic window, yesterday excluded;
         /// nil with fewer than `minimumBaselineTrainingDays` such days.
@@ -310,10 +311,19 @@ enum TrainingLoad {
 
     /// Builds the summary for `asOf`. With `includeToday` false the windows end
     /// yesterday, which is what a readiness check before today's training wants.
+    ///
+    /// `historyStart` is the start of the earliest tracked workout (every
+    /// record, not just this window's). The ratio, and so spike and
+    /// detraining, needs tracked history across the whole chronic window:
+    /// right after an install or the upgrade that added effort records, the
+    /// chronic window is mostly empty, so a steady week read as up to 4x the
+    /// "usual". Nil skips the check (the caller's sessions are complete
+    /// history, as in the engine's own tests).
     static func summary(sessions: [SessionLoad],
                         asOf: Date,
                         calendar: Calendar,
-                        includeToday: Bool = true) -> Summary {
+                        includeToday: Bool = true,
+                        historyStart: Date? = nil) -> Summary {
         let today = calendar.startOfDay(for: asOf)
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         let windowEnd = includeToday ? today : yesterday
@@ -336,7 +346,9 @@ enum TrainingLoad {
         let sessions28 = sessionDays.filter { chronicSet.contains($0) }.count
 
         let averageSession = sessions28 > 0 ? chronicTotal / Double(sessions28) : 0
-        let ratio: Double? = (sessions28 > 0 && chronic > 0 && chronic >= averageSession) ? acute / chronic : nil
+        let coversChronicWindow = historyCovers(chronicWindow, historyStart: historyStart, calendar: calendar)
+        let ratio: Double? = (coversChronicWindow && sessions28 > 0 && chronic > 0 && chronic >= averageSession)
+            ? acute / chronic : nil
 
         let baselineDays = chronicWindow.filter { $0 != yesterday }.compactMap { daily[$0] }.filter { $0 > 0 }
         let averageTrainingDay: Double? = baselineDays.count >= minimumBaselineTrainingDays
@@ -364,6 +376,14 @@ enum TrainingLoad {
                        sessionsLast7Days: sessions7,
                        sessionsLast28Days: sessions28,
                        flags: flags)
+    }
+
+    /// True when tracking began on or before the first day of `window`
+    /// (days newest first), or when no start is given.
+    static func historyCovers(_ window: [Date], historyStart: Date?, calendar: Calendar) -> Bool {
+        guard let historyStart else { return true }
+        guard let firstDay = window.last else { return false }
+        return calendar.startOfDay(for: historyStart) <= firstDay
     }
 
     // MARK: - Duplicate resolution
@@ -404,10 +424,20 @@ enum TrainingLoad {
         let losers: [Int]
     }
 
+    /// True when two records' activities can describe the same workout: the
+    /// same activity, or an in-app custom activity (Running, Cycling, Yoga)
+    /// against a Health workout that imported as cardio or other.
+    static func activitiesMatch(_ lhs: WorkoutEffortActivity, _ rhs: WorkoutEffortActivity) -> Bool {
+        if lhs == rhs { return true }
+        let healthKinds: Set<WorkoutEffortActivity> = [.cardio, .other]
+        return (lhs == .custom && healthKinds.contains(rhs)) || (rhs == .custom && healthKinds.contains(lhs))
+    }
+
     /// Groups records that describe the same workout. Records sharing an
     /// HKWorkout UUID are one workout. A record without a UUID joins a record
-    /// of the same activity starting within 2 minutes; two different UUIDs
-    /// never merge. Every candidate lands in exactly one group.
+    /// of a matching activity (`activitiesMatch`) starting within 2 minutes;
+    /// two different UUIDs never merge. Every candidate lands in exactly one
+    /// group.
     static func duplicateGroups(_ candidates: [DedupeCandidate]) -> [DuplicateGroup] {
         // 1. Same HKWorkout UUID.
         var units: [[DedupeCandidate]] = []
@@ -442,7 +472,7 @@ enum TrainingLoad {
             guard let lead = unit.max(by: { prefers($1, over: $0) }) else { continue }
             let uuid = unit.compactMap { normalizedUUID($0.hkWorkoutUUID) }.first
             let match = clusters.firstIndex { cluster in
-                guard cluster.activity == lead.activity else { return false }
+                guard activitiesMatch(cluster.activity, lead.activity) else { return false }
                 if cluster.uuid != nil && uuid != nil { return false }
                 return cluster.members.contains { member in
                     unit.contains { abs(member.start.timeIntervalSince($0.start)) <= duplicateStartWindow }

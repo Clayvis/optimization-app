@@ -43,8 +43,9 @@ enum WatchScheduleSeeder {
         if first { seedIfAllowed(container: container) }
         // The phone's DailyLog row and drinks may have just arrived: merge a
         // duplicate today row and reconcile recent water totals with their
-        // entries before the complications read them.
-        HydrationSyncRepair.run(modelContext: container.mainContext)
+        // entries before the complications read them. Days whose rows have
+        // no row ID are left to the phone, so both devices keep one row.
+        HydrationSyncRepair.run(modelContext: container.mainContext, resolvingRowsWithoutID: false)
         WatchComplications.reloadAfterSync()
     }
 

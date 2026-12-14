@@ -18,7 +18,11 @@ struct PersonaWeeklyQuestionCard: View {
                 .navigationDestination(isPresented: $navigateToFull) {
                     PersonaQuestionnaireView()
                 }
-                .onAppear { service.markQuestionAsked() }
+                // Asked once it is actually on screen: Today builds its cards
+                // in one stack, so appearing is not the same as being seen.
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    if visible { service.markQuestionAsked() }
+                }
         }
     }
 

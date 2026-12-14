@@ -874,22 +874,24 @@ struct TodayView: View {
 
 /// A Today section folded behind one header card. The header is a single
 /// button (so `today.trainingPlan` and friends stay one tappable element);
-/// the content cards follow it when expanded.
+/// the content cards follow it when expanded. The content is built only
+/// when expanded, as DisclosureGroup did: a folded section runs none of its
+/// cards' fetches on Today's renders.
 private struct TodayDisclosureSection<Header: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isExpanded: Bool
     let identifier: String
     let header: Header
-    let content: Content
+    let content: () -> Content
 
     init(isExpanded: Binding<Bool>,
          identifier: String,
          @ViewBuilder header: () -> Header,
-         @ViewBuilder content: () -> Content) {
+         @ViewBuilder content: @escaping () -> Content) {
         _isExpanded = isExpanded
         self.identifier = identifier
         self.header = header()
-        self.content = content()
+        self.content = content
     }
 
     var body: some View {
@@ -917,7 +919,7 @@ private struct TodayDisclosureSection<Header: View, Content: View>: View {
             .accessibilityHint(isExpanded ? "Hides the details" : "Shows the details")
 
             if isExpanded {
-                content
+                content()
             }
         }
     }

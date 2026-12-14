@@ -94,6 +94,11 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     private(set) var recoveredContext: LiveWorkoutContext?
     /// Set when watchOS stopped the session outside End or Discard.
     private(set) var interruption: String?
+    /// True while a finished workout waits for its screen to save it and
+    /// Health already holds it (watchOS stopped the session and Health saved
+    /// what was collected). Discard is not offered then: it would leave the
+    /// workout in Health, where the phone counts it as training load.
+    private(set) var pendingResultInHealth = false
 
     var isActive: Bool { phase != .idle }
     var isPaused: Bool { phase == .paused }
@@ -111,6 +116,9 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     @ObservationIgnored private let logger = Logger(subsystem: BuildConfig.loggingSubsystem, category: "live-workout")
 
     private static let contextKey = "liveWorkout.context"
+    /// A finished workout's result not yet saved by its screen (see
+    /// `PendingResult`), kept beside the context across a relaunch.
+    private static let pendingResultKey = "liveWorkout.pendingResult"
     private static let maxHRKey = "liveWorkout.profile.maxHR"
     private static let restingHRKey = "liveWorkout.profile.restingHR"
     private static let beatsPerMinute = HKUnit.count().unitDivided(by: .minute())
@@ -118,6 +126,16 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     private static let stopTimeout: Duration = .seconds(3)
 
     private override init() { super.init() }
+
+    /// What a relaunch needs to finish saving a workout that already ended:
+    /// the measured summary (with the HKWorkout UUID when Health saved it).
+    private struct PendingResult: Codable {
+        var summary: LiveSessionSummary
+        var healthError: String?
+    }
+
+    /// True while an ended workout's result waits for End to save it.
+    var hasPendingResult: Bool { interruptedResult != nil }
 
     // MARK: - Start
 
@@ -159,6 +177,7 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         zonesIncomplete = false
         interruption = nil
         interruptedResult = nil
+        clearPendingResult()
         phase = .running
 
         let now = Date()
@@ -200,6 +219,51 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         context = nil
         recoveredContext = nil
         defaults.removeObject(forKey: Self.contextKey)
+        interruptedResult = nil
+        clearPendingResult()
+    }
+
+    /// After a relaunch with no running session: brings back a workout that
+    /// ended but was never saved (watchOS stopped it and then closed the app,
+    /// or the app closed after End before the save went through), so its
+    /// screen reopens and End saves it with what was measured. Returns true
+    /// when one was restored.
+    @discardableResult
+    func restorePendingResult() -> Bool {
+        guard session == nil, phase == .idle, interruptedResult == nil, recoveredContext == nil,
+              let pending = storedPendingResult(), let stored = storedContext() else { return false }
+        interruptedResult = EndedLiveWorkout(summary: pending.summary, workout: nil, healthError: pending.healthError)
+        pendingResultInHealth = pending.summary.hkWorkoutUUID != nil
+        interruption = "This workout stopped before it was saved. End to save it."
+        context = stored
+        recoveredContext = stored
+        logger.notice("Restored an ended workout that was not saved yet")
+        return true
+    }
+
+    /// Keeps an ended workout's result until its screen saves it.
+    private func persistPendingResult(_ result: EndedLiveWorkout) {
+        do {
+            let pending = PendingResult(summary: result.summary, healthError: result.healthError)
+            defaults.set(try JSONEncoder().encode(pending), forKey: Self.pendingResultKey)
+        } catch {
+            logger.error("Saving the ended workout failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func clearPendingResult() {
+        pendingResultInHealth = false
+        defaults.removeObject(forKey: Self.pendingResultKey)
+    }
+
+    private func storedPendingResult() -> PendingResult? {
+        guard let data = defaults.data(forKey: Self.pendingResultKey) else { return nil }
+        do {
+            return try JSONDecoder().decode(PendingResult.self, from: data)
+        } catch {
+            logger.error("Stored ended workout unreadable: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// The UI reopened the recovered workout's screen.
@@ -266,13 +330,20 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         session.end()
         let summary = await makeSummary(builder: builder, workout: workout, start: startedAt, end: endDate, active: active)
         teardown()
-        return EndedLiveWorkout(summary: summary, workout: workout, healthError: healthError)
+        let result = EndedLiveWorkout(summary: summary, workout: workout, healthError: healthError)
+        // Kept until the screen saves the session (`clearContext`), so a
+        // failed save followed by the app closing is not lost.
+        persistPendingResult(result)
+        return result
     }
 
     /// Discards the workout: nothing is saved to Health and the session ends.
+    /// Screens offer it only while Health holds nothing for the workout
+    /// (`pendingResultInHealth`, `WatchWorkoutFlow.canDiscard`).
     func discard() {
         interruptedResult = nil
         interruption = nil
+        clearPendingResult()
         guard let session, let builder else {
             teardown()
             return
@@ -312,6 +383,7 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         zonesIncomplete = true
         interruption = nil
         interruptedResult = nil
+        clearPendingResult()
         let stored = storedContext()
         startedAt = recovered.startDate ?? stored?.start ?? Date()
         phase = recovered.state == .paused ? .paused : .running
@@ -458,8 +530,12 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         }
         if session.state != .ended { session.end() }
         let summary = await makeSummary(builder: builder, workout: workout, start: startedAt, end: endDate, active: active)
-        interruptedResult = EndedLiveWorkout(summary: summary, workout: workout,
-                                             healthError: workout == nil ? reason : nil)
+        let result = EndedLiveWorkout(summary: summary, workout: workout, healthError: workout == nil ? reason : nil)
+        interruptedResult = result
+        // Persisted with the context: without a running session watchOS may
+        // close the app before the user taps End.
+        persistPendingResult(result)
+        pendingResultInHealth = workout != nil
         interruption = "Heart rate recording stopped. End to save what was recorded."
         teardown()
         logger.warning("Live session interrupted: \(reason, privacy: .public)")

@@ -148,17 +148,21 @@ private struct WeekAtAGlanceCard: View {
     private var effortRecords: [WorkoutEffortRecord]
 
     /// "Load 1,240 in the last 7 days, higher than usual", nil without
-    /// recent effort records.
+    /// recent effort records. The comparison uses the window ending
+    /// yesterday, as Today's recovery verdict does.
     private var loadLine: String? {
         let now = Date()
         let calendar = UserCalendar.current(modelContext: modelContext)
         let since = calendar.date(byAdding: .day, value: -(TrainingLoad.chronicDays + 1),
                                   to: calendar.startOfDay(for: now)) ?? now
         let recent = WorkoutEffortService.collapsingDuplicates(effortRecords.filter { $0.startDate >= since })
-        let summary = TrainingLoad.summary(
-            sessions: recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) },
-            asOf: now, calendar: calendar)
-        return TrainingLoadPresentation.weekLine(summary)
+        let sessions = recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
+        let historyStart = effortRecords.map(\.startDate).min()
+        let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
+                                           historyStart: historyStart)
+        let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
+                                             includeToday: false, historyStart: historyStart)
+        return TrainingLoadPresentation.weekLine(summary, readiness: readiness)
     }
 
     var body: some View {

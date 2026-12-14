@@ -167,6 +167,21 @@ final class WatchWorkoutSummaryTests: XCTestCase {
         XCTAssertEqual(LiveSessionSummary.wallClock(start: at(10), end: at(0)).durationMinutes, 1)
     }
 
+    /// The watch keeps an ended workout's summary in UserDefaults until its
+    /// session saves, so a relaunch can still save it; the round trip keeps
+    /// every measured value and the HKWorkout UUID.
+    func test_summary_roundTripsThroughJSONForARelaunch() throws {
+        let uuid = UUID()
+        let summary = LiveSessionSummary(start: at(0), end: at(3_000), activeSeconds: 2_700, averageHR: 141.5,
+                                         maxHR: 172, activeKcal: 412, distanceMeters: 1_250,
+                                         zoneSeconds: [60, 600, 1_200, 700, 140], hkWorkoutUUID: uuid)
+        let decoded = try JSONDecoder().decode(LiveSessionSummary.self, from: JSONEncoder().encode(summary))
+        XCTAssertEqual(decoded, summary)
+        XCTAssertEqual(decoded.hkWorkoutUUID, uuid)
+        let wallClock = LiveSessionSummary.wallClock(start: at(0), end: at(600))
+        XCTAssertEqual(try JSONDecoder().decode(LiveSessionSummary.self, from: JSONEncoder().encode(wallClock)), wallClock)
+    }
+
     func test_watchEffortInput_carriesMeasuredHeartRateAndWorkout() throws {
         let workoutID = UUID()
         let eventID = UUID()

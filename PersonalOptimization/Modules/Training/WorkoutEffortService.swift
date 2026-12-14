@@ -41,6 +41,10 @@ final class WorkoutEffortService {
         var zoneSeconds: [Double]?
         var userEffort: Double?
         var estimatedEffort: Double?
+        /// Health's active duration (HKWorkout.duration, pauses excluded).
+        /// When shorter than `end - start` it is the duration load is scored
+        /// on; the start and end stay wall clock for matching.
+        var activeDurationSeconds: Double?
 
         init(activity: WorkoutEffortActivity,
              title: String = "",
@@ -55,7 +59,8 @@ final class WorkoutEffortService {
              heartRateSamples: [TrainingLoad.HeartRateSample] = [],
              zoneSeconds: [Double]? = nil,
              userEffort: Double? = nil,
-             estimatedEffort: Double? = nil) {
+             estimatedEffort: Double? = nil,
+             activeDurationSeconds: Double? = nil) {
             self.activity = activity
             self.title = title
             self.origin = origin
@@ -70,6 +75,15 @@ final class WorkoutEffortService {
             self.zoneSeconds = zoneSeconds
             self.userEffort = userEffort
             self.estimatedEffort = estimatedEffort
+            self.activeDurationSeconds = activeDurationSeconds
+        }
+
+        /// Seconds the load is scored on: Health's active duration when it is
+        /// positive and shorter than the wall-clock window, else the window.
+        var scoredDurationSeconds: Double {
+            let wallClock = end.timeIntervalSince(start)
+            guard let active = activeDurationSeconds, active.isFinite, active > 0 else { return wallClock }
+            return min(active, wallClock)
         }
     }
 
@@ -212,12 +226,24 @@ final class WorkoutEffortService {
         ))
     }
 
-    /// True when Health should be asked again for this workout's statistics,
-    /// heart rate or effort: no live record yet, no heart rate, or no effort
-    /// score of either kind.
-    func needsHealthEnrichment(hkWorkoutUUID uuid: UUID) -> Bool {
-        guard let record = liveRecord(forHealthKitUUID: uuid) else { return true }
-        return record.avgHR == nil || (record.userEffort == nil && record.estimatedEffort == nil)
+    /// What to read from Health for an imported workout.
+    enum HealthRead: Equatable, Sendable {
+        /// Statistics, heart-rate readings and effort scores.
+        case everything
+        /// Only the two effort-score queries (cheap, limit 1 each).
+        case effortScores
+        case nothing
+    }
+
+    /// What Health should be asked for this workout: everything without a
+    /// live record or heart rate; the effort scores while the user's own
+    /// rating is missing (a rating made on the watch after the workout, or
+    /// an edit in Fitness, reaches Health later than Apple's estimate);
+    /// nothing once both are stored. Imports cover the last 7 days, so the
+    /// rating is looked for that long.
+    func healthRead(forHealthKitUUID uuid: UUID) -> HealthRead {
+        guard let record = liveRecord(forHealthKitUUID: uuid), record.avgHR != nil else { return .everything }
+        return record.userEffort == nil ? .effortScores : .nothing
     }
 
     /// Load per day (start of day on the service calendar) for live records in
@@ -227,14 +253,27 @@ final class WorkoutEffortService {
     }
 
     /// Acute/chronic summary as of `date`. Pass `includeToday: false` for a
-    /// readiness check before today's training.
+    /// readiness check before today's training. The ratio waits until the
+    /// earliest live record covers the chronic window (`historyStart`).
     func summary(asOf date: Date, includeToday: Bool = true) -> TrainingLoad.Summary {
         let today = calendar.startOfDay(for: date)
         let lookback = TrainingLoad.chronicDays + 1
         let start = calendar.date(byAdding: .day, value: -lookback, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? date
         let sessions = liveRecords(in: DateInterval(start: start, end: max(start, end))).map { sessionLoad($0) }
-        return TrainingLoad.summary(sessions: sessions, asOf: date, calendar: calendar, includeToday: includeToday)
+        return TrainingLoad.summary(sessions: sessions, asOf: date, calendar: calendar, includeToday: includeToday,
+                                    historyStart: historyStart())
+    }
+
+    /// Start of the earliest live record: when load tracking began. Nil
+    /// without records.
+    func historyStart() -> Date? {
+        var descriptor = FetchDescriptor<WorkoutEffortRecord>(
+            predicate: #Predicate { $0.supersededAt == nil },
+            sortBy: [SortDescriptor(\.startDate)]
+        )
+        descriptor.fetchLimit = 1
+        return modelContext.fetchFirstOrNil(descriptor)?.startDate
     }
 
     /// Max and resting heart rate as of `date`: observed max from the last
@@ -288,9 +327,14 @@ final class WorkoutEffortService {
         let replace = mode == .replace
 
         if replace {
+            let sameWindow = record.startDate == input.start && record.endDate == input.end
             assign(record, \.startDate, input.start)
             assign(record, \.endDate, input.end)
-            assign(record, \.durationSeconds, input.end.timeIntervalSince(input.start))
+            // A refresh without Health's active duration (an effort-only
+            // read) keeps one already stored for the same window.
+            if input.activeDurationSeconds != nil || !sameWindow || record.durationSeconds <= 0 {
+                assign(record, \.durationSeconds, input.scoredDurationSeconds)
+            }
             assign(record, \.activityRaw, input.activity.rawValue)
             if !input.title.isEmpty { assign(record, \.title, input.title) }
         } else if record.title.isEmpty, !input.title.isEmpty {

@@ -15,6 +15,8 @@ struct CoachInsightCard: View {
     @State private var showingDetail = false
     @State private var refreshCount = 0
     @State private var viewVisibleSince: Date?
+    /// True while the card is on screen (scroll visibility).
+    @State private var onScreen = false
     @State private var feedbackTrigger = 0
 
     private var profile: UserProfile? { profiles.first }
@@ -33,13 +35,24 @@ struct CoachInsightCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
-        .task { await loadIfNeeded() }
         .onAppear {
             // Re-check key status whenever the card appears so a Settings-side
             // change is reflected without restart.
             apiKeyMissing = !keychainHasApiKey()
-            if !apiKeyMissing {
+            if !apiKeyMissing, onScreen {
                 Task { await loadIfNeeded() }
+            }
+        }
+        // Today builds every card in one stack, so appearing is not being
+        // seen: the daily insight loads, and is marked viewed, only once the
+        // card is actually on screen.
+        .onScrollVisibilityChange(threshold: 0.3) { visible in
+            onScreen = visible
+            if visible {
+                startVisibilityTimer()
+                if !apiKeyMissing { Task { await loadIfNeeded() } }
+            } else {
+                viewVisibleSince = nil
             }
         }
         .sheet(isPresented: $showingDetail, onDismiss: {
@@ -56,8 +69,10 @@ struct CoachInsightCard: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: refreshCount)
         .sensoryFeedback(.selection, trigger: feedbackTrigger)
-        .onAppear { startVisibilityTimer() }
-        .onDisappear { viewVisibleSince = nil }
+        .onDisappear {
+            viewVisibleSince = nil
+            onScreen = false
+        }
     }
 
     @ViewBuilder

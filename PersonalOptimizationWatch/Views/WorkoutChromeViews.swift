@@ -90,17 +90,24 @@ struct WorkoutControls: View {
             .tint(.red)
             .accessibilityLabel("End workout")
             .accessibilityHint("Saves the workout, then asks how hard it was")
-            Button {
-                confirmDiscard = true
-            } label: {
-                Label("Discard", systemImage: "trash")
-            }
-            .accessibilityHint("Asks before deleting this workout")
-            .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard", role: .destructive, action: onDiscard)
-                Button("Keep", role: .cancel) {}
-            } message: {
-                Text("Nothing from it is saved.")
+            if flow.canDiscard {
+                Button {
+                    confirmDiscard = true
+                } label: {
+                    Label("Discard", systemImage: "trash")
+                }
+                .accessibilityHint("Asks before deleting this workout")
+                .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard", role: .destructive, action: onDiscard)
+                    Button("Keep", role: .cancel) {}
+                } message: {
+                    Text("Nothing from it is saved.")
+                }
+            } else {
+                Text("Health already has this workout. End saves it here too.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
         }
     }

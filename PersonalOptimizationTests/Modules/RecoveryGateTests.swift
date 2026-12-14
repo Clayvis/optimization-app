@@ -320,11 +320,14 @@ final class RecoveryGateTests: XCTestCase {
     }
 
     /// Effort records with load 300 each (effort 6 x 50 min): four 8-20 days
-    /// ago and three 1-5 days ago, so the week before `asOf` is a spike.
-    private func seedSpike(asOf: Date) throws {
+    /// ago and three 1-5 days ago, so the week before `asOf` is a spike. With
+    /// `trackedSinceDaysAgo` a record that old (outside the 4-week window)
+    /// shows tracking began long enough ago for the ratio to count; without
+    /// it this is a new install's first weeks.
+    private func seedSpike(asOf: Date, trackedSinceDaysAgo: Int? = 40) throws {
         let c = cal()
         let effort = WorkoutEffortService(modelContext: context, calendar: c)
-        for daysAgo in [1, 3, 5, 8, 12, 16, 20] {
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20] + [trackedSinceDaysAgo].compactMap({ $0 }) {
             let day = try XCTUnwrap(c.date(byAdding: .day, value: -daysAgo, to: c.startOfDay(for: asOf)))
             let start = day.addingTimeInterval(9 * 3600)
             try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,
@@ -354,6 +357,24 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(d.reason, "Training load this week is 1.7x your 4-week average.")
         XCTAssertEqual(gate.evaluate(profile: profile, asOf: asOf).recommendation, .normal,
                        "The plain gate ignores load")
+    }
+
+    /// Cold start: the effort table starts empty at the upgrade and Health
+    /// imports cover one week, so the first weeks of records look like a
+    /// spike against a mostly empty 4-week window. No load verdict until the
+    /// tracked history covers the window.
+    func test_withTrainingLoad_newHistoryIsNotASpike() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = try XCTUnwrap(cal().date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        try seedSpike(asOf: asOf, trackedSinceDaysAgo: nil)
+
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        let summary = try XCTUnwrap(loaded.trainingLoad)
+        XCTAssertEqual(summary.acuteLoad, 900, accuracy: 1e-9)
+        XCTAssertNil(summary.ratio, "20 days of records do not cover the 4-week window")
+        XCTAssertFalse(summary.isSpike)
+        XCTAssertEqual(loaded.evaluateDetailed(profile: profile, asOf: asOf).recommendation, .normal)
     }
 
     func test_withTrainingLoad_withoutRecordsMatchesThePlainGate() throws {

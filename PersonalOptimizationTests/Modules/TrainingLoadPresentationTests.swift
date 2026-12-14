@@ -43,6 +43,19 @@ final class TrainingLoadPresentationTests: XCTestCase {
                        "Load 1,240 in the last 7 days, about usual")
     }
 
+    /// Train's line counts today's workout, but its comparison comes from the
+    /// window Today's recovery verdict uses, so the two screens agree.
+    func test_weekLine_comparesWithTheReadinessWindow() {
+        let total = summary(ratio: 1.06, flags: [], acute: 1300)
+        let readiness = summary(ratio: 1.69, flags: [.spike], acute: 1200)
+        XCTAssertEqual(TrainingLoadPresentation.weekLine(total, readiness: readiness, locale: locale),
+                       "Load 1,300 in the last 7 days, higher than usual")
+        XCTAssertEqual(TrainingLoadPresentation.weekLine(total, readiness: summary(ratio: nil, flags: []), locale: locale),
+                       "Load 1,300 in the last 7 days", "No comparison while the verdict has no ratio")
+        XCTAssertEqual(TrainingLoadPresentation.weekLine(total, locale: locale),
+                       "Load 1,300 in the last 7 days, about usual")
+    }
+
     func test_weekLine_withoutRatioOrHistory() {
         XCTAssertEqual(TrainingLoadPresentation.weekLine(summary(ratio: nil, flags: [], acute: 300), locale: locale),
                        "Load 300 in the last 7 days", "No comparison until there is enough history")

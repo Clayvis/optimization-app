@@ -206,6 +206,49 @@ final class TrainingLoadTests: XCTestCase {
         XCTAssertFalse(empty.hasHistory)
     }
 
+    /// Cold start: effort records begin at install (or the upgrade) and Health
+    /// imports reach back one week, so the 4-week window starts mostly empty.
+    /// A steady 4 sessions a week must never read as a spike while history
+    /// grows; the ratio appears once tracking covers the whole window.
+    func test_summary_coldStartWaitsForTrackedHistoryAcrossTheChronicWindow() throws {
+        let first = date(2026, 11, 2, 8)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: first) ?? first }
+        let sessions = (0..<70).filter { [0, 2, 4, 5].contains($0 % 7) }
+            .map { TrainingLoad.SessionLoad(start: day($0), load: 300) }
+        for offset in 0..<60 {
+            let asOf = day(offset).addingTimeInterval(3_600)
+            let known = sessions.filter { $0.start < asOf }
+            let summary = TrainingLoad.summary(sessions: known, asOf: asOf, calendar: calendar,
+                                               includeToday: false, historyStart: first)
+            XCTAssertFalse(summary.isSpike, "day \(offset)")
+            XCTAssertFalse(summary.isDetraining, "day \(offset)")
+            if offset < TrainingLoad.chronicDays {
+                XCTAssertNil(summary.ratio, "day \(offset): history does not cover the 4-week window")
+            } else {
+                XCTAssertEqual(try XCTUnwrap(summary.ratio, "day \(offset)"), 1, accuracy: 1e-9)
+            }
+        }
+        // The same week judged without the coverage check is the false 4x spike.
+        let asOf = day(7).addingTimeInterval(3_600)
+        let unchecked = TrainingLoad.summary(sessions: sessions.filter { $0.start < asOf }, asOf: asOf,
+                                             calendar: calendar, includeToday: false)
+        XCTAssertEqual(try XCTUnwrap(unchecked.ratio), 4, accuracy: 1e-9)
+        XCTAssertTrue(unchecked.isSpike)
+    }
+
+    func test_summary_historyStartBeforeTheWindowKeepsTheRatio() {
+        let today = date(2026, 12, 14, 8)
+        let sessions = everyOtherDay(before: today)
+        let covered = TrainingLoad.summary(sessions: sessions, asOf: today, calendar: calendar,
+                                           historyStart: daysBefore(27, today))
+        XCTAssertNotNil(covered.ratio, "Tracking began on the window's first day")
+        let short = TrainingLoad.summary(sessions: sessions, asOf: today, calendar: calendar,
+                                         historyStart: daysBefore(26, today))
+        XCTAssertNil(short.ratio)
+        XCTAssertEqual(short.acuteLoad, covered.acuteLoad, "Only the comparison waits; the load still counts")
+        XCTAssertEqual(short.heavyYesterday, covered.heavyYesterday)
+    }
+
     func test_summary_excludingTodayEndsWindowsYesterday() {
         let today = date(2026, 12, 14, 8)
         let sessions = everyOtherDay(before: today) + [.init(start: today, load: 1000)]
@@ -257,6 +300,23 @@ final class TrainingLoadTests: XCTestCase {
         XCTAssertEqual(TrainingLoad.duplicateGroups([candidate(0, uuid: "A"),
                                                      candidate(1, offset: 30, uuid: "B")]).count, 2,
                        "Two different Health workouts never merge")
+    }
+
+    /// A custom "Running" session logged on the phone and Apple's Outdoor
+    /// Run (imported as cardio) started 20 s apart are one workout.
+    func test_duplicates_customActivityMatchesAHealthCardioOrOtherWorkout() {
+        XCTAssertEqual(TrainingLoad.duplicateGroups([candidate(0, .cardio, uuid: "A", heartRate: true),
+                                                     candidate(1, .custom, offset: 20, origin: .phone)]),
+                       [.init(winner: 1, losers: [0])])
+        XCTAssertEqual(TrainingLoad.duplicateGroups([candidate(0, .other, uuid: "A"),
+                                                     candidate(1, .custom, offset: 60, origin: .phone)]).count, 1)
+        XCTAssertEqual(TrainingLoad.duplicateGroups([candidate(0, .cardio, uuid: "A"),
+                                                     candidate(1, .custom, offset: 20, uuid: "B", origin: .watch)]).count,
+                       2, "Two Health workouts never merge")
+        XCTAssertEqual(TrainingLoad.duplicateGroups([candidate(0, .cardio, uuid: "A"),
+                                                     candidate(1, .lift, offset: 20, origin: .phone)]).count, 2)
+        XCTAssertTrue(TrainingLoad.activitiesMatch(.custom, .other))
+        XCTAssertFalse(TrainingLoad.activitiesMatch(.cardio, .other), "Only a custom activity bridges kinds")
     }
 
     func test_duplicates_everyCandidateInExactlyOneGroup() {

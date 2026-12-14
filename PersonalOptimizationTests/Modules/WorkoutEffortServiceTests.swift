@@ -198,17 +198,30 @@ final class WorkoutEffortServiceTests: XCTestCase {
         XCTAssertEqual(lift.avgHR, 120)
     }
 
-    func test_needsHealthEnrichment() throws {
+    /// Apple's estimate and heart rate arrive with the workout; the user's
+    /// own rating (on the watch after the workout, or edited in Fitness) can
+    /// reach Health later, so the effort scores are read again until it does.
+    func test_healthRead_keepsAskingForTheUsersRating() throws {
         let effort = service()
         let uuid = UUID()
-        XCTAssertTrue(effort.needsHealthEnrichment(hkWorkoutUUID: uuid))
+        XCTAssertEqual(effort.healthRead(forHealthKitUUID: uuid), .everything, "No record yet")
         var imported = input(origin: .healthImport, start: start(), uuid: uuid)
+        imported.estimatedEffort = 5
+        try effort.recordHealthImport(imported)
+        XCTAssertEqual(effort.healthRead(forHealthKitUUID: uuid), .everything, "No heart rate yet")
         imported.averageHR = 130
         try effort.recordHealthImport(imported)
-        XCTAssertTrue(effort.needsHealthEnrichment(hkWorkoutUUID: uuid), "No effort score yet")
-        imported.estimatedEffort = 6
-        try effort.recordHealthImport(imported)
-        XCTAssertFalse(effort.needsHealthEnrichment(hkWorkoutUUID: uuid))
+        XCTAssertEqual(effort.healthRead(forHealthKitUUID: uuid), .effortScores,
+                       "Apple's estimate is stored, the user's rating is not")
+
+        var ratingOnly = input(origin: .healthImport, start: start(), uuid: uuid)
+        ratingOnly.userEffort = 8
+        let record = try effort.recordHealthImport(ratingOnly)
+        XCTAssertEqual(record.loadBasis, .userEffort)
+        XCTAssertEqual(record.load, 480, accuracy: 1e-9)
+        XCTAssertEqual(record.avgHR, 130, "An effort-only read keeps the heart rate")
+        XCTAssertEqual(record.estimatedEffort, 5)
+        XCTAssertEqual(effort.healthRead(forHealthKitUUID: uuid), .nothing)
     }
 
     // MARK: - Reads
@@ -223,6 +236,12 @@ final class WorkoutEffortServiceTests: XCTestCase {
         let stale = try effort.record(input(start: start(daysAgo: 2), minutes: 600, sessionRef: "stale"))
         stale.supersededAt = now
         try context.save()
+        XCTAssertNil(effort.summary(asOf: now).ratio, "Tracked history (25 days) does not cover the 4-week window yet")
+        // An older record (outside the 4-week window) shows tracking began earlier.
+        var older = input(start: start(daysAgo: 40), minutes: 50)
+        older.userEffort = 6
+        try effort.record(older)
+        XCTAssertEqual(effort.historyStart(), start(daysAgo: 40))
 
         let summary = effort.summary(asOf: now)
         // Sessions 1, 4 days ago fall in the last 7 days: 2 x 300.

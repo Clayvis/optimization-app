@@ -92,6 +92,48 @@ final class PrescriptionGuardTests: XCTestCase {
         XCTAssertEqual(PrescriptionGuard.apply(running, context: .init(readiness: .normal)).template.activityName, "Running")
     }
 
+    func test_achillesCatchesRopeStridesAndCourtSports() {
+        XCTAssertTrue(PrescriptionGuard.isImpact("Double unders"))
+        XCTAssertTrue(PrescriptionGuard.isImpact("Strides"))
+        XCTAssertTrue(PrescriptionGuard.isImpact("Pogo hops"))
+        XCTAssertTrue(PrescriptionGuard.isImpact("Agility ladder"))
+        XCTAssertFalse(PrescriptionGuard.isImpact("Underhand row"))
+        XCTAssertFalse(PrescriptionGuard.isImpact("Battle ropes"))
+        XCTAssertTrue(PrescriptionGuard.isImpactSport("Pickup basketball"))
+        XCTAssertTrue(PrescriptionGuard.isLowImpactActivity("Easy Walk"))
+        XCTAssertFalse(PrescriptionGuard.isLowImpactActivity("Pickleball"))
+
+        let lift = WorkoutPlan(kind: .liftA, title: "Conditioning", rationale: "", template: .init(exercises: [
+            Exercise(name: "Double unders", muscleGroup: nil, sets: 3, repsMin: 50, repsMax: 50, rir: nil,
+                     weightLbs: nil, restSec: 60),
+            Exercise(name: "Strides", muscleGroup: nil, sets: 4, repsMin: 1, repsMax: 1, rir: nil,
+                     weightLbs: nil, restSec: 60),
+            squat
+        ]))
+        let kept = PrescriptionGuard.apply(lift, context: .init(readiness: .normal, achillesPain: 6))
+        XCTAssertFalse((kept.template.exercises ?? []).contains { $0.name == "Double unders" || $0.name == "Strides" })
+
+        let hoops = WorkoutPlan(kind: .custom, title: "Pickup Hoops", rationale: "",
+                                template: .init(activityName: "Pickup basketball", intensityZone: "z3", durationMin: 60))
+        let swapped = PrescriptionGuard.apply(hoops, context: .init(readiness: .normal, achillesPain: 6))
+        XCTAssertEqual(swapped.template.activityName, "Cycling")
+        XCTAssertEqual(swapped.title, "Easy Cycling")
+        XCTAssertEqual(PrescriptionGuard.apply(hoops, context: .init(readiness: .normal, achillesRestricted: true))
+            .template.activityName, "Pickup basketball", "A listed restriction alone keeps sports the user plays")
+        let walk = WorkoutPlan(kind: .custom, title: "Easy Walk", rationale: "",
+                               template: .init(activityName: "Walking", intensityZone: "z1-z2", durationMin: 20))
+        XCTAssertEqual(PrescriptionGuard.apply(walk, context: .init(readiness: .normal, achillesPain: 8)), walk,
+                       "Low-impact activities stay")
+    }
+
+    func test_downgradeNeverLengthensAShortSession() {
+        let walk = WorkoutPlan(kind: .custom, title: "Short Walk", rationale: "",
+                               template: .init(activityName: "Walking", intensityZone: "z2", durationMin: 5))
+        let easier = PrescriptionGuard.apply(walk, context: .init(readiness: .downgrade))
+        XCTAssertEqual(easier.template.durationMin, 5, "A 5-minute budget stays 5 minutes")
+        XCTAssertEqual(easier.template.estimatedMinutes, 5)
+    }
+
     func test_downgradeShortensSessions() {
         let swim = WorkoutPlan(kind: .swim, title: "Pool", rationale: "", template: .init(intensityZone: "z2-z3", durationMin: 40))
         let easier = PrescriptionGuard.apply(swim, context: .init(readiness: .downgrade))

@@ -273,6 +273,50 @@ final class WorkoutImportServiceTests: XCTestCase {
         XCTAssertEqual(live.first?.avgHR, 118)
     }
 
+    /// A phone custom "Running" session is recorded as .custom; Apple's
+    /// Workout app run on the watch imports as .cardio. Same workout, so one
+    /// live record (and one load).
+    func test_phoneCustomRunAndAppleWorkoutRunKeepOneLiveEffortRecord() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let phone = WorkoutEffortRecord(activity: .custom, origin: .phone, startDate: start,
+                                        endDate: start.addingTimeInterval(1800), title: "Running")
+        phone.sessionRef = UUID().uuidString
+        phone.userEffort = 6
+        context.insert(phone)
+        try context.save()
+        let run = ImportedWorkout(hkUUID: UUID(), source: .custom, start: start.addingTimeInterval(20),
+                                  end: start.addingTimeInterval(1820), sourceBundleIdentifier: "com.apple.health.workout",
+                                  activity: .cardio, title: "Running", averageHR: 150)
+        try service().importWorkouts([run])
+        let live = try effortRecords().filter { $0.supersededAt == nil }
+        XCTAssertEqual(live.count, 1, "The load is counted once")
+        XCTAssertEqual(live.first?.origin, .phone)
+        XCTAssertEqual(live.first?.hkWorkoutUUID, run.hkUUID.uuidString)
+        XCTAssertEqual(live.first?.avgHR, 150)
+    }
+
+    /// Load is scored on Health's active duration (pauses excluded), while
+    /// the record's start and end stay wall clock for matching.
+    func test_import_scoresLoadOnActiveDuration() throws {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        let uuid = UUID()
+        let game = ImportedWorkout(hkUUID: uuid, source: .basketball, start: start, end: start.addingTimeInterval(7200),
+                                   sourceBundleIdentifier: "com.apple.health.workout", averageHR: 150,
+                                   userEffort: 6, activeDurationSeconds: 4800)
+        try service().importWorkouts([game])
+        let record = try XCTUnwrap(try effortRecords().first)
+        XCTAssertEqual(record.durationSeconds, 4800)
+        XCTAssertEqual(record.load, 480, accuracy: 1e-9, "6 x 80 active minutes, not 6 x 120")
+        XCTAssertEqual(record.endDate, start.addingTimeInterval(7200))
+
+        // A later read without statistics (only the effort scores) keeps it.
+        let ratingOnly = ImportedWorkout(hkUUID: uuid, source: .basketball, start: start,
+                                         end: start.addingTimeInterval(7200), userEffort: 7)
+        try service().importWorkouts([ratingOnly])
+        XCTAssertEqual(record.durationSeconds, 4800)
+        XCTAssertEqual(record.load, 560, accuracy: 1e-9)
+    }
+
     func test_ownPhoneExportsWriteNoEffortRecord() throws {
         let start = Date(timeIntervalSince1970: 1_760_000_000)
         let workout = ImportedWorkout(hkUUID: UUID(), source: .lift, start: start, end: start.addingTimeInterval(600),

@@ -96,8 +96,9 @@ final class CoachServiceV2Tests: XCTestCase {
         calendar.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .gmt
         let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
         let effort = WorkoutEffortService(modelContext: context, calendar: calendar)
-        // Load 300 each: three in the last week, four in the three weeks before.
-        for daysAgo in [1, 3, 5, 8, 12, 16, 20] {
+        // Load 300 each: three in the last week, four in the three weeks before,
+        // and one 40 days ago (tracking began before the 4-week window).
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20, 40] {
             let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: calendar.startOfDay(for: now)))
             let start = day.addingTimeInterval(9 * 3600)
             try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,

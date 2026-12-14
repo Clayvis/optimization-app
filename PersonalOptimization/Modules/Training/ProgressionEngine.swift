@@ -10,14 +10,20 @@ enum TrainingReadiness: String, CaseIterable, Codable, Sendable {
 ///
 /// Rules, applied to the top working set of the last session (the heaviest,
 /// then most reps) and the sets done at that weight:
-/// - every planned set at the top of the rep range, at or below the target
-///   RIR (an unrecorded RIR counts), adds 5 lb for lower body or 2.5 lb for
-///   upper body, forearms, core and unclassified work;
+/// - every planned set at the top of the rep range adds 5 lb for lower body
+///   or 2.5 lb for upper body, forearms, core and unclassified work, whatever
+///   the RIR (reps in reserve at the top of the range mean the load is light,
+///   the strongest reason to add weight);
 /// - a set below the bottom of the range holds the load;
 /// - a best estimated 1RM more than 5% under the oldest session given takes
 ///   5% off;
 /// - a downgrade or rest day holds a load that would otherwise go up;
 /// - anything else repeats last time.
+///
+/// "The last session" is the newest one not lightened for a downgrade day
+/// (`ExerciseSession.lightened`): a planned 70% day is not the new baseline
+/// and not a decline. A lightened session still counts when no other
+/// exists, or when it was not actually lighter than the newest normal one.
 enum ProgressionEngine {
     struct LoggedSet: Sendable, Equatable {
         var weightLbs: Double
@@ -43,13 +49,17 @@ enum ProgressionEngine {
         var plannedSets: Int
         var repsMin: Int
         var repsMax: Int
+        /// True when the session followed a plan lightened for a downgrade
+        /// day (sets and loads at 70%).
+        var lightened: Bool
 
-        init(date: Date, sets: [LoggedSet], plannedSets: Int, repsMin: Int, repsMax: Int) {
+        init(date: Date, sets: [LoggedSet], plannedSets: Int, repsMin: Int, repsMax: Int, lightened: Bool = false) {
             self.date = date
             self.sets = sets
             self.plannedSets = plannedSets
             self.repsMin = repsMin
             self.repsMax = repsMax
+            self.lightened = lightened
         }
     }
 
@@ -77,8 +87,6 @@ enum ProgressionEngine {
         var sourceText: String
     }
 
-    /// Target RIR when the plan did not set one (top of the 1-3 working range).
-    static let defaultTargetRIR = 3
     /// The share of the oldest session's best estimated 1RM that counts as a dip.
     static let decliningRatio = 0.95
 
@@ -106,15 +114,27 @@ enum ProgressionEngine {
         return newest < oldest * decliningRatio
     }
 
+    /// The heaviest set, then the one with the most reps.
+    static func topSet(_ session: ExerciseSession) -> LoggedSet? {
+        session.sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) })
+    }
+
+    /// The sessions progression reads, newest first: lightened (downgrade
+    /// day) sessions are left out unless no other session has sets, or the
+    /// lightened one was at least as heavy as the newest normal session.
+    static func baselineSessions(_ history: [ExerciseSession]) -> [ExerciseSession] {
+        let sessions = history.filter { !$0.sets.isEmpty }
+        let normalTop = sessions.first { !$0.lightened }.flatMap(topSet)?.weightLbs ?? 0
+        return sessions.filter { !$0.lightened || (topSet($0)?.weightLbs ?? 0) >= normalTop }
+    }
+
     /// The next target from `history` (newest first), nil when no session has
     /// a logged set.
     static func nextTarget(history: [ExerciseSession],
                            muscleGroup: MuscleGroup?,
-                           readiness: TrainingReadiness = .normal,
-                           targetRIR: Int = defaultTargetRIR) -> Target? {
-        let sessions = history.filter { !$0.sets.isEmpty }
-        guard let last = sessions.first,
-              let top = last.sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) }) else { return nil }
+                           readiness: TrainingReadiness = .normal) -> Target? {
+        let sessions = baselineSessions(history)
+        guard let last = sessions.first, let top = topSet(last) else { return nil }
         let repsMin = max(1, last.repsMin)
         let repsMax = max(repsMin, last.repsMax)
         let planned = max(1, last.plannedSets)
@@ -122,7 +142,7 @@ enum ProgressionEngine {
         let working = Array(ordered.filter { $0.weightLbs >= top.weightLbs - 0.01 }.prefix(planned))
         let missed = working.contains { $0.reps < repsMin }
         let complete = working.count >= planned
-        let allAtTop = complete && working.allSatisfy { $0.reps >= repsMax && ($0.rir.map { $0 <= targetRIR } ?? true) }
+        let allAtTop = complete && working.allSatisfy { $0.reps >= repsMax }
         let rest = ordered.last?.restSeconds ?? top.restSeconds
 
         func target(_ weight: Double, reps: Int, _ decision: Decision) -> Target {
@@ -145,6 +165,23 @@ enum ProgressionEngine {
             return target(top.weightLbs + step, reps: repsMin, .increase(step))
         }
         return target(top.weightLbs, reps: top.reps, .repeatLast)
+    }
+
+    /// A rep range for an exercise whose stored range was never chosen (the
+    /// 10-15 default on an exercise added by name) when the user trains
+    /// below 10 reps: the band holding the top set's reps, 1-3, 4-6 or 7-9.
+    /// Fixed bands, so the range does not move with each session's reps and
+    /// reaching its top still adds load (5 x 5 reads as 4-6). Nil when no
+    /// set has reps.
+    static func derivedRange(fromSets sets: [LoggedSet]) -> ClosedRange<Int>? {
+        guard let top = sets.max(by: { ($0.weightLbs, $0.reps) < ($1.weightLbs, $1.reps) }), top.reps > 0 else {
+            return nil
+        }
+        switch top.reps {
+        case ...3: return 1...3
+        case 4...6: return 4...6
+        default: return 7...9
+        }
     }
 
     static func sourceText(_ decision: Decision) -> String {

@@ -104,4 +104,88 @@ final class DailyLogStoreDedupeTests: XCTestCase {
         XCTAssertNil(row.supersededAt, "upsert must return the canonical row, never a tombstone.")
         XCTAssertEqual(row.waterOz, 42)
     }
+
+    // MARK: - Two devices
+
+    /// Rows from before row IDs (or a JSON restore) have none. Each device
+    /// fetches its own row first, so if the watch also merged such a day it
+    /// would keep a different row than the phone and both could end up
+    /// superseded after sync. The watch leaves the day to the phone.
+    func test_watchLeavesDaysWithoutRowIDsToThePhone() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        for phoneFirst in [true, false] {
+            let container = try InMemoryContainer.make()
+            let context = container.mainContext
+            let phone = DailyLog(date: theDay, calendar: cal); phone.japaneseMinutes = 20
+            let watch = DailyLog(date: theDay, calendar: cal); watch.guitarMinutes = 15
+            for row in phoneFirst ? [phone, watch] : [watch, phone] { context.insert(row) }
+            try context.save()
+
+            XCTAssertEqual(try DailyLogStore(modelContext: context, calendar: cal).dedupe(resolvingRowsWithoutID: false), 0)
+            let all = try context.fetch(FetchDescriptor<DailyLog>())
+            XCTAssertEqual(all.filter { $0.supersededAt == nil }.count, 2, "The watch supersedes neither row")
+            XCTAssertEqual(all.reduce(0) { $0 + $1.japaneseMinutes }, 20)
+            XCTAssertEqual(all.reduce(0) { $0 + $1.guitarMinutes }, 15)
+
+            XCTAssertEqual(try DailyLogStore(modelContext: context, calendar: cal).dedupe(), 1, "The phone merges the day")
+        }
+    }
+
+    /// A day where one row has a row ID sorts the same on every device, so
+    /// the watch merges it, whatever order it fetched the rows in.
+    func test_watchMergesADayWhoseCanonicalRowHasAnID() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        for stampedFirst in [true, false] {
+            let container = try InMemoryContainer.make()
+            let context = container.mainContext
+            let legacy = DailyLog(date: theDay, calendar: cal); legacy.japaneseMinutes = 20
+            let stamped = DailyLog(date: theDay, calendar: cal); stamped.guitarMinutes = 15
+            stamped.setMetadata(DailyLogStore.rowIDKey, value: "row-1")
+            for row in stampedFirst ? [stamped, legacy] : [legacy, stamped] { context.insert(row) }
+            try context.save()
+
+            XCTAssertEqual(try DailyLogStore(modelContext: context, calendar: cal).dedupe(resolvingRowsWithoutID: false), 1)
+            let live = try context.fetch(FetchDescriptor<DailyLog>()).filter { $0.supersededAt == nil }
+            XCTAssertEqual(live.count, 1)
+            XCTAssertEqual(live.first?.metadata(DailyLogStore.rowIDKey, as: String.self), "row-1")
+            XCTAssertEqual(live.first?.japaneseMinutes, 20)
+            XCTAssertEqual(live.first?.guitarMinutes, 15)
+        }
+    }
+
+    // MARK: - Metadata
+
+    /// The user's Rest day choice lives in the row's metadata. When that row
+    /// loses the dedupe, the choice moves to the kept row instead of being
+    /// cleared with the tombstone.
+    func test_dedupe_keepsTheLosingRowsRestDayAndMetadata() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        let kept = DailyLog(date: theDay, calendar: cal)
+        kept.setMetadata(DailyLogStore.rowIDKey, value: "A-watch")
+        kept.setMetadata(DailyLogStore.activitySyncedAtKey, value: Date(timeIntervalSince1970: 1_000))
+        kept.setMetadata("other.key", value: "kept row")
+        let lost = DailyLog(date: theDay, calendar: cal)
+        lost.setMetadata(DailyLogStore.rowIDKey, value: "B-phone")
+        lost.setMetadata(DailyLogStore.restDayKey, value: true)
+        lost.setMetadata(DailyLogStore.activitySyncedAtKey, value: Date(timeIntervalSince1970: 2_000))
+        lost.setMetadata("other.key", value: "lost row")
+        lost.setMetadata("only.on.lost", value: 3)
+        context.insert(lost)
+        context.insert(kept)
+        try context.save()
+
+        try DailyLogStore(modelContext: context, calendar: cal).dedupe()
+
+        let all = try context.fetch(FetchDescriptor<DailyLog>())
+        let live = try XCTUnwrap(all.first { $0.supersededAt == nil })
+        XCTAssertEqual(live.metadata(DailyLogStore.rowIDKey, as: String.self), "A-watch", "The kept row keeps its own ID")
+        XCTAssertEqual(live.metadata(DailyLogStore.restDayKey, as: Bool.self), true)
+        XCTAssertEqual(live.metadata(DailyLogStore.activitySyncedAtKey, as: Date.self), Date(timeIntervalSince1970: 2_000))
+        XCTAssertEqual(live.metadata("other.key", as: String.self), "kept row", "The kept row's own values win")
+        XCTAssertEqual(live.metadata("only.on.lost", as: Int.self), 3)
+        XCTAssertNil(all.first { $0.supersededAt != nil }?.metadataBlob, "The tombstone is still neutralized")
+    }
 }
