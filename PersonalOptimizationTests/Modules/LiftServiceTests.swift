@@ -371,4 +371,18 @@ final class LiftServiceTests: XCTestCase {
         }
         return Bundle(for: LiftServiceTests.self)
     }
+
+    // MARK: - Today card preview
+
+    func test_exercisePreviewText_showsSetsRepsAndLoad() throws {
+        let json = """
+        {"exercises": [
+          {"name": "Bench press", "sets": 3, "repsMin": 8, "repsMax": 10, "weightLbs": 135},
+          {"name": "Pull-up", "sets": 4, "reps": 6},
+          {"name": "Plank", "sets": 2, "reps": 1, "repsMax": 1, "weightLbs": 0}
+        ]}
+        """
+        let plan = try SuggestedLiftPlan.decode(templateJSON: json)
+        XCTAssertEqual(plan.exercises.map(\.previewText), ["3 × 8-10 · 135 lb", "4 × 6", "2 × 1"])
+    }
 }

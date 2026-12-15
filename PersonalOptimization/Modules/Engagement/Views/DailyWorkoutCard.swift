@@ -240,6 +240,7 @@ struct DailyWorkoutCard: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                workoutPreview(plan: plan, summary: summary)
                 if !summary.isRest {
                     NavigationLink {
                         SuggestedWorkoutDestination(prescription: plan, autoStart: true)
@@ -260,6 +261,42 @@ struct DailyWorkoutCard: View {
                 ProgressView().controlSize(.small)
                 Text("Building today's plan").font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
+        }
+    }
+
+    /// What the workout is, above its Start button: each lift with its sets,
+    /// reps and load, or the effort for other kinds.
+    @ViewBuilder
+    private func workoutPreview(plan: PrescribedWorkout, summary: WorkoutPlanSummary) -> some View {
+        if summary.isLift {
+            // MARK: try? justified - an unreadable plan shows no preview; the session view explains it.
+            if let lift = try? SuggestedLiftPlan.read(plan) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    ForEach(Array(lift.exercises.enumerated()), id: \.offset) { _, exercise in
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                            Text(exercise.name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: Theme.Space.s)
+                            Text(exercise.previewText)
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(Theme.Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.textPrimary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityIdentifier("today.planExercises")
+            }
+        } else if let zone = WorkoutPlan.Template.read(plan.template).intensityZone {
+            // The kind and minutes are on the line above; add the effort.
+            Label(WorkoutPlanSummary.zoneText(zone), systemImage: "heart.fill")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityIdentifier("today.planDetails")
         }
     }
 
