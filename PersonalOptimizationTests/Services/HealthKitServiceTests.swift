@@ -91,8 +91,14 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         lock.withLock { _stubbedSleepHours }
     }
 
+    private var _mindfulFetchError: (any Error)?
+    func setMindfulFetchError(_ error: (any Error)?) { lock.withLock { _mindfulFetchError = error } }
+
     func fetchMindfulMinutes(for date: Date) async throws -> Double? {
-        lock.withLock { _stubbedMindfulMin }
+        try lock.withLock {
+            if let error = _mindfulFetchError { throw error }
+            return _stubbedMindfulMin
+        }
     }
 
     func fetchWorkouts(in range: DateInterval) async throws -> [HKWorkout] {

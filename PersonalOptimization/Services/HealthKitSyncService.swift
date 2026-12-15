@@ -278,6 +278,11 @@ final class HealthKitSyncService {
     }
 
     private func recordFetchError(_ error: Error) {
+        // HealthKit answers "No data available for the specified predicate"
+        // (errorNoData) when nothing of a type was recorded in the window,
+        // such as no mindful minutes today. That's an empty day, not a failed
+        // sync, so it must not turn Today's Health card into an error.
+        if let hkError = error as? HKError, hkError.code == .errorNoData { return }
         if lastSyncError == nil {
             lastSyncError = error.localizedDescription
         }

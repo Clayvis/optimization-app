@@ -47,6 +47,17 @@ final class HealthKitSyncServiceTests: XCTestCase {
         XCTAssertEqual(log.healthKitSyncedAt, previous)
     }
 
+    // HealthKit's "No data available for the specified predicate" means an
+    // empty day for that type, not a failed sync.
+    func test_noDataFromHealthIsNotASyncError() async throws {
+        fake.setMindfulFetchError(HKError(.errorNoData))
+        let service = HealthKitSyncService(modelContext: context, healthKit: fake)
+        let log = await service.syncToday()
+        XCTAssertNil(service.lastSyncError)
+        XCTAssertNotNil(log.healthKitSyncedAt)
+        XCTAssertNil(log.mindfulMinutes)
+    }
+
     func test_syncToday_emptyHealthKit_leavesDailyLogEmpty() async throws {
         let service = HealthKitSyncService(modelContext: context, healthKit: fake)
         let log = await service.syncToday()
