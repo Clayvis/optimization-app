@@ -328,17 +328,12 @@ final class CharacterStateService {
 
         let achillesHigh = (todayLog?.achillesPain ?? 0) >= 6
 
-        // Fast window detection: profile + simple in-window check.
+        // Fast window detection: the user's fasting plan by clock time
+        // (never fasting when fasting is off).
         var inFastWindow = false
         if let profile = profile {
-            let nowMin = scheduleService.minutesFromMidnight(at: now)
-            let startMin = profile.fastWindowStartHour * 60
-            let endMin = profile.fastWindowEndHour * 60
-            if startMin > endMin {
-                inFastWindow = nowMin >= startMin || nowMin < endMin
-            } else {
-                inFastWindow = nowMin >= startMin && nowMin < endMin
-            }
+            inFastWindow = FastingPlan.read(from: profile)
+                .isFasting(atMinute: scheduleService.minutesFromMidnight(at: now))
         }
 
         let sickDayActive = (profile?.sickDayActiveUntil ?? .distantPast) >= now

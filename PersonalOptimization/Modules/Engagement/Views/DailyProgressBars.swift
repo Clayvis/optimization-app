@@ -298,9 +298,10 @@ struct DailyProgressBars: View {
     }
 
     private func loadHydrationTarget() async {
-        // Best-effort: load the weekday table from ScheduleConfigLoader. On
+        // Best-effort: the bundled ranges on the user's own schedule. On
         // failure leave it nil so the 64oz floor shows rather than a broken bar.
         // try? justified - bundled resource; nil falls back to the shared 64oz floor.
         hydrationTargets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+            .followingSchedule(modelContext: modelContext)
     }
 }

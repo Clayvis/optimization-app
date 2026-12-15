@@ -1,8 +1,9 @@
 import SwiftUI
 import SwiftData
 
-/// Two short steps. Only explicit profile choices are saved; permissions,
-/// nutrition targets, and detailed schedules stay available in their surfaces.
+/// Three short steps: about you, your fasting plan, your daily plan. Only
+/// explicit profile choices are saved; permissions, nutrition targets, and
+/// detailed schedules stay available in their surfaces.
 @MainActor
 struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
@@ -10,6 +11,10 @@ struct OnboardingView: View {
     @Query private var profiles: [UserProfile]
     @State private var draft = QuickProfileDraft()
     @State private var step = 0
+    @State private var fastingPlan = FastingPlan(enabled: true, startMinute: 20 * 60, lengthMinutes: 16 * 60,
+                                                 trainsFasted: nil)
+    private static let stepCount = 3
+    private static let titles = ["Make it yours", "Your fasting", "Your daily plan"]
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var prepared = false
@@ -18,13 +23,16 @@ struct OnboardingView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ProgressView(value: Double(step + 1), total: 2)
+                ProgressView(value: Double(step + 1), total: Double(Self.stepCount))
                     .tint(Theme.matcha)
                     .padding(.horizontal, 20)
-                    .accessibilityLabel("Setup step \(step + 1) of 2")
+                    .accessibilityLabel("Setup step \(step + 1) of \(Self.stepCount)")
                 Form {
-                    if step == 0 { profileFields }
-                    else { goalFields }
+                    switch step {
+                    case 0: profileFields
+                    case 1: FastingPlanEditor(plan: $fastingPlan)
+                    default: goalFields
+                    }
                 }
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
@@ -34,22 +42,24 @@ struct OnboardingView: View {
                 }
                 HStack {
                     if step > 0 {
-                        Button("Back") { step = 0; errorMessage = nil }
+                        Button("Back") { step -= 1; errorMessage = nil }
                             .buttonStyle(.bordered)
                     }
                     Button { advance() } label: {
-                        Text(step == 0 ? "Continue" : "Start my day")
+                        Text(step < Self.stepCount - 1 ? "Continue" : "Start my day")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                         .buttonStyle(.borderedProminent)
                         .tint(Theme.matcha)
-                        .disabled(isSaving || !prepared)
+                        // The fasting step waits for an answer on fasted training.
+                        .disabled(isSaving || !prepared
+                                  || (step == 1 && fastingPlan.enabled && fastingPlan.trainsFasted == nil))
                         .accessibilityIdentifier("onboarding.continue")
                 }
                 .padding(16)
             }
             .background(DojoBackground())
-            .navigationTitle(step == 0 ? "Make it yours" : "Your daily plan")
+            .navigationTitle(Self.titles[min(step, Self.titles.count - 1)])
             .navigationBarTitleDisplayMode(.large)
             .modifier(KeyboardDoneToolbar { editingField = nil })
             .task { prepare() }
@@ -177,13 +187,14 @@ struct OnboardingView: View {
         errorMessage = nil
         do {
             try draft.validateBody()
-            if step == 0 {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { step = 1 }
+            if step < Self.stepCount - 1 {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { step += 1 }
                 return
             }
             guard let profile = profiles.first else { return }
             isSaving = true
             defer { isSaving = false }
+            fastingPlan.write(to: profile)
             try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: modelContext)
         } catch {
             errorMessage = error.localizedDescription

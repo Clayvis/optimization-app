@@ -145,7 +145,7 @@ struct HydrationWatchView: View {
     private func loadService() async {
         do {
             let config = try ScheduleConfigLoader.load()
-            service = HydrationService(modelContext: modelContext, targets: config.hydrationTargetsOz)
+            service = HydrationService(modelContext: modelContext, targets: config.hydrationTargetsOz.followingSchedule(modelContext: modelContext))
         } catch {
             loadError = error.localizedDescription
         }

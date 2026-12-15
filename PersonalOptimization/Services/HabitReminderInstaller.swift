@@ -73,7 +73,8 @@ enum HabitReminderInstaller {
         let current = fasting.currentWindow(at: now, profile: profile)
         var fastDays: [HabitReminderPlan.FastDay] = []
         var anchor = current?.start ?? now
-        for _ in 0..<days {
+        // No fast reminders at all when the user does not fast.
+        for _ in 0..<(FastingPlan.read(from: profile).enabled ? days : 0) {
             let window = fasting.windowStartingOnDay(of: anchor, profile: profile)
             fastDays.append(HabitReminderPlan.FastDay(
                 start: window.start, end: window.end,

@@ -196,6 +196,90 @@ final class HydrationServiceTests: XCTestCase {
         XCTAssertEqual(service.electrolyteCount(for: date), 0)
     }
 
+    // MARK: - Day type from the user's own schedule
+
+    func test_dayTypeForTrainingModules_basketballThenSwimThenLift() {
+        XCTAssertEqual(HydrationTargetsOz.dayType(forTrainingModules: ["lift", "Basketball practice"]), .basketball)
+        XCTAssertEqual(HydrationTargetsOz.dayType(forTrainingModules: ["swim", "lift"]), .swim)
+        XCTAssertEqual(HydrationTargetsOz.dayType(forTrainingModules: ["strength"]), .lift)
+        XCTAssertEqual(HydrationTargetsOz.dayType(forTrainingModules: []), .rest)
+    }
+
+    func test_followingSchedule_usesTheUsersTrainingBlocks() {
+        let override = ScheduleBlock(dayOfWeek: 4, startTime: "18:00", endTime: "19:00",
+                                     activity: "Pickup", type: .training, module: "basketball")
+        override.isOverride = true
+        let blocks = [
+            ScheduleBlock(dayOfWeek: 1, startTime: "17:00", endTime: "18:00", activity: "Lift", type: .training, module: "lift"),
+            ScheduleBlock(dayOfWeek: 2, startTime: "18:00", endTime: "20:00", activity: "Hoops", type: .training, module: "basketball"),
+            ScheduleBlock(dayOfWeek: 3, startTime: "07:00", endTime: "08:00", activity: "Laps", type: .training, module: "swim"),
+            ScheduleBlock(dayOfWeek: 4, startTime: "09:00", endTime: "10:00", activity: "Study", type: .study),
+            override
+        ]
+        let targets = Self.fixtureTargets.followingSchedule(blocks: blocks)
+        let scheduled = HydrationService(modelContext: context, timezone: jst, targets: targets)
+        XCTAssertEqual(scheduled.dayType(for: jstDate(2026, 5, 4, 12, 0)), .lift)        // Mon
+        XCTAssertEqual(scheduled.dayType(for: jstDate(2026, 5, 5, 12, 0)), .basketball)  // Tue
+        XCTAssertEqual(scheduled.dayType(for: jstDate(2026, 5, 6, 12, 0)), .swim)        // Wed
+        XCTAssertEqual(scheduled.dayType(for: jstDate(2026, 5, 7, 12, 0)), .rest)        // Thu: study and an override only
+        XCTAssertEqual(scheduled.dayType(for: jstDate(2026, 5, 9, 12, 0)), .rest)        // Sat
+        // Ranges stay the same; only the weekdays move.
+        XCTAssertEqual(targets.lift.min, 140)
+        XCTAssertEqual(targets.swim.max, 140)
+        XCTAssertEqual(targets.rest.appliesTo, [4, 5, 6, 7])
+    }
+
+    func test_followingSchedule_noTrainingAtAll_isRestEveryDay() {
+        let targets = Self.fixtureTargets.followingSchedule(blocks: [])
+        XCTAssertEqual(targets.rest.appliesTo, [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertTrue(targets.swim.appliesTo.isEmpty)
+    }
+
+    // MARK: - History and the coach summary
+
+    func test_recentDays_newestFirst_withIntakeAndTarget() throws {
+        let friday = jstDate(2026, 5, 8, 15, 0)
+        _ = try service.logBeverage(amountOz: 20, beverageType: .water, at: friday)
+        _ = try service.logBeverage(amountOz: 130, beverageType: .water, at: jstDate(2026, 5, 6, 10, 0))
+        _ = try service.logElectrolyte(at: jstDate(2026, 5, 6, 11, 0), servingOz: 16)
+
+        let days = service.recentDays(7, asOf: friday)
+        XCTAssertEqual(days.count, 7)
+        XCTAssertEqual(days[0].intakeOz, 20, accuracy: 0.001)
+        XCTAssertEqual(days[0].targetMinOz, 140)          // Friday is lift
+        XCTAssertFalse(days[0].met)
+        XCTAssertEqual(days[1].intakeOz, 0)               // Thursday, nothing logged
+        XCTAssertEqual(days[2].intakeOz, 149.2, accuracy: 0.001) // electrolytes count 1.2x
+        XCTAssertEqual(days[2].targetMinOz, 120)          // Wednesday is swim
+        XCTAssertEqual(days[2].electrolyteDrinks, 1)
+        XCTAssertTrue(days[2].met)
+        XCTAssertGreaterThan(days[0].day, days[1].day)
+    }
+
+    func test_coachSummary_emptyWhenNothingLogged() {
+        XCTAssertEqual(service.coachSummary(asOf: jstDate(2026, 5, 8, 15, 0)), "")
+    }
+
+    func test_coachSummary_reportsTodayAndTheWeek() throws {
+        let friday = jstDate(2026, 5, 8, 14, 0)
+        _ = try service.logBeverage(amountOz: 20, beverageType: .water, at: friday)
+        _ = try service.logBeverage(amountOz: 130, beverageType: .water, at: jstDate(2026, 5, 6, 10, 0))
+
+        let summary = service.coachSummary(asOf: friday)
+        // 14:00 is half way through the 6 AM to 10 PM pace: 70 of 140 expected.
+        XCTAssertTrue(summary.contains("Hydration today: 20 of 140 oz minimum, 50 oz behind pace"), summary)
+        XCTAssertTrue(summary.contains("target met 1/7"), summary)
+        XCTAssertTrue(summary.contains("average 130 oz on 1 logged day(s)"), summary)
+    }
+
+    func test_paceFraction_runsFromSixAMToTenPM() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = jst
+        XCTAssertEqual(HydrationRules.paceFraction(at: jstDate(2026, 5, 8, 5, 0), calendar: cal), 0)
+        XCTAssertEqual(HydrationRules.paceFraction(at: jstDate(2026, 5, 8, 14, 0), calendar: cal), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(HydrationRules.paceFraction(at: jstDate(2026, 5, 8, 23, 0), calendar: cal), 1)
+    }
+
     // MARK: - Helpers
 
     private func jstDate(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {

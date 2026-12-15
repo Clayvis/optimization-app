@@ -65,3 +65,42 @@ extension ProtocolRules {
                                for: date, modelContext: modelContext, calendar: calendar))
     }
 }
+
+/// The hydration day types from the user's own weekly schedule, not the
+/// weekday table bundled with the app. A weekday whose schedule has a
+/// basketball block is a basketball day, a swim block a swim day, any other
+/// training block a lift day, and no training block a rest day. The ranges
+/// (ounces) still come from the bundled table; only the weekdays change.
+extension HydrationTargetsOz {
+
+    /// The day type for one weekday's training modules (empty: rest).
+    static func dayType(forTrainingModules modules: [String]) -> DayType {
+        let names = modules.map { $0.lowercased() }
+        if names.contains(where: { $0.contains("basketball") }) { return .basketball }
+        if names.contains(where: { $0.contains("swim") }) { return .swim }
+        return names.isEmpty ? .rest : .lift
+    }
+
+    /// These ranges with their weekdays set from `blocks` (weekly blocks only;
+    /// one-day overrides do not move the weekly target).
+    func followingSchedule(blocks: [ScheduleBlock]) -> HydrationTargetsOz {
+        var weekdays: [DayType: [Int]] = [:]
+        for weekday in 1...7 {
+            let modules = blocks
+                .filter { $0.dayOfWeek == weekday && !$0.isOverride && $0.type == .training }
+                .map { $0.module ?? "training" }
+            weekdays[Self.dayType(forTrainingModules: modules), default: []].append(weekday)
+        }
+        func target(_ range: HydrationTarget, _ type: DayType) -> HydrationTarget {
+            HydrationTarget(min: range.min, max: range.max, appliesTo: weekdays[type] ?? [])
+        }
+        return HydrationTargetsOz(rest: target(rest, .rest), lift: target(lift, .lift),
+                                  basketball: target(basketball, .basketball), swim: target(swim, .swim))
+    }
+
+    /// These ranges with their weekdays set from the user's stored schedule.
+    func followingSchedule(modelContext: ModelContext) -> HydrationTargetsOz {
+        followingSchedule(blocks: modelContext.fetchOrEmpty(FetchDescriptor<ScheduleBlock>(
+            predicate: #Predicate { $0.isOverride == false })))
+    }
+}

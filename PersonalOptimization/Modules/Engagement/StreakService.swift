@@ -410,9 +410,11 @@ final class StreakService {
             }
             let trainingOz = HydrationTrainingAdjustment.dailyAdjustments(from: earliest, modelContext: modelContext,
                                                                           calendar: cal)
+            // Fasting is part of the protocol only while the user fasts.
+            let fastingRequired = FastingPlan.read(from: profile).enabled
             for log in try modelContext.fetch(FetchDescriptor<DailyLog>(predicate: #Predicate<DailyLog> { $0.date >= earliest && $0.supersededAt == nil })) {
                 let day = cal.startOfDay(for: log.date)
-                let fastingDone = log.fastEnd != nil
+                let fastingDone = !fastingRequired || log.fastEnd != nil
                 let hydrationDone = log.waterOz >= hydrationTargetMin(for: day, trainingOz: trainingOz)
                 let learningDone = ProtocolRules.learningDone(log: log)
                 let workoutRequired = trainingWeekdays.contains(isoWeekday(for: day))

@@ -150,7 +150,7 @@ struct PersonalOptimizationApp: App {
             // protect the protocol streak if yesterday would otherwise have
             // broken it. Honest mercy: records a FreezeApplication, never a fake
             // completion, and only fires when it actually saves a live chain.
-            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor inside ProtocolRules.
+            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor inside ProtocolRules.
             let streaks = StreakService(modelContext: context, hydrationTargets: targets)
             do {
                 try streaks.resetMonthlyFreezes()

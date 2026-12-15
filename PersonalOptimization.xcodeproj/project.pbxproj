@@ -477,6 +477,7 @@
 		B237009D4E56AD93103B79D8 /* SchemaV3.swift in Sources */ = {isa = PBXBuildFile; fileRef = F536B591CFCD0EBD000953DE /* SchemaV3.swift */; };
 		B24CF07DC458AAFC95E813EF /* BiomarkerPDFParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF2F916C50A64262E571B92 /* BiomarkerPDFParser.swift */; };
 		B2590EA43AA467BA42CD498F /* FastingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A4006DD6BF17DAE6915811 /* FastingView.swift */; };
+		458E09C1524D19199A41A7F5 /* FastingPlanEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76BA6D28BAA5D702AB9FB20 /* FastingPlanEditor.swift */; };
 		B319EE9580975BAC787E0667 /* NutritionMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC38971F8DCC08A34510ECE6 /* NutritionMath.swift */; };
 		B371F211B3CBFF44C449B421 /* BiomarkerCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42E1885FB7E063F6E76BA12A /* BiomarkerCatalogTests.swift */; };
 		B3787D2CAC6C2188A21117D8 /* TrainingHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DC874ED5F88B3E0C36FE0 /* TrainingHubView.swift */; };
@@ -1015,6 +1016,7 @@
 		942D33F675D78E8C35B0749A /* BodyInfoSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyInfoSheet.swift; sourceTree = "<group>"; };
 		96919B25574D3B7A3F2BD627 /* ReleasedNutritionSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleasedNutritionSchema.swift; sourceTree = "<group>"; };
 		97A4006DD6BF17DAE6915811 /* FastingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastingView.swift; sourceTree = "<group>"; };
+		B76BA6D28BAA5D702AB9FB20 /* FastingPlanEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastingPlanEditor.swift; sourceTree = "<group>"; };
 		982F36D565A3047BD1C17677 /* MilestoneCelebrationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MilestoneCelebrationSheet.swift; sourceTree = "<group>"; };
 		989E480F10D6817804A0C890 /* PersonaService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonaService.swift; sourceTree = "<group>"; };
 		9A1099BB245A50AE30748CC7 /* WorkoutEffortService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutEffortService.swift; sourceTree = "<group>"; };
@@ -1556,6 +1558,7 @@
 			isa = PBXGroup;
 			children = (
 				97A4006DD6BF17DAE6915811 /* FastingView.swift */,
+				B76BA6D28BAA5D702AB9FB20 /* FastingPlanEditor.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -2526,6 +2529,7 @@
 				255D8374E9BA90839391CC13 /* FastingLiveActivityController.swift in Sources */,
 				51DAFCAA807FAD8A286570E4 /* FastingService.swift in Sources */,
 				B2590EA43AA467BA42CD498F /* FastingView.swift in Sources */,
+				458E09C1524D19199A41A7F5 /* FastingPlanEditor.swift in Sources */,
 				40D483DE501A628326355F35 /* FirstLaunchTracker.swift in Sources */,
 				3CEDFF25050D05450E7BB9FB /* FoodDatabase.swift in Sources */,
 				6A621E9614A61783EDEDF105 /* FoodEntry.swift in Sources */,
