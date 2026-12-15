@@ -322,7 +322,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         end.tap()
         // Ending waits on a Health read and on Live Activities closing before it dismisses, which
         // took over 10 s once on a loaded CI simulator (passed the two runs before), so allow 30.
-        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 30), "Ending returns to the start screen")
+        // On a miss the message carries the screen's elements, since CI can't fetch the result bundle.
+        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 30),
+                      "Ending returns to the start screen. Screen now:\n\(app.debugDescription)")
         app.navigationBars["New workout"].buttons.element(boundBy: 0).tap()
         let repeatTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull day")).firstMatch
         XCTAssertTrue(repeatTile.waitForExistence(timeout: 10), "The finished workout is offered by its own name")
@@ -398,7 +400,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10))
         capture("Copy meal preview", app: app)
         app.buttons["Cancel"].tap()
-        XCTAssertFalse(app.staticTexts["Test oats"].exists, "Cancel does not append food")
+        // Wait out the sheet's closing animation; checking at once read the preview's own row.
+        XCTAssertTrue(app.staticTexts["Test oats"].waitForNonExistence(timeout: 5), "Cancel does not append food")
         app.buttons["nutrition.copyYesterday"].tap()
         app.buttons["nutrition.mealAction.confirm"].tap()
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10), "Confirm appends the copied food")
