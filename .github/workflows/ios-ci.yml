@@ -145,11 +145,50 @@ jobs:
           import os, re, sys
           root = sys.argv[1]
           found = False
+          import json
+
+          def crash_report(name, data):
+              # An app crash attaches a .ips report: a JSON header line, then a JSON body.
+              # Print the reason and the crashing thread, since the bundle can't be downloaded.
+              if b'"bug_type"' not in data[:400]:
+                  return False
+              head, _, rest = data.decode("utf-8", "replace").partition("\n")
+              try:
+                  body = json.loads(rest)
+              except ValueError:
+                  return False
+              if "PersonalOptimization" not in head and "PersonalOptimization" not in str(body.get("procName", "")):
+                  return False
+              print(f"Crash report {name}")
+              for key in ("exception", "termination", "asi", "ktriageinfo"):
+                  if body.get(key):
+                      print(f"{key}: {json.dumps(body[key])[:1500]}")
+              images = body.get("usedImages", [])
+              threads = body.get("threads", [])
+              index = body.get("faultingThread", 0)
+              stacks = [("Last exception backtrace", body.get("lastExceptionBacktrace") or [])]
+              if 0 <= index < len(threads):
+                  stacks.append((f"Crashed thread {index}", threads[index].get("frames", [])))
+              for title, frames in stacks:
+                  if not frames:
+                      continue
+                  print(title)
+                  for n, frame in enumerate(frames[:60]):
+                      i = frame.get("imageIndex", -1)
+                      image = images[i].get("name", "?") if 0 <= i < len(images) else "?"
+                      symbol = frame.get("symbol", "")
+                      where = f"+{frame.get('symbolLocation', 0)}" if symbol else f"0x{frame.get('imageOffset', 0):x}"
+                      print(f"  {n:2} {image}  {symbol} {where}")
+              return True
+
           for name in sorted(os.listdir(root)):
               path = os.path.join(root, name)
               if name == "manifest.json" or not os.path.isfile(path):
                   continue
               data = open(path, "rb").read()
+              if crash_report(name, data):
+                  found = True
+                  continue
               if b"Thread 0x" not in data or b"PersonalOptimization" not in data:
                   continue
               found = True
@@ -174,7 +213,7 @@ jobs:
               print("...")
               print("\n".join(block[main:min(stop, main + 160)]))
           if not found:
-              print("No spindump attachment for this test.")
+              print("No spindump or crash report attachment for this test.")
           PY
               echo "::endgroup::"
             fi
