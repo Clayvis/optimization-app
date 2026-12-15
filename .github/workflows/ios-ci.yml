@@ -79,15 +79,65 @@ jobs:
             | tee "$RUNNER_TEMP/xcodebuild.log" \
             | xcbeautify --renderer github-actions
 
+      # The log shows only a failed test's name. Print each failure's message,
+      # location and the test's last steps from the result bundle, so a
+      # failure can be diagnosed without downloading the artifact.
+      - name: Print test failure details
+        if: failure()
+        run: |
+          RESULT="$RUNNER_TEMP/PersonalOptimization.xcresult"
+          test -d "$RESULT" || exit 0
+          xcrun xcresulttool get test-results summary --path "$RESULT" --compact > "$RUNNER_TEMP/summary.json" || exit 0
+          python3 - "$RUNNER_TEMP/summary.json" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1]))
+          for failure in summary.get("testFailures", []):
+              print(f"::group::{failure.get('testIdentifierString') or failure.get('testName')}")
+              print(failure.get("failureText", ""))
+              print("::endgroup::")
+          PY
+          xcrun xcresulttool get test-results tests --path "$RESULT" --compact > "$RUNNER_TEMP/tests.json" || exit 0
+          python3 - "$RUNNER_TEMP/tests.json" > "$RUNNER_TEMP/failed-ids.txt" <<'PY'
+          import json, sys
+          def walk(node):
+              if node.get("nodeType") == "Test Case" and node.get("result") == "Failed" and node.get("nodeIdentifier"):
+                  print(node["nodeIdentifier"])
+              for child in node.get("children", []):
+                  walk(child)
+          for root in json.load(open(sys.argv[1])).get("testNodes", []):
+              walk(root)
+          PY
+          while read -r ID; do
+            echo "::group::Steps of $ID"
+            xcrun xcresulttool get test-results activities --path "$RESULT" --test-id "$ID" --compact > "$RUNNER_TEMP/activities.json" || { echo "::endgroup::"; continue; }
+            python3 - "$RUNNER_TEMP/activities.json" <<'PY'
+          import json, sys
+          lines = []
+          def walk(node, depth):
+              title = node.get("title")
+              if title:
+                  lines.append("  " * depth + title)
+              for child in node.get("childActivities", []):
+                  walk(child, depth + 1)
+          for run in json.load(open(sys.argv[1])).get("testRuns", []):
+              for activity in run.get("activities", []):
+                  walk(activity, 0)
+          print("\n".join(lines[-60:]))
+          PY
+            echo "::endgroup::"
+          done < "$RUNNER_TEMP/failed-ids.txt"
+
       - name: Enforce zero-warning policy
         if: always()
         run: |
           WARNINGS=""
           # Both logs: the Release build is what Xcode Cloud archives.
+          # The App Intents notice is informational; Xcode 26 wrote "skipped. No
+          # AppIntents", Xcode 27 writes "skipped, no AppIntents", so match both.
           for LOG in "$RUNNER_TEMP/xcodebuild.log" "$RUNNER_TEMP/release-xcodebuild.log"; do
             if test -f "$LOG"; then
               WARNINGS="$WARNINGS$(grep -E '(^|[[:space:]])warning:' "$LOG" \
-                | grep -v 'appintentsmetadataprocessor.*Metadata extraction skipped. No AppIntents.framework dependency found.' || true)"
+                | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' || true)"
             fi
           done
           if test -n "$WARNINGS"; then

@@ -51,12 +51,7 @@ struct OnboardingView: View {
             .background(DojoBackground())
             .navigationTitle(step == 0 ? "Make it yours" : "Your daily plan")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { editingField = nil }
-                }
-            }
+            .modifier(KeyboardDoneToolbar { editingField = nil })
             .task { prepare() }
         }
     }
@@ -286,5 +281,31 @@ struct ScheduleAnchorDraft {
     private static func hhmm(_ date: Date) -> String {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+}
+
+/// The keyboard's Done button, right-aligned. On iOS 26 and later a `Spacer`
+/// inside a keyboard toolbar group is laid out with a non-finite width
+/// ("Invalid frame dimension (negative or non-finite)"), so the newer
+/// toolbar spacer pushes the button right there instead.
+private struct KeyboardDoneToolbar: ViewModifier {
+    let done: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbar {
+                ToolbarSpacer(.flexible, placement: .keyboard)
+                ToolbarItem(placement: .keyboard) {
+                    Button("Done", action: done)
+                }
+            }
+        } else {
+            content.toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done", action: done)
+                }
+            }
+        }
     }
 }

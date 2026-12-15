@@ -119,6 +119,18 @@ A second adversarial review of the fix commit (681387d) confirmed 10 findings; t
 - Follow-ups: add `isCustom` to LiftExerciseDTO so a restore keeps it; a screen started without Health still shows another workout's interruption text in its header (cosmetic).
 - Device checks added: interrupt a Health lift (start an Apple Workout), relaunch, End, rate: one HKWorkout with a related effort sample; then a new Health start works. Relaunch mid-workout, open New workout while recovery runs, Retry, Start without Health, End: the recovered workout's screen reopens attached. Today after midnight with the app suspended: a new surprise decision and one coach call.
 
+### CI repair on branch claude/duo-watch-effort-wod-r4 (cloud session, 2026-12-15)
+
+Base: 3a17977 (r3). r3 is left as it is; this work is on r4.
+
+- CI on r3 (run 49354857415): unit tests 1207 of 1208 pass; UI tests 15 of 18. Failures: `test_renderedSampleSheetReadsThroughVision` (trunk read 104.2, the percent-of-normal row, not 66.3), `test_newWorkoutBuildsAsYouGoAndBecomesTheRepeatTile`, `test_suggestedLiftReviewStartsWorkoutWithPrefilledSet`, `test_unknownBarcodeBecomesAFoodTheNextScanFinds` (look-up button activation point). Warnings: the frame warning in `testFirstLaunchQuickProfileSetsTodaysWorkoutGoal` and the App Intents notice.
+- Baseline: main unchanged on the xcode-27 image (branch claude/xcode27-baseline, run 49347256348) fails the same Vision test, the same two lift UI tests, the same frame warning and the same App Intents notice. The barcode test passed there (likely timing). So these are Xcode 27 / iOS 27 migration failures, not regressions from this branch.
+- Changed: InBodySheetParser, without both "(lb)" and "(%)" markers beside a segment label, drops a candidate under the label's center when one sits above it (pound value prints above, percent of normal below). New tests `test_segmentRowsWithoutUnitMarkersReadPounds`, `test_segmentRowWithOnlyThePoundMarkerReadsPounds`. Hypothesis: iOS 27 Vision drops or merges the markers; CI confirms or not.
+- Changed: OnboardingView keyboard toolbar uses `ToolbarSpacer(.flexible, placement: .keyboard)` on iOS 26+ (a `Spacer` in a keyboard toolbar group is the suspected source of the frame warning; the warning fires on typing into `onboarding.name`, the only screen with a keyboard toolbar).
+- Changed: CI warning filter matches Xcode 27's "skipped, no AppIntents" wording too. New CI step "Print test failure details" prints each failure's message and the failing tests' last steps from the xcresult (the artifact is not reachable from the cloud session).
+- Verified: nothing compiled or run here (no Swift toolchain in the cloud session); workflow YAML and its shell and Python snippets syntax-checked. Results come from CI on r4.
+- Next: read r4's CI; fix the two lift UI tests from the printed details; rerun until green. Before merge, Xcode Cloud must use Xcode 27.1 or later (App Store Connect, the user's step).
+
 ## Audit highlights (2026-12-14)
 
 - Duo: no view reads a size class; every screen is one full-width column; Journey's heatmap (475 pt) overflows every portrait iPhone; legacy `.tabItem` TabView; lift live metrics stop on any disappear and never restart; lift resume stacks duplicate Live Activities; Today pushes TrainingHubView, which owns a nested NavigationStack.
