@@ -28,3 +28,14 @@ User: "have a notification that reminds the user to start the fast, and when it 
 ## Open
 - The Settings "Fasting window" hours (`fastWindowStartHour`/`EndHour`) are not what `FastingService` uses; it reads the bundled schedule config by rollout phase. The reminders follow `FastingService`, so they match the Fast tab, not those Settings hours. Pre-existing mismatch, not changed here.
 - Device check: turn the switches on, confirm the permission prompt, a fast-end alert's water buttons, and that a tap opens the right tab.
+
+## Workout detection (added Dec 15, branch claude/workout-nudge)
+
+Clay asked for the app to prompt like Apple Watch does when he starts working out. Apps can't use Apple's own "It looks like you're working out" prompt, so this reads Health instead.
+
+- Switch: Settings > Reminders > Workout detection (`reminders.workoutDetection.enabled`), off by default like the other reminders.
+- "Working out?": `HealthKitObserverService.handleFastUpdate` calls `WorkoutNudgeService.checkInProgress()` on each exercise-minutes delivery. It alerts when Health shows at least 10 exercise minutes in the last 20 and at least 3 in the last 8, no workout is open in the app (`WorkoutPresenceService`), no Health workout ended in that window, and no alert went out in the last 3 hours. Tap opens Train.
+- "Workout saved": after `importRecentWorkouts`, `WorkoutNudgeService.checkLanded` alerts once per Health workout that ended in the last 2 hours and wasn't recorded by this app (phone or its watch app), newest first, at most 3. Announced ids live in `nudges.workout.announcedWorkoutIDs`.
+- Decisions are in the pure `WorkoutNudgePlan` (tests in `WorkoutNudgePlanTests`). Alerts post through `NotificationService.postNow`, with no trigger, not gated by the live status.
+- Limits: depends on when the Watch syncs to the phone and when iOS lets Health wake the app, so it can be several minutes late. A workout in Apple's Workout app also counts as "under way" until it ends; the finished workout still imports on its own.
+- To check on a device: turn the switch on, walk or train briskly for 15 minutes with the app closed, then finish an Apple Workout and wait for "Workout saved".

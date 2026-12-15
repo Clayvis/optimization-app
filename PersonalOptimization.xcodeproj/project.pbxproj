@@ -111,6 +111,8 @@
 		24A2BE7A67599E2BE26BDF1E /* IdentityCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3CDFD03BAAC196647C5E48 /* IdentityCopy.swift */; };
 		255D8374E9BA90839391CC13 /* FastingLiveActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7089E4ECC4F61306ED1464CC /* FastingLiveActivityController.swift */; };
 		2566AF68C1BEFA14592F639E /* HabitReminderPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7379BC4A73938E81F160343 /* HabitReminderPlan.swift */; };
+		B26BC7DCD8748472599CBF9A /* WorkoutNudgeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80159E0FECAA135933DEE9AC /* WorkoutNudgeService.swift */; };
+		F83DED8578F8C01B8756A446 /* WorkoutNudgePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156FEADCDD897F0E23E8D36A /* WorkoutNudgePlan.swift */; };
 		25961CB10429C7103C95AF51 /* NewLiftWorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27119D30CD0AF114261B3ED6 /* NewLiftWorkoutView.swift */; };
 		26292C2BAAB1EB1E9EF536CA /* ScheduleSuggestionInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AA42BB296B8E440928F2531 /* ScheduleSuggestionInbox.swift */; };
 		26482BCE11033E9B5DC96A87 /* DailyWorkoutProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1235BC3D27F95F9018CBB96 /* DailyWorkoutProgressTests.swift */; };
@@ -628,6 +630,7 @@
 		EDE7EC243AD11F9DAC3E2712 /* AppSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101236A40B2195AEAFA65CF3 /* AppSchema.swift */; };
 		EDEB17191976A259D4DEABA9 /* CustomActivityTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABE8CF412E9DF87820B2ED41 /* CustomActivityTemplate.swift */; };
 		EE09FB62BDB223D95A5D5A8B /* HabitReminderPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE63CB8083365B8B8BD6AEEB /* HabitReminderPlanTests.swift */; };
+		9E12CC0E6BA9BC6FA13F0B38 /* WorkoutNudgePlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6058F6507E7DA50EAA67D82 /* WorkoutNudgePlanTests.swift */; };
 		EE12EA7B688C0A40D08AA22D /* FreezeApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 072974B3FC3533149FC8CAF2 /* FreezeApplication.swift */; };
 		EE958E9C6131A4E89EB57A0D /* PrescribedWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F855A3A3402581056CD01C9 /* PrescribedWorkout.swift */; };
 		EF21E5BC0C445B55F98D9651 /* CustomLiftEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36450739DBC57DE7316CA83F /* CustomLiftEditorSheet.swift */; };
@@ -1094,6 +1097,7 @@
 		BC38971F8DCC08A34510ECE6 /* NutritionMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionMath.swift; sourceTree = "<group>"; };
 		BDA71B79A1D70B6B7681435F /* HydrationTrainingAdjustment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HydrationTrainingAdjustment.swift; sourceTree = "<group>"; };
 		BE63CB8083365B8B8BD6AEEB /* HabitReminderPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitReminderPlanTests.swift; sourceTree = "<group>"; };
+		A6058F6507E7DA50EAA67D82 /* WorkoutNudgePlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutNudgePlanTests.swift; sourceTree = "<group>"; };
 		C0C275068EB991EE7F2A58B5 /* ImplementationIntentionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImplementationIntentionsView.swift; sourceTree = "<group>"; };
 		C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogStoreDedupeTests.swift; sourceTree = "<group>"; };
 		C3417029E301F6F5A5E07DCB /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
@@ -1108,6 +1112,8 @@
 		C6FB2D4B626DF44D38A644E8 /* PersistenceRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceRecoveryView.swift; sourceTree = "<group>"; };
 		C70A73F43D115EF06D2B6348 /* FastingLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastingLiveActivity.swift; sourceTree = "<group>"; };
 		C7379BC4A73938E81F160343 /* HabitReminderPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitReminderPlan.swift; sourceTree = "<group>"; };
+		80159E0FECAA135933DEE9AC /* WorkoutNudgeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutNudgeService.swift; sourceTree = "<group>"; };
+		156FEADCDD897F0E23E8D36A /* WorkoutNudgePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutNudgePlan.swift; sourceTree = "<group>"; };
 		C7A58FDE761FD415973D33B2 /* HydrationEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HydrationEntry.swift; sourceTree = "<group>"; };
 		C7B0C1D0284FDDE88377793E /* NutritionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionService.swift; sourceTree = "<group>"; };
 		C88BB849AC0FE3325473D3B1 /* LiftSetEntryWatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiftSetEntryWatchView.swift; sourceTree = "<group>"; };
@@ -1794,6 +1800,7 @@
 				AFC968E36E24AFF44D49F5FD /* ClaudeAPIClientRetryTests.swift */,
 				C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */,
 				BE63CB8083365B8B8BD6AEEB /* HabitReminderPlanTests.swift */,
+				A6058F6507E7DA50EAA67D82 /* WorkoutNudgePlanTests.swift */,
 				A4535AFC7CB534F90C185DC3 /* HandoffServiceTests.swift */,
 				6661476503868300A642FD25 /* HealthKitObserverServiceTests.swift */,
 				739A739617F5FA401FAD616A /* HealthKitServiceTests.swift */,
@@ -1831,6 +1838,8 @@
 				92EA6E4D5AA02DC732D3CD0B /* FirstLaunchTracker.swift */,
 				88054A5AD29AF151DAC92BD4 /* HabitReminderInstaller.swift */,
 				C7379BC4A73938E81F160343 /* HabitReminderPlan.swift */,
+				80159E0FECAA135933DEE9AC /* WorkoutNudgeService.swift */,
+				156FEADCDD897F0E23E8D36A /* WorkoutNudgePlan.swift */,
 				E1DD4476ED879CA8539E18E8 /* HabitReminderSettings.swift */,
 				4974834FAD6CC2D925CB5C13 /* HandoffService.swift */,
 				7129D3FF70F397E22425C269 /* HealthKitObserverService.swift */,
@@ -2389,6 +2398,7 @@
 				F8808B58DCE717988470BAB7 /* FastingLiveActivityControllerTests.swift in Sources */,
 				A311E18C454729D3983D3EFA /* FastingServiceTests.swift in Sources */,
 				EE09FB62BDB223D95A5D5A8B /* HabitReminderPlanTests.swift in Sources */,
+				9E12CC0E6BA9BC6FA13F0B38 /* WorkoutNudgePlanTests.swift in Sources */,
 				8F39087818A8C2118DC323A4 /* HandoffCorrectnessTests.swift in Sources */,
 				AF4EF1CF810D8BF1E03CAA07 /* HandoffServiceTests.swift in Sources */,
 				9F4889695F0AD90D3E3A8BA3 /* HealthKitObserverServiceTests.swift in Sources */,
@@ -2566,6 +2576,8 @@
 				EE12EA7B688C0A40D08AA22D /* FreezeApplication.swift in Sources */,
 				8734C3AAC001313A3F7B1430 /* HabitReminderInstaller.swift in Sources */,
 				2566AF68C1BEFA14592F639E /* HabitReminderPlan.swift in Sources */,
+				B26BC7DCD8748472599CBF9A /* WorkoutNudgeService.swift in Sources */,
+				F83DED8578F8C01B8756A446 /* WorkoutNudgePlan.swift in Sources */,
 				1F4E19DA2C681A71F777DCCA /* HabitReminderSettings.swift in Sources */,
 				847D1AF8A4548B50E794DEF8 /* HandoffService.swift in Sources */,
 				EF95056ECE29FCAE68D5DED0 /* HealthKitObserverService.swift in Sources */,

@@ -26,6 +26,7 @@ struct SettingsView: View {
     @AppStorage(HabitReminderSettings.fastStartKey) private var fastStartReminder = false
     @AppStorage(HabitReminderSettings.fastEndKey) private var fastEndReminder = false
     @AppStorage(HabitReminderSettings.workoutReviewKey) private var workoutReviewReminder = false
+    @AppStorage(HabitReminderSettings.workoutDetectionKey) private var workoutDetection = false
     @AppStorage(HabitReminderSettings.workoutReviewMinutesKey)
     private var workoutReviewMinutes = HabitReminderSettings.defaultWorkoutReviewMinutes
     var embedded: Bool = false
@@ -103,16 +104,19 @@ struct SettingsView: View {
                     Text("\(workoutReviewMinutes) min after you wake")
                 }
             }
+            Toggle("Workout detection", isOn: $workoutDetection)
+                .accessibilityHint(Text("Alerts you when your Watch shows a workout and nothing is open in the app, and when a Watch workout is saved"))
             if let reminderFeedback { Text(reminderFeedback).font(.caption) }
         } header: {
             Text("Reminders")
         } footer: {
-            Text("Times follow the Fast tab's schedule and your wake time.")
+            Text("Times follow the Fast tab's schedule and your wake time. Workout detection reads your Watch's exercise minutes from Health, so it can come a few minutes late.")
         }
         .disabled(requestingNotifications)
         .onChange(of: fastStartReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: fastEndReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutReviewReminder) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: workoutDetection) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutReviewMinutes) { _, _ in remindersChanged(turnedOn: false) }
     }
 
