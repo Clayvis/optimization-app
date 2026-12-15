@@ -402,6 +402,9 @@ enum InBodySheetParser {
         let rank: Int          // 0 beside the label, 1 under it
         let penalty: Int       // 1 when a decimal was expected and this has none
         let distance: CGFloat  // in label heights
+        /// Beside a segment label but under its center, where the
+        /// percent-of-normal sub-row prints (set only without unit markers).
+        var belowSegmentCenter = false
     }
 
     fileprivate struct Page {
@@ -554,11 +557,12 @@ enum InBodySheetParser {
         private func bestCandidate(for spec: FieldSpec, labelIndex: Int, unit: MassUnit) -> Candidate? {
             let label = lines[labelIndex]
             var candidates: [Candidate] = []
-            func consider(_ tokens: [NumberToken], rank: Int, distance: CGFloat) {
+            func consider(_ tokens: [NumberToken], rank: Int, distance: CGFloat, belowSegmentCenter: Bool = false) {
                 for token in tokens {
                     guard let value = convert(token, spec: spec, unit: unit) else { continue }
                     candidates.append(Candidate(value: value, rank: rank,
-                                                penalty: spec.decimal && !token.hasDecimal ? 1 : 0, distance: distance))
+                                                penalty: spec.decimal && !token.hasDecimal ? 1 : 0, distance: distance,
+                                                belowSegmentCenter: belowSegmentCenter))
                 }
             }
             // Beside the label: the rest of its own line, then the row to its right.
@@ -587,12 +591,20 @@ enum InBodySheetParser {
                    abs(across) <= max(row.height, label.height) {
                     // Nearer the percent-of-normal row: not the pound value.
                     if let percentRow, abs(line.v - percentRow) <= abs(across) { continue }
-                    consider(line.numbers, rank: 0, distance: abs(across) / label.height)
+                    consider(line.numbers, rank: 0, distance: abs(across) / label.height,
+                             belowSegmentCenter: spec.segment && percentRow == nil && line.v > label.v)
                 } else if let below = spec.below, line.v > label.v + 0.5 * label.height,
                           line.v - label.v < 12 * label.height, isUnder(line, label, below) {
                     let tokens = below == .chart ? line.numbers.filter(\.hasDecimal) : line.numbers
                     consider(tokens, rank: 1, distance: (line.v - label.v) / label.height)
                 }
+            }
+            // Without both unit markers (iOS 27's text recognizer can drop or
+            // merge "(lb)" and "(%)"), a segment row's pound value still prints
+            // above the label's center and its percent of normal below it, so a
+            // value above wins over one below. A row with one value keeps it.
+            if spec.segment, percentRow == nil, candidates.contains(where: { !$0.belowSegmentCenter }) {
+                candidates.removeAll(where: \.belowSegmentCenter)
             }
             return candidates.min { ($0.penalty, $0.rank, $0.distance) < ($1.penalty, $1.rank, $1.distance) }
         }

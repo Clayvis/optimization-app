@@ -26,14 +26,18 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         }
     }
 
+    /// Records the call. Returns nil: tests cannot build an HKWorkout without
+    /// the deprecated initializers, so the related-effort save is not reached.
+    @discardableResult
     func saveWorkout(activityType: HKWorkoutActivityType,
                      start: Date,
                      end: Date,
                      totalEnergyBurnedKcal: Double?,
-                     totalDistanceMeters: Double?) async throws {
+                     totalDistanceMeters: Double?) async throws -> HKWorkout? {
         lock.withLock {
             _savedWorkouts.append((activityType, start, end, totalEnergyBurnedKcal, totalDistanceMeters))
         }
+        return nil
     }
 
     // MARK: - M4.2 Fetch surface stubs
@@ -87,8 +91,14 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         lock.withLock { _stubbedSleepHours }
     }
 
+    private var _mindfulFetchError: (any Error)?
+    func setMindfulFetchError(_ error: (any Error)?) { lock.withLock { _mindfulFetchError = error } }
+
     func fetchMindfulMinutes(for date: Date) async throws -> Double? {
-        lock.withLock { _stubbedMindfulMin }
+        try lock.withLock {
+            if let error = _mindfulFetchError { throw error }
+            return _stubbedMindfulMin
+        }
     }
 
     func fetchWorkouts(in range: DateInterval) async throws -> [HKWorkout] {
@@ -168,6 +178,45 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
             _storedNutrition.removeValue(forKey: entryID)
         }
     }
+
+    // MARK: - Effort surface (SchemaV14)
+
+    private var _heartRateSummary = HeartRateSummary.empty
+    private var _heartRateSummaryIntervals: [DateInterval] = []
+    private var _workoutStatistics: WorkoutStatisticsSummary?
+    private var _effortScores = WorkoutEffortScores.none
+    private var _savedEffortScores: [(score: Double, workoutUUID: UUID)] = []
+    private var _dateOfBirth: Date?
+
+    var heartRateSummaryIntervals: [DateInterval] { lock.withLock { _heartRateSummaryIntervals } }
+    var savedEffortScores: [(score: Double, workoutUUID: UUID)] { lock.withLock { _savedEffortScores } }
+    func stubHeartRateSummary(_ value: HeartRateSummary) { lock.withLock { _heartRateSummary = value } }
+    func stubWorkoutStatistics(_ value: WorkoutStatisticsSummary?) { lock.withLock { _workoutStatistics = value } }
+    func stubEffortScores(_ value: WorkoutEffortScores) { lock.withLock { _effortScores = value } }
+    func stubDateOfBirth(_ value: Date?) { lock.withLock { _dateOfBirth = value } }
+
+    func heartRateSummary(in interval: DateInterval) async throws -> HeartRateSummary {
+        lock.withLock {
+            _heartRateSummaryIntervals.append(interval)
+            return _heartRateSummary
+        }
+    }
+
+    func workoutStatistics(for workout: HKWorkout) async throws -> WorkoutStatisticsSummary {
+        lock.withLock { _workoutStatistics ?? WorkoutStatisticsSummary(durationSeconds: workout.duration) }
+    }
+
+    func effortScores(for workout: HKWorkout) async throws -> WorkoutEffortScores {
+        lock.withLock { _effortScores }
+    }
+
+    func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws {
+        lock.withLock { _savedEffortScores.append((score: score, workoutUUID: workout.uuid)) }
+    }
+
+    func fetchDateOfBirth() async -> Date? {
+        lock.withLock { _dateOfBirth }
+    }
 }
 
 final class FakeHealthKitServiceTests: XCTestCase {
@@ -186,6 +235,29 @@ final class FakeHealthKitServiceTests: XCTestCase {
         XCTAssertFalse(granted)
     }
 
+    func test_fakeService_effortSurfaceReturnsStubs() async throws {
+        let fake = FakeHealthKitService()
+        let interval = DateInterval(start: Date(timeIntervalSince1970: 1_765_670_400), duration: 600)
+        let emptySummary = try await fake.heartRateSummary(in: interval)
+        XCTAssertEqual(emptySummary, .empty)
+        let sample = TrainingLoad.HeartRateSample(date: interval.start, bpm: 140)
+        fake.stubHeartRateSummary(HeartRateSummary(average: 140, maximum: 140, samples: [sample]))
+        let summary = try await fake.heartRateSummary(in: interval)
+        XCTAssertEqual(summary.samples, [sample])
+        XCTAssertEqual(fake.heartRateSummaryIntervals, [interval, interval])
+        let noDOB = await fake.fetchDateOfBirth()
+        XCTAssertNil(noDOB)
+    }
+
+    func test_protocolDefaults_reportNoEffortData() async throws {
+        let minimal = MinimalHealthKitService()
+        let interval = DateInterval(start: Date(timeIntervalSince1970: 1_765_670_400), duration: 600)
+        let summary = try await minimal.heartRateSummary(in: interval)
+        XCTAssertEqual(summary, .empty)
+        let dob = await minimal.fetchDateOfBirth()
+        XCTAssertNil(dob)
+    }
+
     func test_fakeService_recordsSaveWorkoutCalls() async throws {
         let fake = FakeHealthKitService()
         let start = Date()
@@ -200,4 +272,19 @@ final class FakeHealthKitServiceTests: XCTestCase {
         XCTAssertEqual(saved[1].0, .swimming)
         XCTAssertEqual(saved[1].4, 800)
     }
+}
+
+/// Implements only the required surface, so the protocol extension's defaults
+/// are what the effort calls reach.
+private final class MinimalHealthKitService: HealthKitServiceProtocol, @unchecked Sendable {
+    func requestAuthorization() async throws -> Bool { false }
+    func saveWorkout(activityType: HKWorkoutActivityType, start: Date, end: Date,
+                     totalEnergyBurnedKcal: Double?, totalDistanceMeters: Double?) async throws -> HKWorkout? { nil }
+    func fetchLatestQuantity(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit,
+                             on date: Date) async throws -> Double? { nil }
+    func fetchSumQuantity(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit,
+                          for date: Date) async throws -> Double? { nil }
+    func fetchSleepHours(for date: Date) async throws -> Double? { nil }
+    func fetchMindfulMinutes(for date: Date) async throws -> Double? { nil }
+    func fetchWorkouts(in range: DateInterval) async throws -> [HKWorkout] { [] }
 }

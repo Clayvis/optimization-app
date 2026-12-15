@@ -1,8 +1,11 @@
 import SwiftUI
 import SwiftData
 
-/// The daily loop: see real progress, choose a manageable session, earn a win.
-/// No account, API key, schedule, or manual Health re-entry is required.
+/// The daily loop: see real progress, start today's workout, earn a win.
+/// Today's plan (the coach's, or one built on the phone from history) leads
+/// with its title, minutes, reasons and a one-tap Start; "Short on time"
+/// keeps the quick timed activity. No account, API key, schedule, or manual
+/// Health re-entry is required.
 @MainActor
 struct DailyWorkoutCard: View {
     @Environment(\.modelContext) private var modelContext
@@ -17,11 +20,21 @@ struct DailyWorkoutCard: View {
     @Query private var swims: [SwimSession]
     @Query private var basketball: [BasketballSession]
     @Query private var custom: [CustomActivitySession]
+    /// Today's plans, newest first (the first is the one shown).
+    @Query private var plans: [PrescribedWorkout]
     @AppStorage("dailyWorkout.goalMinutes") private var goalMinutes = 10
     @AppStorage("dailyWorkout.weeklyGoal") private var weeklyGoal = 3
     @AppStorage("dailyWorkout.activityName") private var activityName = "Walking"
     @State private var errorMessage: String?
     @State private var recovery: RecoveryRecommendation = .normal
+    /// False until today's verdict has been read, so the plan request does
+    /// not start with the placeholder verdict and restart when the real one
+    /// arrives.
+    @State private var recoveryEvaluated = false
+    /// The plan request in flight, for the progress row. A token per call, so
+    /// a cancelled request that ends late never hides the row of the request
+    /// that replaced it under the same task id.
+    @State private var planRequest: UUID?
     let now: Date
 
     init(now: Date) {
@@ -35,6 +48,8 @@ struct DailyWorkoutCard: View {
         _swims = Query(filter: #Predicate<SwimSession> { $0.date >= yesterday && $0.date < tomorrow && $0.durationMinutes > 0 })
         _basketball = Query(filter: #Predicate<BasketballSession> { $0.date >= yesterday && $0.date < tomorrow })
         _custom = Query(filter: #Predicate<CustomActivitySession> { $0.date >= yesterday && $0.date < tomorrow && $0.durationMinutes > 0 })
+        _plans = Query(filter: #Predicate<PrescribedWorkout> { $0.forDate >= day && $0.forDate < tomorrow },
+                       sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
     }
 
     private var calendar: Calendar { UserCalendar.current(modelContext: modelContext) }
@@ -46,6 +61,21 @@ struct DailyWorkoutCard: View {
     private var recommendedRest: Bool { resting || recovery == .rest }
     private var selectedGoalMinutes: Int {
         max(1, profiles.first?.metadata("dailyWorkout.goalMinutes", as: Int.self) ?? goalMinutes)
+    }
+    /// 10/20/30/45/60, plus an older choice (5) until the user picks again.
+    private var durationOptions: [Int] {
+        let options = WorkoutPlanningContext.timeBudgetOptions
+        return options.contains(selectedGoalMinutes) ? options : (options + [selectedGoalMinutes]).sorted()
+    }
+    /// Today's plan unless it was skipped or finished.
+    private var todaysPlan: PrescribedWorkout? {
+        plans.first.flatMap { $0.status == .skipped || $0.status == .completed ? nil : $0 }
+    }
+    /// Changes when the plan may need building or rebuilding: a new day, a
+    /// new time budget or recovery verdict, or a rest day being set or cleared.
+    private var planTaskID: String {
+        let day = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+        return "\(day)-\(selectedGoalMinutes)-\(recoveryEvaluated ? recovery.rawValue : "pending")-\(resting)"
     }
     private var selectedWeeklyGoal: Int {
         min(7, max(1, profiles.first?.metadata("dailyWorkout.weeklyGoal", as: Int.self) ?? weeklyGoal))
@@ -97,6 +127,10 @@ struct DailyWorkoutCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("today.dailyCoach")
 
+            if !recommendedRest && !snapshot.trainedToday {
+                planHero
+            }
+
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Theme.Space.l) {
                     rings(snapshot).frame(width: 128, height: 128)
@@ -124,7 +158,7 @@ struct DailyWorkoutCard: View {
                     .font(.headline)
                     .foregroundStyle(Theme.matcha)
                     .accessibilityIdentifier("today.workoutWin")
-                NavigationLink("Explore workouts") { TrainingHubView() }
+                NavigationLink("Explore workouts") { TrainingHubView(embedded: true) }
             } else {
                 sessionActions
             }
@@ -162,23 +196,106 @@ struct DailyWorkoutCard: View {
         }
         .task(id: now) {
             if let profile = profiles.first {
-                let detail = RecoveryGate(modelContext: modelContext, timezone: calendar.timeZone)
+                let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext, timezone: calendar.timeZone,
+                                                           asOf: now)
                     .evaluateDetailed(profile: profile, asOf: now)
                 recovery = detail.hasData ? detail.recommendation : .normal
             }
+            recoveryEvaluated = true
+        }
+        // The id is captured with the task. SwiftUI runs the tasks above
+        // before the next render, so this one can start under an id that is
+        // already stale (the "pending" placeholder on first appearance, or
+        // yesterday's verdict at midnight). It then returns at once, and the
+        // restart under the current id makes the only coach request.
+        .task(id: planTaskID) { [id = planTaskID] in await ensurePlan(id: id, snapshot: snapshot) }
+    }
+
+    // MARK: - Today's plan
+
+    @ViewBuilder
+    private var planHero: some View {
+        if let plan = todaysPlan {
+            let summary = WorkoutPlanSummary(workoutTypeRaw: plan.workoutTypeRaw, title: plan.creativeTitle,
+                                             rationale: plan.rationale, template: plan.template,
+                                             modelUsed: plan.modelUsed)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                SectionEyebrow(title: "Today's workout", tint: Theme.kurenai)
+                Text(summary.title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("today.planTitle")
+                Text(summary.minutes.map { "\(summary.kindLabel) · about \($0) min" } ?? summary.kindLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                if let note = summary.note {
+                    Label(note, systemImage: "wifi.slash")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.kin)
+                }
+                ForEach(summary.reasons, id: \.self) { reason in
+                    Label(reason, systemImage: "checkmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !summary.isRest {
+                    NavigationLink {
+                        SuggestedWorkoutDestination(prescription: plan, autoStart: true)
+                    } label: {
+                        Label(plan.sessionUUID == nil ? "Start workout" : "Resume workout", systemImage: "play.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.kurenai)
+                    .accessibilityIdentifier("today.startPlan")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("today.plan")
+        } else if planRequest != nil {
+            HStack(spacing: Theme.Space.s) {
+                ProgressView().controlSize(.small)
+                Text("Building today's plan").font(.subheadline).foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
+    /// Builds today's plan, or rebuilds one nobody started when the time
+    /// budget or recovery changed (CoachService decides). Not on rest days or
+    /// once today's workout is done, and not for a task whose `id` no longer
+    /// matches the current state (SwiftUI restarts it under the new id).
+    private func ensurePlan(id: String, snapshot: DailyWorkoutProgress) async {
+        guard id == planTaskID, recoveryEvaluated, !resting, !snapshot.trainedToday else { return }
+        let request = UUID()
+        planRequest = request
+        defer { if planRequest == request { planRequest = nil } }
+        do {
+            _ = try await CoachService(modelContext: modelContext, timezone: calendar.timeZone).prescribeTodaysWorkout()
+        } catch is CancellationError {
+            // A newer request replaced this one (or Today went away); it runs on its own.
+        } catch CoachServiceError.workoutAlreadyStarted {
+            // Today's plan is already under way; the card offers Resume.
+        } catch {
+            errorMessage = "Couldn't build today's plan. \(error.localizedDescription)"
         }
     }
 
     private var sessionActions: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("How much time feels doable?").font(.subheadline.weight(.semibold))
-            Picker("Daily movement goal", selection: Binding(
+            Text("How much time do you have today?").font(.subheadline.weight(.semibold))
+            Picker("Time for today", selection: Binding(
                 get: { selectedGoalMinutes }, set: { saveGoalPreference("dailyWorkout.goalMinutes", value: $0) }
             )) {
-                ForEach([5, 10, 20], id: \.self) { Text("\($0) min").tag($0) }
+                ForEach(durationOptions, id: \.self) { Text("\($0) min").tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("today.workoutDuration")
+            if let plan = todaysPlan, plan.workoutType != .rest {
+                Text("Short on time?").font(.subheadline.weight(.semibold))
+            }
             if let template = selectedTemplate {
                 Menu {
                     ForEach(templates) { option in
@@ -200,7 +317,7 @@ struct DailyWorkoutCard: View {
                 .tint(Theme.matcha)
                 .accessibilityIdentifier("today.startWorkout")
             } else {
-                NavigationLink("Choose a workout") { TrainingHubView() }
+                NavigationLink("Choose a workout") { TrainingHubView(embedded: true) }
             }
             Button("I need a rest day") { saveRestDay(true) }
                 .font(.subheadline)

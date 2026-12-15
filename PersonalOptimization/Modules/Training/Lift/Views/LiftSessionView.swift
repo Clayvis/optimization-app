@@ -26,17 +26,22 @@ struct LiftSessionView: View {
     @State private var loadError: String?
     @State private var startedAt = Date()
     @State private var restTimerEndsAt: Date?
-    @State private var showingAddSet = false
-    @State private var addSetExercise: LiftExercise?
-    @State private var editingSet: LiftSet?
-    @State private var setDraft: LiftSetDraft?
+    /// The set sheet's whole input in one value, so the sheet is built from
+    /// what was tapped. Separate optionals plus a Bool presented an empty
+    /// sheet body on iOS 27 (the body read the optionals before they were set).
+    @State private var setEntry: SetEntry?
     @State private var setError: String?
     @State private var customExerciseName: String = ""
     @State private var completionCount: Int = 0
     @State private var showingTemplateEditor = false
     @State private var liveMetrics: LiveWorkoutMetrics?
+    /// Optional 1-10 rating chosen before ending; nil means skipped.
+    @State private var effortRating: Int?
     /// Exercises the user has logged before, offered as one-tap additions.
     @State private var quickPicks: [String] = []
+    /// The most recent Health strength workout, loaded by the preview list
+    /// (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private var isCustomTemplate: Bool {
         templateName == CustomLiftTemplateStore.templateName
@@ -56,6 +61,8 @@ struct LiftSessionView: View {
                 ProgressView()
             }
         }
+        // Lists keep a readable width on the iPhone Duo's inner display.
+        .readableWidth()
         .navigationTitle(templateName)
         .toolbar {
             if isCustomTemplate {
@@ -76,9 +83,10 @@ struct LiftSessionView: View {
                 // applies from the next start.
                 loadPreview()
             }
+            .presentationSizing(.form)
         }
         .task { loadPreview() }
-        .onDisappear { liveMetrics?.end() }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
     }
 
@@ -91,7 +99,7 @@ struct LiftSessionView: View {
                 Text(template.focus)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                LastWorkoutRecapRow(activityTypes: [.functionalStrengthTraining, .traditionalStrengthTraining])
+                LastWorkoutRecapRow(recap: lastRecap)
             } header: {
                 Text("Focus")
             } footer: {
@@ -130,8 +138,11 @@ struct LiftSessionView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text("\(exercise.targetSets) × \(exercise.targetReps) reps")
+                        Text(targetText(exercise))
                             .font(.body.weight(.medium))
+                    }
+                    if let note = exercise.note {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
                     }
                     if let weight = exercise.suggestedWeightLbs {
                         Text("Suggested load: \(weight.formatted()) lb. Adjust to your ability today.")
@@ -156,6 +167,9 @@ struct LiftSessionView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("lift.startWorkout")
             }
+        }
+        .task {
+            lastRecap = await LastWorkoutRecapRow.latest(of: [.functionalStrengthTraining, .traditionalStrengthTraining])
         }
     }
 
@@ -209,10 +223,9 @@ struct LiftSessionView: View {
                     ExerciseProgressionView(exercise: exercise)
                     ForEach(sets, id: \.persistentModelID) { set in
                         Button {
-                            editingSet = set
-                            addSetExercise = exercise
-                            setDraft = LiftSetDraft(set: set, source: "Edit logged set")
-                            showingAddSet = true
+                            setEntry = SetEntry(exercise: exercise,
+                                                draft: LiftSetDraft(set: set, source: "Edit logged set"),
+                                                editing: set)
                         } label: {
                             HStack {
                                 Text("Set \(set.orderIndex + 1)")
@@ -230,11 +243,15 @@ struct LiftSessionView: View {
                     }
                     Button {
                         do {
-                            editingSet = nil
-                            setDraft = try service.suggestedSet(for: exercise,
-                                target: template?.exercises.first { $0.orderIndex == exercise.orderIndex && $0.name == exercise.name })
-                            addSetExercise = exercise
-                            showingAddSet = true
+                            // Names compare without case: a plan's "back squat"
+                            // starts as the history spelling "Back Squat".
+                            // Today's verdict holds a history increase on a
+                            // downgrade or rest day.
+                            let draft = try service.suggestedSet(for: exercise,
+                                target: template?.exercises.first { $0.orderIndex == exercise.orderIndex
+                                    && $0.name.caseInsensitiveCompare(exercise.name) == .orderedSame },
+                                readiness: WorkoutPlanningContext.readiness(modelContext: modelContext, asOf: Date()))
+                            setEntry = SetEntry(exercise: exercise, draft: draft, editing: nil)
                         } catch { setError = error.localizedDescription }
                     } label: {
                         Label("Add set", systemImage: "plus.circle")
@@ -286,6 +303,8 @@ struct LiftSessionView: View {
                 volumeSummaryFooter(session: session)
             }
 
+            EffortRatingSection(effort: $effortRating, identifier: "lift.effort")
+
             Section {
                 Button(role: .destructive) {
                     Task { await endWorkout(service: service, session: session) }
@@ -298,26 +317,29 @@ struct LiftSessionView: View {
         .safeAreaInset(edge: .bottom) {
             if let setError { ErrorBanner(message: setError) { self.setError = nil } }
         }
-        .sheet(isPresented: $showingAddSet, onDismiss: {
-            addSetExercise = nil
-            editingSet = nil
-            setDraft = nil
-        }) {
-            if let exercise = addSetExercise, let draft = setDraft {
-                AddSetSheet(exercise: exercise, draft: draft, isEditing: editingSet != nil) { weight, reps, rest, rir in
-                    if let editingSet {
-                        try service.updateSet(editingSet, in: session, weightLbs: weight, reps: reps,
-                                              restSeconds: rest, repsInReserve: rir)
-                    } else {
-                        _ = try service.logSet(in: session, exercise: exercise, weightLbs: weight,
-                                               reps: reps, restSeconds: rest, repsInReserve: rir)
-                    }
-                    if editingSet == nil, let rest, rest > 0 {
-                        restTimerEndsAt = Date().addingTimeInterval(TimeInterval(rest))
-                    }
+        .sheet(item: $setEntry) { entry in
+            AddSetSheet(exercise: entry.exercise, draft: entry.draft, isEditing: entry.editing != nil) { weight, reps, rest, rir in
+                if let editingSet = entry.editing {
+                    try service.updateSet(editingSet, in: session, weightLbs: weight, reps: reps,
+                                          restSeconds: rest, repsInReserve: rir)
+                } else {
+                    _ = try service.logSet(in: session, exercise: entry.exercise, weightLbs: weight,
+                                           reps: reps, restSeconds: rest, repsInReserve: rir)
+                }
+                if entry.editing == nil, let rest, rest > 0 {
+                    restTimerEndsAt = Date().addingTimeInterval(TimeInterval(rest))
                 }
             }
+            .presentationSizing(.form)
         }
+    }
+
+    /// "3 × 8–12 reps" for a range, "3 × 10 reps" for a single target.
+    private func targetText(_ exercise: LiftTemplateExercise) -> String {
+        if let top = exercise.targetRepsMax, top > exercise.targetReps {
+            return "\(exercise.targetSets) × \(exercise.targetReps)–\(top) reps"
+        }
+        return "\(exercise.targetSets) × \(exercise.targetReps) reps"
     }
 
     private func sortedExercises(session: LiftSession) -> [LiftExercise] {
@@ -505,6 +527,7 @@ struct LiftSessionView: View {
             startedAt = resumed.date
             reloadQuickPicks(service: service, session: resumed)
             beginLiveMetrics(from: resumed.date)
+            // Keyed by session: a resume reuses the activity already showing.
             Task {
                 _ = await WorkoutLiveActivityController.start(workoutType: templateName, startDate: startedAt)
             }
@@ -536,6 +559,7 @@ struct LiftSessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: templateName, at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -567,14 +591,17 @@ struct LiftSessionView: View {
         // HealthKit-measured energy (watch worn) wins; otherwise a MET
         // estimate from body weight so the Health workout isn't calorie-less.
         await liveMetrics?.refreshOnce()
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .lift),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: Double(durationMinutes)
         )
-        let avgHR = liveMetrics?.heartRateBPM.map { Int($0.rounded()) }
+        // avgHR comes from Health's readings for the whole session once it
+        // saves (the live strip only has the latest sample).
+        let effort = SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
         do {
-            try service.endSession(session, durationMinutes: durationMinutes, avgHR: avgHR, estimatedCalories: kcal)
+            try service.endSession(session, durationMinutes: durationMinutes,
+                                   estimatedCalories: energy?.kcal, effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()
@@ -585,6 +612,15 @@ struct LiftSessionView: View {
             loadError = error.localizedDescription
         }
     }
+}
+
+/// What the set sheet opens with: the exercise, the prefilled values and the
+/// logged set being edited (nil when adding). A new id per tap opens a fresh sheet.
+private struct SetEntry: Identifiable {
+    let id = UUID()
+    let exercise: LiftExercise
+    let draft: LiftSetDraft
+    let editing: LiftSet?
 }
 
 private struct AddSetSheet: View {

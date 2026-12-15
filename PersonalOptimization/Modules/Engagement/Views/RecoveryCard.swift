@@ -5,27 +5,32 @@ import SwiftData
 /// verdict, the input components (HRV / resting HR / sleep) with their direction
 /// vs the 7-day baseline, and one concrete load adjustment. No black-box number,
 /// no false precision. Hides entirely on cold start (no Health data yet) rather
-/// than inventing a score.
+/// than inventing a score: the card shows only when the gate has a same-day
+/// input to show (`RecoveryDetail.hasData`).
+///
+/// Today's insights stack computes the detail (`readiness(...)`) and passes it
+/// in, each time the stack appears and again after a Health sync. The card
+/// cannot compute it itself: with no detail yet it renders nothing, and
+/// SwiftUI never runs `.task` or `.onAppear` on a view that renders nothing,
+/// so the card never appeared.
 @MainActor
 struct RecoveryCard: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query private var profiles: [UserProfile]
-    @State private var detail: RecoveryDetail?
+    let detail: RecoveryDetail
 
     var body: some View {
-        Group {
-            if let detail, detail.hasData {
-                card(detail)
-            } else {
-                EmptyView()
-            }
+        if detail.hasData {
+            card(detail)
         }
-        .task { recompute() }
     }
 
-    private func recompute() {
-        guard let profile = profiles.first else { detail = nil; return }
-        detail = RecoveryGate(modelContext: modelContext).evaluateDetailed(profile: profile)
+    /// Today's readiness breakdown: recovery markers plus the training load
+    /// before today. Nil without a profile.
+    static func readiness(modelContext: ModelContext, profile: UserProfile?, asOf now: Date) -> RecoveryDetail? {
+        guard let profile else { return nil }
+        return RecoveryGate.withTrainingLoad(modelContext: modelContext,
+                                             timezone: UserCalendar.timezone(modelContext: modelContext),
+                                             asOf: now)
+            .evaluateDetailed(profile: profile, asOf: now)
     }
 
     private func card(_ d: RecoveryDetail) -> some View {
@@ -136,8 +141,9 @@ struct RecoveryCard: View {
         log.sleepHours = i == 0 ? 5.2 : 7.4
         context.insert(log)
     }
+    let detail = RecoveryCard.readiness(modelContext: context, profile: profile, asOf: Date())!
     return List {
-        RecoveryCard()
+        RecoveryCard(detail: detail)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
     }
     .modelContainer(container)

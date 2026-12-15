@@ -14,9 +14,10 @@ import SwiftData
 enum AppSchema {
     /// The current versioned schema. Bump in one place when a new SchemaVN is
     /// added (and add its migration stage in AppMigrationPlan.stages).
-    /// SchemaV13 adds optional stable lift-session IDs. Historical workout
-    /// models are frozen so every released upgrade path stays recognizable.
-    static let current: any VersionedSchema.Type = SchemaV13.self
+    /// SchemaV14 adds WorkoutEffortRecord (per-workout effort and load).
+    /// Historical workout models are frozen so every released upgrade path
+    /// stays recognizable.
+    static let current: any VersionedSchema.Type = SchemaV14.self
 
     /// Builds the Schema object for ModelContainer initialisation.
     static func schema() -> Schema {

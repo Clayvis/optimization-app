@@ -6,26 +6,45 @@ import HealthKit
 /// prescription on top, a resume banner when a session is live, a
 /// week-at-a-glance hero, a tile grid to start sessions, and today's log.
 struct TrainingHubView: View {
+    /// True when pushed onto another tab's stack (Today's "Explore workouts"),
+    /// which already owns the NavigationStack; a nested stack would add a
+    /// second bar and trap pushes inside it.
+    var embedded: Bool = false
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Space.l) {
-                    NavigationLink { InBodyProgressView() } label: {
-                        Label("InBody Progress Coach", systemImage: "figure.strengthtraining.traditional")
-                            .frame(maxWidth: .infinity).padding().dojoCardSurface()
-                    }
-                    PrescribedWorkoutCard()
-                    InProgressBanner()
-                    WeekAtAGlanceCard()
-                    StartSessionGrid()
-                    TodaysSessionsCard()
-                }
-                .padding()
-            }
-            .navigationTitle("Training")
-            .scrollContentBackground(.hidden)
-            .background(DojoBackground())
+        if embedded {
+            hub
+        } else {
+            NavigationStack { hub }
         }
+    }
+
+    private var hub: some View {
+        ScrollView {
+            VStack(spacing: Theme.Space.l) {
+                NavigationLink { InBodyProgressView() } label: {
+                    Label("InBody Progress Coach", systemImage: "figure.strengthtraining.traditional")
+                        .frame(maxWidth: .infinity).padding().dojoCardSurface()
+                }
+                // Regular width: today's plan beside the week; compact
+                // width keeps the phone order.
+                AdaptiveColumns(spacing: Theme.Space.l, columnSpacing: Theme.Space.l) {
+                    PrescribedWorkoutCard()
+                        .adaptiveColumn(.leading)
+                    InProgressBanner()
+                        .adaptiveColumn(.leading)
+                    WeekAtAGlanceCard()
+                        .adaptiveColumn(.trailing)
+                }
+                StartSessionGrid()
+                TodaysSessionsCard()
+            }
+            .padding()
+        }
+        .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
+        .navigationTitle("Training")
+        .scrollContentBackground(.hidden)
+        .background(DojoBackground())
     }
 }
 
@@ -117,12 +136,34 @@ private struct InProgressBanner: View {
 
 /// Master metric for the tab: sessions completed this week, with a 7-day dot
 /// strip and stat chips. Counts only finished sessions; no invented targets,
-/// the dots just show which days actually had work.
+/// the dots just show which days actually had work. Below them, the training
+/// load of the last 7 days against the user's usual, in plain words.
 private struct WeekAtAGlanceCard: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var lifts: [LiftSession]
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
+
+    /// "Load 1,240 in the last 7 days, higher than usual", nil without
+    /// recent effort records. The comparison uses the window ending
+    /// yesterday, as Today's recovery verdict does.
+    private var loadLine: String? {
+        let now = Date()
+        let calendar = UserCalendar.current(modelContext: modelContext)
+        let since = calendar.date(byAdding: .day, value: -(TrainingLoad.chronicDays + 1),
+                                  to: calendar.startOfDay(for: now)) ?? now
+        let recent = WorkoutEffortService.collapsingDuplicates(effortRecords.filter { $0.startDate >= since })
+        let sessions = recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
+        let historyStart = WorkoutEffortService.historyStart(of: effortRecords)
+        let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
+                                           historyStart: historyStart)
+        let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
+                                             includeToday: false, historyStart: historyStart)
+        return TrainingLoadPresentation.weekLine(summary, readiness: readiness)
+    }
 
     var body: some View {
         let cal = Calendar.current
@@ -178,6 +219,13 @@ private struct WeekAtAGlanceCard: View {
                     }
                 }
             }
+
+            if let loadLine {
+                Label(loadLine, systemImage: "gauge.with.dots.needle.67percent")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("train.weekLoad")
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,7 +269,7 @@ private struct WeekDayDots: View {
 
 // MARK: - Start a session
 
-/// Two-column tile grid. Each discipline keeps its pigment: crimson for iron,
+/// Tile grid (two columns on a phone). Each discipline keeps its pigment: crimson for iron,
 /// gold for court, indigo for water, jade for everything the user defines.
 /// Tiles open the activity's prep screen (explicit Start Session inside),
 /// never auto-start, and show the last completed workout's HealthKit recap.
@@ -232,9 +280,10 @@ private struct StartSessionGrid: View {
            sort: [SortDescriptor(\LiftSession.date, order: .reverse)])
     private var finishedLifts: [LiftSession]
 
-    /// The newest finished workout with exercises: the one to repeat.
-    private var lastLift: LiftSession? {
-        finishedLifts.first { !($0.exercises ?? []).isEmpty }
+    /// Among recent distinct workouts, the one whose muscle groups were
+    /// trained longest ago. "Repeat" of any recent workout stays on New workout.
+    private var nextLift: LiftSession? {
+        LiftService.nextInRotation(Array(finishedLifts.prefix(60)))
     }
 
     /// Latest completed workout recap per tile, keyed by tile identity.
@@ -244,17 +293,13 @@ private struct StartSessionGrid: View {
         templates.filter { !$0.archived }
     }
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Theme.Space.m),
-        GridItem(.flexible(), spacing: Theme.Space.m)
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             SectionEyebrow(title: "Start a session")
-            LazyVGrid(columns: columns, spacing: Theme.Space.m) {
+            // Two tiles a row on the phone, three to five unfolded.
+            AdaptiveTileGrid(spacing: Theme.Space.m) {
                 // Workouts vary, so neither tile has a fixed plan: one builds a
-                // workout as you go, the other repeats the last one by name.
+                // workout as you go, the other offers the next routine in rotation.
                 ActivityTile(icon: "figure.strengthtraining.traditional",
                              title: "New workout",
                              subtitle: "Add exercises as you go",
@@ -262,14 +307,15 @@ private struct StartSessionGrid: View {
                              recap: recaps["lift"]?.line) {
                     NewLiftWorkoutView()
                 }
-                if let lastLift {
+                if let nextLift {
                     ActivityTile(icon: "arrow.counterclockwise",
-                                 title: lastLift.template,
-                                 subtitle: (lastLift.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }
+                                 title: nextLift.template,
+                                 subtitle: "Last done \(nextLift.date.formatted(.relative(presentation: .named))): "
+                                    + (nextLift.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }
                                     .prefix(3).map(\.name).joined(separator: ", "),
                                  tint: Theme.kurenai,
-                                 recap: "Repeat · \(lastLift.date.formatted(.relative(presentation: .named)))") {
-                        LiftSessionView(templateName: lastLift.template, repeatOf: lastLift)
+                                 recap: "Next in rotation") {
+                        LiftSessionView(templateName: nextLift.template, repeatOf: nextLift)
                     }
                 }
                 ActivityTile(icon: "basketball.fill",
@@ -405,10 +451,13 @@ private struct ActivityTile<Destination: View>: View {
 // MARK: - Today's log
 
 private struct TodaysSessionsCard: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var lifts: [LiftSession]
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
 
     private struct Row: Identifiable {
         let id: PersistentIdentifier
@@ -417,51 +466,83 @@ private struct TodaysSessionsCard: View {
         let title: String
         let detail: String
         let date: Date
+        /// Effort and heart rate from the session's effort record, when one exists.
+        var effortLine: String?
+        var zoneSeconds: [Double] = []
     }
 
     private var rows: [Row] {
-        let cal = Calendar.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let today = cal.startOfDay(for: Date())
+        let records = todaysRecords(calendar: cal, today: today)
+        let keys = records.map { TrainingLoadPresentation.RecordKey(activity: $0.activity, start: $0.startDate,
+                                                                    sessionRef: $0.sessionRef) }
+        func withEffort(_ row: Row, sessionRef: String?, activity: WorkoutEffortActivity, start: Date) -> Row {
+            guard let index = TrainingLoadPresentation.matchRecord(sessionRef: sessionRef, activity: activity,
+                                                                    start: start, in: keys) else { return row }
+            let record = records[index]
+            var out = row
+            out.effortLine = TrainingLoadPresentation.sessionEffortLine(effort: record.effortScore,
+                                                                        basis: record.loadBasis,
+                                                                        averageHR: record.avgHR,
+                                                                        maxHR: record.maxHR)
+            out.zoneSeconds = record.zoneSeconds
+            return out
+        }
         var out: [Row] = []
 
         for s in lifts where cal.isDate(s.date, inSameDayAs: today) && s.durationMinutes > 0 {
-            out.append(Row(id: s.persistentModelID,
-                           icon: "dumbbell.fill",
-                           tint: Theme.kurenai,
-                           title: s.template,
-                           detail: "\(Int(s.totalVolumeLbs)) lbs · \(s.durationMinutes) min",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "dumbbell.fill",
+                                      tint: Theme.kurenai,
+                                      title: s.template,
+                                      detail: "\(Int(s.totalVolumeLbs)) lbs · \(s.durationMinutes) min",
+                                      date: s.date),
+                                  sessionRef: s.sessionID?.uuidString, activity: .lift, start: s.date))
         }
         for s in bball where cal.isDate(s.date, inSameDayAs: today) && s.endTime > s.startTime {
             let mins = Int(s.endTime.timeIntervalSince(s.startTime) / 60)
-            out.append(Row(id: s.persistentModelID,
-                           icon: "basketball.fill",
-                           tint: Theme.kin,
-                           title: "Basketball",
-                           detail: "\(mins) min · achilles \(s.achillesPostScore.map(String.init) ?? "n/a")",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "basketball.fill",
+                                      tint: Theme.kin,
+                                      title: "Basketball",
+                                      detail: "\(mins) min · achilles \(s.achillesPostScore.map(String.init) ?? "n/a")",
+                                      date: s.date),
+                                  sessionRef: nil, activity: .basketball, start: s.startTime))
         }
         for s in swims where cal.isDate(s.date, inSameDayAs: today) && s.durationMinutes > 0 {
-            out.append(Row(id: s.persistentModelID,
-                           icon: "figure.pool.swim",
-                           tint: Theme.ai,
-                           title: "Swim",
-                           detail: "\(Int(s.totalMeters)) m · \(s.durationMinutes) min",
-                           date: s.date))
+            out.append(withEffort(Row(id: s.persistentModelID,
+                                      icon: "figure.pool.swim",
+                                      tint: Theme.ai,
+                                      title: "Swim",
+                                      detail: "\(Int(s.totalMeters)) m · \(s.durationMinutes) min",
+                                      date: s.date),
+                                  sessionRef: nil, activity: .swim, start: s.date))
         }
         for s in customs where cal.isDate(s.date, inSameDayAs: today) {
             var detail = "\(s.durationMinutes) min"
             if let meters = s.distanceMeters, meters > 0 {
                 detail = String(format: "%.1f km · ", meters / 1000) + detail
             }
-            out.append(Row(id: s.persistentModelID,
-                           icon: "figure.run",
-                           tint: Theme.matcha,
-                           title: s.templateName,
-                           detail: detail,
-                           date: s.date))
+            let row = Row(id: s.persistentModelID,
+                          icon: "figure.run",
+                          tint: Theme.matcha,
+                          title: s.templateName,
+                          detail: detail,
+                          date: s.date)
+            out.append(s.durationMinutes > 0
+                       ? withEffort(row, sessionRef: nil, activity: .custom, start: s.date)
+                       : row)
         }
         return out.sorted { $0.date > $1.date }
+    }
+
+    /// Today's live effort records, one per workout.
+    private func todaysRecords(calendar: Calendar, today: Date) -> [WorkoutEffortRecord] {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let todays = effortRecords.filter { $0.startDate >= today && $0.startDate < tomorrow }
+            .sorted { $0.startDate < $1.startDate }
+        return WorkoutEffortService.collapsingDuplicates(todays)
     }
 
     var body: some View {
@@ -485,6 +566,9 @@ private struct TodaysSessionsCard: View {
                             Text(row.detail)
                                 .font(.caption)
                                 .foregroundStyle(Theme.textSecondary)
+                            if let effortLine = row.effortLine {
+                                SessionEffortSummary(line: effortLine, zoneSeconds: row.zoneSeconds)
+                            }
                         }
                         Spacer()
                         Image(systemName: "checkmark.circle.fill")

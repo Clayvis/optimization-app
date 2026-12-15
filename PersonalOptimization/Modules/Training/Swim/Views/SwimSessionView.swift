@@ -24,6 +24,11 @@ struct SwimSessionView: View {
     @State private var metersExact: Double = 0
     @State private var completionCount: Int = 0
     @State private var liveMetrics: LiveWorkoutMetrics?
+    /// Optional 1-10 rating chosen before ending; nil means skipped.
+    @State private var effortRating: Int?
+    /// The most recent Health workout of this kind, loaded by the setup
+    /// form (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     var body: some View {
         Group {
@@ -35,7 +40,7 @@ struct SwimSessionView: View {
         }
         .navigationTitle("Swim")
         .task { resumeIfNeeded() }
-        .onDisappear { liveMetrics?.end() }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
     }
 
@@ -123,7 +128,7 @@ struct SwimSessionView: View {
             }
 
             Section {
-                LastWorkoutRecapRow(activityTypes: [.swimming])
+                LastWorkoutRecapRow(recap: lastRecap)
                 Button {
                     start()
                 } label: {
@@ -134,6 +139,7 @@ struct SwimSessionView: View {
                 .accessibilityIdentifier("swim.start")
             }
         }
+        .task { lastRecap = await LastWorkoutRecapRow.latest(of: [.swimming]) }
     }
 
     @ViewBuilder
@@ -162,6 +168,8 @@ struct SwimSessionView: View {
             } else {
                 openWaterEntrySection(session: session, service: service)
             }
+
+            EffortRatingSection(effort: $effortRating, identifier: "swim.effort")
 
             Section {
                 Button(role: .destructive) {
@@ -267,6 +275,7 @@ struct SwimSessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: "Swim", at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -281,13 +290,14 @@ struct SwimSessionView: View {
         // Measured energy when available, MET fallback otherwise, so the
         // Health workout row carries calories for phone-only swims too.
         await liveMetrics?.refreshOnce()
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .swim),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: Double(mins)
         )
+        let effort = SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
         do {
-            try service.endSession(session, durationMinutes: mins, estimatedCalories: kcal)
+            try service.endSession(session, durationMinutes: mins, estimatedCalories: energy?.kcal, effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()

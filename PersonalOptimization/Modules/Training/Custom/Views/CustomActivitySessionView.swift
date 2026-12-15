@@ -28,6 +28,11 @@ struct CustomActivitySessionView: View {
     @State private var errorMessage: String?
     @State private var detailsExpanded = false
     @State private var endedAt: Date?
+    /// Optional 1-10 rating chosen before finishing; nil means skipped.
+    @State private var effortRating: Int?
+    /// The most recent Health workout of this kind, loaded by the setup
+    /// form (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private let intensities = ["easy", "moderate", "hard"]
 
@@ -48,7 +53,7 @@ struct CustomActivitySessionView: View {
             resumeIfActive()
             if startsImmediately && session == nil { start() }
         }
-        .onDisappear { liveMetrics?.end() }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
         .safeAreaInset(edge: .top) {
             if let errorMessage {
@@ -77,7 +82,7 @@ struct CustomActivitySessionView: View {
                     }
                 }
                 if hkActivityType != .other {
-                    LastWorkoutRecapRow(activityTypes: [hkActivityType])
+                    LastWorkoutRecapRow(recap: lastRecap)
                 }
             }
 
@@ -92,6 +97,10 @@ struct CustomActivitySessionView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("customActivity.start")
             }
+        }
+        .task {
+            guard hkActivityType != .other else { return }
+            lastRecap = await LastWorkoutRecapRow.latest(of: [hkActivityType])
         }
     }
 
@@ -133,6 +142,7 @@ struct CustomActivitySessionView: View {
                 Text("Aim for \(suggestedDurationMinutes ?? template.defaultDurationMinutes) minutes. A shorter session counts too.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                EffortRatingPicker(effort: $effortRating, identifier: "customActivity.effort")
                 Button {
                     // Set before the first await to close the double-tap window.
                     guard !isSaving else { return }
@@ -146,7 +156,7 @@ struct CustomActivitySessionView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(isSaving)
                 .accessibilityIdentifier("customActivity.finish")
-                Text("Elapsed time saves automatically. Details are optional.")
+                Text("Elapsed time saves automatically. Effort and details are optional.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -231,6 +241,7 @@ struct CustomActivitySessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: template.name, at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -246,7 +257,7 @@ struct CustomActivitySessionView: View {
         // Save with the latest observed metrics. Waiting for another Health
         // query here can strand Finish & save when the Health daemon stalls.
         let minutes = durationMinutes == 0 ? elapsedMinutes : durationMinutes
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(forTemplateNamed: template.name),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: Double(minutes)
@@ -261,13 +272,17 @@ struct CustomActivitySessionView: View {
             }
         }
         do {
+            // The session keeps the measured or estimated calories as before;
+            // the effort record takes only measured energy. avgHR comes from
+            // Health's readings for the session after it saves.
             try service.endSession(
                 session,
                 durationMinutes: minutes,
                 distanceMeters: meters,
                 intensity: intensity,
-                caloriesKcal: kcal,
-                notes: trimmedNotes.isEmpty ? nil : trimmedNotes
+                caloriesKcal: energy?.kcal,
+                notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                effort: SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
             )
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()

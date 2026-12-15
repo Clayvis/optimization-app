@@ -1,45 +1,57 @@
 import SwiftUI
 import SwiftData
 
-/// Variable-reward surprise card. Appears on the unpredictable schedule decided
-/// by SurpriseInsightService and is hidden otherwise. Deliberately styled unlike
+/// Variable-reward surprise card. Shows the surprise SurpriseInsightService
+/// picked for today on its unpredictable schedule. Deliberately styled unlike
 /// the routine daily Coach card so it reads as an earned bonus, not a fixture.
+///
+/// The caller decides whether today has a surprise and inserts the card only
+/// when it does. The card cannot decide for itself: with nothing to show it
+/// would be an EmptyView, and SwiftUI never runs a task on one. The caller
+/// also passes the day it decided for and shows the card only on that day.
 @MainActor
 struct SurpriseInsightCard: View {
     @Environment(\.modelContext) private var modelContext
 
-    /// Preview/test injection. When set, the card renders this surprise and skips
-    /// the schedule decision.
-    private let injected: SurpriseInsight?
+    let surprise: SurpriseInsight
+    /// Start of the day the surprise was decided for. A card still on screen
+    /// after midnight marks this day, not the clock (`shownDate`), so it can
+    /// never pin yesterday's surprise to today.
+    let day: Date
+    /// False for previews, which show a sample without touching the schedule.
+    private let marksShown: Bool
 
-    @State private var surprise: SurpriseInsight?
+    @State private var markedShown = false
 
-    init(injected: SurpriseInsight? = nil) {
-        self.injected = injected
+    init(surprise: SurpriseInsight, day: Date, marksShown: Bool = true) {
+        self.surprise = surprise
+        self.day = day
+        self.marksShown = marksShown
     }
-
-    private var shown: SurpriseInsight? { injected ?? surprise }
 
     var body: some View {
-        Group {
-            if let shown {
-                card(shown)
-            } else {
-                EmptyView()
+        card(surprise)
+            // Shown means seen: Today builds every card at once, so the
+            // surprise is marked only once it is on screen.
+            .onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { markShown() }
             }
-        }
-        .task {
-            guard injected == nil else { return }
-            decide()
-        }
     }
 
-    private func decide() {
-        let service = SurpriseInsightService(modelContext: modelContext)
-        if let s = service.surpriseForToday() {
-            surprise = s
-            service.markShown(body: s.body)
-        }
+    private func markShown() {
+        guard marksShown, !markedShown else { return }
+        markedShown = true
+        let shownAt = Self.shownDate(now: Date(), decidedDay: day,
+                                     calendar: UserCalendar.current(modelContext: modelContext))
+        SurpriseInsightService(modelContext: modelContext).markShown(asOf: shownAt, body: surprise.body)
+    }
+
+    /// When the card counts as shown: now on the day the surprise was decided
+    /// for, otherwise that day itself. Marking a later day would make the
+    /// service return the old text as that day's surprise and skip its
+    /// cooldown.
+    static func shownDate(now: Date, decidedDay: Date, calendar: Calendar) -> Date {
+        calendar.isDate(now, inSameDayAs: decidedDay) ? now : decidedDay
     }
 
     private func card(_ s: SurpriseInsight) -> some View {
@@ -82,7 +94,8 @@ struct SurpriseInsightCard: View {
         configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
     )
     return List {
-        SurpriseInsightCard(injected: SurpriseInsight(body: "You move more on the days you sleep 7+ hours. The pattern is real, and it is yours."))
+        SurpriseInsightCard(surprise: SurpriseInsight(body: "You move more on the days you sleep 7+ hours. The pattern is real, and it is yours."),
+                            day: Calendar.current.startOfDay(for: Date()), marksShown: false)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
     }
     .modelContainer(container)

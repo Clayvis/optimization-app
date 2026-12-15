@@ -35,6 +35,7 @@ struct NutritionDayView: View {
                             onDelete: delete,
                             onMealAction: { mealAction = $0 })
             .id(day)
+            .readableWidth()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -69,15 +70,19 @@ struct NutritionDayView: View {
             }
             .sheet(item: $addingSlot) { slot in
                 AddFoodSheet(slot: slot, loggedAt: logTime(for: slot), service: service)
+                    .presentationSizing(.form)
             }
             .sheet(item: $mealAction) { action in
                 NutritionMealActionsSheet(action: action, destination: date, service: service)
+                    .presentationSizing(.form)
             }
             .sheet(item: $editingEntry) { entry in
                 FoodEntryEditSheet(entry: entry, service: service)
+                    .presentationSizing(.form)
             }
             .sheet(isPresented: $showingTargets) {
                 NutritionTargetsSheet(service: service, date: day, weightLbs: profiles.first?.weightLbs)
+                    .presentationSizing(.form)
             }
             .task { await requestAuthorization() }
     }

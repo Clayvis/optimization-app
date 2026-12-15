@@ -14,6 +14,11 @@ struct LiftTemplateExercise: Decodable, Sendable {
     var suggestedWeightLbs: Double? = nil
     var restSeconds: Int? = nil
     var targetRIR: Int? = nil
+    /// Top of the rep range when the plan gives one (`targetReps` is then the
+    /// bottom); nil for a single rep target.
+    var targetRepsMax: Int? = nil
+    /// The planner's line for this exercise ("Progression: +5 lb").
+    var note: String? = nil
 }
 
 struct LiftTemplatesFile: Decodable, Sendable {

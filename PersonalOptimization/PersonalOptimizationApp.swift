@@ -63,6 +63,11 @@ struct PersonalOptimizationApp: App {
                                            calories: 200, protein: 6, carbs: 30, fat: 7)
                     container.mainContext.insert(granola)
                 }
+                if ProcessInfo.processInfo.arguments.contains("--ui-testing-seeded-schedule") {
+                    // The bundled default week, so editing time anchors offers a re-apply.
+                    do { try ScheduleSeed.seedIfNeeded(modelContext: container.mainContext) }
+                    catch { Logger.app.error("Schedule UI fixture failed: \(error.localizedDescription)") }
+                }
                 if ProcessInfo.processInfo.arguments.contains("--ui-testing-suggested-lift") {
                     let plan = #"{"exercises":[{"name":"Goblet squat","sets":3,"reps":10,"weightLbs":40,"restSec":90,"rir":2},{"name":"Seated calf raise","sets":3,"reps":12}]}"#
                     let suggestion = PrescribedWorkout(generatedAt: Date(), forDate: Calendar.current.startOfDay(for: Date()),
@@ -110,8 +115,14 @@ struct PersonalOptimizationApp: App {
         Task { @MainActor in
             let context = container.mainContext
             let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>())
-            let onboardingComplete = profile?.onboardingCompleted ?? false
-            if onboardingComplete && profile?.metadata("quickProfile.completed", as: Bool.self) != true {
+            let shouldSeed = ScheduleSeedGate.shouldSeed(
+                storeIsDurable: true,
+                onboardingCompleted: profile?.onboardingCompleted ?? false,
+                quickProfileCompleted: profile?.metadata("quickProfile.completed", as: Bool.self) == true,
+                requiresCloudImport: false,
+                cloudImportCompleted: false
+            )
+            if shouldSeed {
                 do {
                     try ScheduleSeed.seedIfNeeded(modelContext: context)
                 } catch {
@@ -124,6 +135,12 @@ struct PersonalOptimizationApp: App {
             // with inconsistent timezone keys before DailyLogStore landed.
             // UserDefaults-gated, no-op on subsequent launches.
             DailyLogDedupeOnce.runIfNeeded(modelContext: context)
+            // The phone and the watch can each create today's DailyLog row
+            // before CloudKit shows them the other's, and both add water to
+            // it: after every CloudKit import, merge duplicate rows and
+            // reconcile recent water totals with their entries. No events
+            // fire without CloudKit, so this is inert in local-only mode.
+            HydrationSyncRepair.observeImports(container: container)
             // One-shot label migration: seeded "Lift B" blocks become
             // "My Workout" to match the renamed Training slot.
             LiftBRenameOnce.runIfNeeded(modelContext: context)
@@ -204,10 +221,18 @@ struct PersonalOptimizationApp: App {
                 case .workoutStarted, .workoutEnded:
                     await HealthKitSyncService(modelContext: container.mainContext).refreshToday()
                 case .waterLogged:
-                    // Force a HK sync so the daily aggregate refreshes with
-                    // whatever the watch added. SwiftData rows arrive via
-                    // CloudKit; this accelerates the visible state on the phone.
-                    await HealthKitSyncService(modelContext: container.mainContext).refreshToday()
+                    // The watch's drink arrives as its own HydrationEntry row
+                    // by CloudKit. Reconcile today's total with the entries
+                    // already here so a counter overwritten by the other
+                    // device cannot hide ounces; the import repair below
+                    // runs again when the watch's rows land.
+                    do {
+                        if try HydrationService.forUser(modelContext: container.mainContext).reconcileRecentDays() {
+                            NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
+                        }
+                    } catch {
+                        Logger.app.error("Water reconcile after watch log failed: \(error.localizedDescription, privacy: .public)")
+                    }
                 default:
                     break
                 }

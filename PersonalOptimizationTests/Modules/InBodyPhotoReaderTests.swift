@@ -42,6 +42,27 @@ final class InBodySheetParserTests: XCTestCase {
         XCTAssertNoThrow(try values.validate())
     }
 
+    /// iOS 27's text recognizer can drop the "(lb)" and "(%)" markers beside
+    /// a segment label. The pound value prints above the label's center and
+    /// the percent of normal below it, so the trunk still reads in pounds.
+    func test_segmentRowsWithoutUnitMarkersReadPounds() {
+        let markers: Set<String> = ["(lb)", "(%)"]
+        let lines = InBodySampleSheet.lines.filter { !markers.contains($0.text) }
+        let reading = InBodySheetParser.parse(lines, now: now, calendar: calendar)
+        XCTAssertEqual(reading.values.trunkLb, 66.3, "Pounds, not the 104.2 percent-of-normal row")
+        XCTAssertEqual(reading.values.rightArmLb, 8.21)
+        XCTAssertEqual(reading.values.leftArmLb, 8.15)
+        XCTAssertEqual(reading.values.rightLegLb, 22.84)
+        XCTAssertEqual(reading.values.leftLegLb, 22.61)
+    }
+
+    /// Only the pound marker recognized: the percent row is still not chosen.
+    func test_segmentRowWithOnlyThePoundMarkerReadsPounds() {
+        let lines = InBodySampleSheet.lines.filter { $0.text != "(%)" }
+        let reading = InBodySheetParser.parse(lines, now: now, calendar: calendar)
+        XCTAssertEqual(reading.values.trunkLb, 66.3)
+    }
+
     func test_tiltedPhotoKeepsRowsTogether() {
         let angle: CGFloat = 0.035  // about 2 degrees
         let pivot = CGPoint(x: 900, y: 950)

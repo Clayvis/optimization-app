@@ -41,10 +41,38 @@ struct CoachContextV2: Sendable {
     /// weekly question card or fills in the Settings questionnaire.
     var personaBlock: String = ""
 
+    /// One line of training load (effort x minutes): 7-day load, 4-week
+    /// average, ratio and flag, yesterday's load. Empty without effort records.
+    var trainingLoadNote: String = ""
+
+    /// "Today is Monday, December 14." Empty when not gathered.
+    var weekdayText: String = ""
+    /// Today's scheduled training block, or that there is none.
+    var scheduledTrainingNote: String = ""
+    /// Minutes the user has for today's workout (Today's duration picker).
+    var workoutTimeBudgetMinutes: Int?
+    /// 14 days of sessions with top sets and RIR, other workouts, and days
+    /// since each muscle group was trained (TrainingHistorySummary).
+    var trainingHistoryBlock: String = ""
+    /// Exercise names the user logs, so the coach reuses their spelling.
+    var exerciseVocabulary: [String] = []
+
     var summaryForPrompt: String {
         var lines: [String] = []
         lines.append("=== Today snapshot ===")
+        if !weekdayText.isEmpty {
+            lines.append(weekdayText)
+        }
         lines.append(today.summaryForPrompt)
+        if !trainingLoadNote.isEmpty {
+            lines.append(trainingLoadNote)
+        }
+        if !scheduledTrainingNote.isEmpty {
+            lines.append(scheduledTrainingNote)
+        }
+        if let minutes = workoutTimeBudgetMinutes {
+            lines.append("Workout time budget: \(minutes) min (hard cap, warm-up included).")
+        }
         lines.append("")
         lines.append("=== Historical context ===")
         lines.append(historical.summaryForPrompt)
@@ -64,6 +92,14 @@ struct CoachContextV2: Sendable {
         lines.append("Time available today: \(minutesAvailableToday) min.")
         if let temp = temperatureF {
             lines.append("Ambient: \(Int(temp))F.")
+        }
+        if !trainingHistoryBlock.isEmpty {
+            lines.append("")
+            lines.append("=== Recent training (last 14 days) ===")
+            lines.append(trainingHistoryBlock)
+        }
+        if !exerciseVocabulary.isEmpty {
+            lines.append("Exercise names the user logs (reuse verbatim): \(exerciseVocabulary.joined(separator: ", ")).")
         }
         if !userMemoryBlock.isEmpty {
             lines.append("")

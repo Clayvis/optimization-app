@@ -33,18 +33,25 @@ final class LiftService {
             throw LiftServiceError.linkedSessionUnavailable
         }
         guard !template.exercises.isEmpty,
-              template.exercises.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                  && (1...10).contains($0.targetSets) && (1...40).contains($0.targetReps) }) else {
+              template.exercises.allSatisfy({ entry in
+                  !entry.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && (1...10).contains(entry.targetSets) && (1...40).contains(entry.targetReps)
+                      && (entry.targetRepsMax.map { (entry.targetReps...40).contains($0) } ?? true) }) else {
             throw LiftServiceError.invalidPlan
         }
+        let previous = try latestCompletedExercises(before: date)
         let session = LiftSession(date: date, template: template.name)
         try modelContext.transaction {
             modelContext.insert(session)
             session.exercises = template.exercises.map { entry in
-                let exercise = LiftExercise(name: entry.name, orderIndex: entry.orderIndex)
+                // History spelling keeps prefill, progression and quick picks
+                // on one exercise ("back squat" from a plan is "Back Squat").
+                let match = previous[entry.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
+                let exercise = LiftExercise(name: match?.name ?? entry.name, orderIndex: entry.orderIndex)
+                let range = Self.progressionRange(for: entry, previous: match)
                 exercise.progressionSets = entry.targetSets
-                exercise.progressionLowerReps = entry.targetReps
-                exercise.progressionUpperReps = entry.targetReps
+                exercise.progressionLowerReps = range.lowerBound
+                exercise.progressionUpperReps = range.upperBound
                 exercise.session = session
                 return exercise
             }
@@ -56,6 +63,31 @@ final class LiftService {
         }
         logger.info("Started \(template.name, privacy: .public) with \(template.exercises.count, privacy: .public) exercises")
         return session
+    }
+
+    /// The plan's rep range when it gives one; otherwise the exercise's own
+    /// range from history when the plan's single target falls inside it (a
+    /// repeat keeps 10-15 instead of collapsing to 10-10); else the target.
+    static func progressionRange(for entry: LiftTemplateExercise, previous: LiftExercise?) -> ClosedRange<Int> {
+        if let top = entry.targetRepsMax, top > entry.targetReps { return entry.targetReps...top }
+        if let previous {
+            let lower = max(1, previous.progressionLowerReps)
+            let upper = max(lower, previous.progressionUpperReps)
+            if (lower...upper).contains(entry.targetReps) { return lower...upper }
+        }
+        return entry.targetReps...entry.targetReps
+    }
+
+    /// The newest finished-workout exercise per lowercased name, before `date`.
+    private func latestCompletedExercises(before date: Date) throws -> [String: LiftExercise] {
+        var result: [String: LiftExercise] = [:]
+        for exercise in try modelContext.fetch(FetchDescriptor<LiftExercise>()) {
+            guard let session = exercise.session, session.durationMinutes > 0, session.date < date else { continue }
+            let key = exercise.name.lowercased()
+            if let current = result[key], (current.session?.date ?? .distantPast) >= session.date { continue }
+            result[key] = exercise
+        }
+        return result
     }
 
     /// Adds a custom exercise to the session inline. Marks `isCustom = true` so
@@ -109,17 +141,38 @@ final class LiftService {
         let sessions = try modelContext.fetch(FetchDescriptor<LiftSession>(
             predicate: #Predicate { $0.durationMinutes > 0 && $0.date <= date },
             sortBy: [SortDescriptor(\.date, order: .reverse)]))
+        return Self.distinctRoutines(sessions, limit: limit)
+    }
+
+    /// From finished sessions sorted newest first: one per title and exercise
+    /// list, skipping sessions without exercises, at most `limit`.
+    static func distinctRoutines(_ sessions: [LiftSession], limit: Int) -> [LiftSession] {
         var seen = Set<String>()
         var result: [LiftSession] = []
-        for session in sessions {
+        for session in sessions where result.count < limit {
             let names = (session.exercises ?? []).sorted { $0.orderIndex < $1.orderIndex }.map(\.name)
             guard !names.isEmpty, seen.insert(([session.template] + names).joined(separator: "\u{1F}")).inserted else {
                 continue
             }
             result.append(session)
-            if result.count == limit { break }
         }
         return result
+    }
+
+    /// The routine Train offers next: among recent distinct workouts, the one
+    /// whose muscle groups were trained longest ago (RoutineRotation), from
+    /// finished sessions sorted newest first.
+    static func nextInRotation(_ sessions: [LiftSession], limit: Int = 6) -> LiftSession? {
+        let routines = distinctRoutines(sessions, limit: limit)
+        func routine(_ session: LiftSession) -> RoutineRotation.Routine {
+            RoutineRotation.Routine(date: session.date, exerciseNames: (session.exercises ?? [])
+                .filter { !($0.sets ?? []).isEmpty }.map(\.name))
+        }
+        let trained = RoutineRotation.lastTrained(sessions.prefix(40).map(routine))
+        let candidates = routines.map { session in
+            RoutineRotation.Routine(date: session.date, exerciseNames: (session.exercises ?? []).map(\.name))
+        }
+        return RoutineRotation.nextIndex(routines: candidates, lastTrained: trained).map { routines[$0] }
     }
 
     /// Exercise names with at least one logged set in a finished workout, most
@@ -167,6 +220,128 @@ final class LiftService {
             best = (value, count)
         }
         return best?.value
+    }
+
+    /// Finished-workout exercises with this name (without case) before
+    /// `date`, newest first.
+    private func completedHistory(named name: String, before date: Date) throws -> [LiftExercise] {
+        try modelContext.fetch(FetchDescriptor<LiftExercise>())
+            .filter { $0.name.caseInsensitiveCompare(name) == .orderedSame
+                && ($0.session?.durationMinutes ?? 0) > 0 && ($0.session?.date ?? .distantFuture) < date }
+            .sorted { ($0.session?.date ?? .distantPast) > ($1.session?.date ?? .distantPast) }
+    }
+
+    /// LiftExercise's model defaults: the range an exercise added by name
+    /// (New workout, the watch) has until a plan or the user sets one. Rows
+    /// from before SchemaV12 got it from the migration, and a JSON restore
+    /// gives it to rows whose export has no range.
+    static let defaultRepRange = 10...15
+
+    /// One exercise's sets and targets as ProgressionEngine reads them; nil
+    /// without a finished session or a logged set. `lightened` marks a
+    /// workout started from a plan lightened for a downgrade day
+    /// (`lightenedSessionIDs`). `unchosenRange` marks a stored 10-15 default
+    /// nobody chose (`unchosenRangeRows`); when the top set was under 10
+    /// reps it gets a range from what was logged (5 x 5 reads as 4-6,
+    /// `ProgressionEngine.derivedRange`), so the next target is not 10 reps
+    /// at the 5-rep load.
+    static func progressionSession(_ exercise: LiftExercise,
+                                   lightened: Bool = false,
+                                   unchosenRange: Bool = false) -> ProgressionEngine.ExerciseSession? {
+        guard let date = exercise.session?.date else { return nil }
+        let sets = loggedSets(exercise)
+        guard !sets.isEmpty else { return nil }
+        var range = storedRange(exercise)
+        if unchosenRange, range == defaultRepRange,
+           let derived = ProgressionEngine.derivedRange(fromSets: sets, below: defaultRepRange.lowerBound) {
+            range = derived
+        }
+        return ProgressionEngine.ExerciseSession(date: date, sets: sets, plannedSets: max(1, exercise.progressionSets),
+                                                 repsMin: range.lowerBound, repsMax: range.upperBound,
+                                                 lightened: lightened)
+    }
+
+    private static func storedRange(_ exercise: LiftExercise) -> ClosedRange<Int> {
+        let lower = max(1, exercise.progressionLowerReps)
+        return lower...max(lower, exercise.progressionUpperReps)
+    }
+
+    private static func loggedSets(_ exercise: LiftExercise) -> [ProgressionEngine.LoggedSet] {
+        (exercise.sets ?? []).map {
+            ProgressionEngine.LoggedSet(weightLbs: $0.weightLbs, reps: $0.reps, rir: $0.repsInReserve,
+                                        order: $0.orderIndex, restSeconds: $0.restSeconds)
+        }
+    }
+
+    /// Finished-workout exercises (any names, any order) whose stored range
+    /// is still the 10-15 default nobody chose
+    /// (`ProgressionEngine.unchosenDefaultRanges`): no row with that name up
+    /// to it chose a range. A plan's 10-15 (the row's session is in
+    /// `planSessionIDs`, see `planSessionIDs(modelContext:)`), or a Repeat's
+    /// 10-15 trained at 10 reps or more, is a choice that
+    /// `addCustomExercise` copies forward; a row from before SchemaV12, or
+    /// one restored from JSON, that holds 10-15 but was trained below it
+    /// (4 x 5) is not. Sets are read only for rows not added by name and
+    /// not from a plan that hold the default, the only rows whose top set
+    /// decides.
+    static func unchosenRangeRows(_ exercises: [LiftExercise],
+                                  planSessionIDs: Set<UUID> = []) -> Set<PersistentIdentifier> {
+        var result = Set<PersistentIdentifier>()
+        for rows in Dictionary(grouping: exercises, by: { $0.name.lowercased() }).values {
+            let ordered = rows.sorted { ($0.session?.date ?? .distantPast) < ($1.session?.date ?? .distantPast) }
+            let chain = ordered.map { row in
+                let range = storedRange(row)
+                let fromPlan = row.session?.sessionID.map(planSessionIDs.contains) ?? false
+                let topReps = !row.isCustom && !fromPlan && range == defaultRepRange
+                    ? ProgressionEngine.topSet(in: loggedSets(row))?.reps : nil
+                return (addedByName: row.isCustom, fromPlan: fromPlan, range: range, topReps: topReps)
+            }
+            let unchosen = ProgressionEngine.unchosenDefaultRanges(chain, defaultRange: defaultRepRange)
+            for (row, isUnchosen) in zip(ordered, unchosen) where isUnchosen { result.insert(row.persistentModelID) }
+        }
+        return result
+    }
+
+    /// Session IDs of workouts started from any coach or planner plan (a
+    /// PrescribedWorkout linked to the session). A plan's rep range is a
+    /// choice even when its first session missed the bottom of it
+    /// (`unchosenRangeRows`). Reads the stored `sessionUUIDString`, which
+    /// SwiftData can filter on.
+    static func planSessionIDs(modelContext: ModelContext) -> Set<UUID> {
+        let started = modelContext.fetchOrEmpty(FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.sessionUUIDString != nil }))
+        return Set(started.compactMap(\.sessionUUID))
+    }
+
+    /// Session IDs of workouts started from a plan built on a downgrade day
+    /// (the plan's recorded verdict), whose loads were lightened to 70%,
+    /// from plans for `start` or later. Progression does not treat those
+    /// sessions as the new baseline. The predicate reads the stored
+    /// `sessionUUIDString`: SwiftData cannot read the computed `sessionUUID`
+    /// in a predicate and stops the app.
+    static func lightenedSessionIDs(modelContext: ModelContext, since start: Date = .distantPast) -> Set<UUID> {
+        let started = modelContext.fetchOrEmpty(FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.sessionUUIDString != nil && $0.forDate >= start }))
+        return Set(started.compactMap { prescription in
+            WorkoutPlan.Template.read(prescription.template).generatedWith?.recovery == TrainingReadiness.downgrade.rawValue
+                ? prescription.sessionUUID : nil
+        })
+    }
+
+    /// Today's verdict as recorded on today's plan (its `generatedWith`
+    /// fingerprint), normal without one. The watch has no recovery gate, so
+    /// its set prefill reads the verdict the phone planned with.
+    static func plannedReadiness(on date: Date, modelContext: ModelContext) -> TrainingReadiness {
+        let calendar = UserCalendar.current(modelContext: modelContext)
+        let day = calendar.startOfDay(for: date)
+        let next = calendar.date(byAdding: .day, value: 1, to: day) ?? date
+        var descriptor = FetchDescriptor<PrescribedWorkout>(
+            predicate: #Predicate { $0.forDate >= day && $0.forDate < next },
+            sortBy: [SortDescriptor(\.generatedAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        guard let plan = modelContext.fetchFirstOrNil(descriptor),
+              let recorded = WorkoutPlan.Template.read(plan.template).generatedWith?.recovery else { return .normal }
+        return TrainingReadiness(rawValue: recorded) ?? .normal
     }
 
     /// The newest finished-workout exercise with this name, compared without case.
@@ -229,74 +404,159 @@ final class LiftService {
         }
     }
 
+    /// Removes a logged set from an unfinished workout (the watch's Undo, an
+    /// explicit user action). Later sets keep their order.
+    /// Throws when the workout already finished, the set is not in it, or the
+    /// save fails.
+    func deleteSet(_ set: LiftSet, in session: LiftSession) throws {
+        guard session.durationMinutes == 0 else { throw LiftServiceError.sessionFinished }
+        guard let exercise = (session.exercises ?? []).first(where: { ($0.sets ?? []).contains(where: { $0 === set }) }) else {
+            throw LiftServiceError.setNotFound
+        }
+        try modelContext.transaction {
+            exercise.sets = (exercise.sets ?? []).filter { $0 !== set }
+            modelContext.delete(set)
+            try modelContext.save()
+        }
+    }
+
+    /// Discards an unfinished workout the user chose not to keep (the watch's
+    /// Discard, confirmed by the user): the session and its sets are removed
+    /// and a coach plan it was started from goes back to suggested, so it can
+    /// be started again. A finished workout is never discarded.
+    /// Throws `sessionFinished` for a finished workout, or the save error.
+    func discardSession(_ session: LiftSession) throws {
+        guard session.durationMinutes == 0 else { throw LiftServiceError.sessionFinished }
+        let prescriptions = try modelContext.fetch(FetchDescriptor<PrescribedWorkout>())
+        let title = session.template
+        try modelContext.transaction {
+            if let id = session.sessionID {
+                for prescription in prescriptions where prescription.sessionUUID == id {
+                    prescription.sessionUUID = nil
+                    prescription.status = .suggested
+                }
+            }
+            modelContext.delete(session)
+            try modelContext.save()
+        }
+        logger.info("Discarded an unfinished \(title, privacy: .public) workout at the user's request")
+    }
+
     private func validateSet(weightLbs: Double, reps: Int, restSeconds: Int?, rir: Int?) throws {
         guard weightLbs.isFinite, (0...10_000).contains(weightLbs), (1...1_000).contains(reps),
               restSeconds.map({ (0...3_600).contains($0) }) ?? true,
               rir.map({ (0...10).contains($0) }) ?? true else { throw LiftServiceError.invalidSet }
     }
 
-    /// Prefills the last set in this session, then the latest completed session
-    /// for this exercise, then the exercise target. Never treats a suggested set
-    /// as performed. Throws fetch errors rather than hiding missing history.
-    func suggestedSet(for exercise: LiftExercise, target: LiftTemplateExercise? = nil, before date: Date = Date()) throws -> LiftSetDraft {
+    /// Prefills the last set in this session; then today's plan load when the
+    /// plan gives one (plans are built from the same history and already
+    /// lightened on a downgrade day); then the next target from finished
+    /// sessions of this exercise (ProgressionEngine; names compared without
+    /// case; `readiness` holds an increase on a downgrade or rest day, and a
+    /// lightened downgrade-day session is not the baseline); then the
+    /// exercise target. Never treats a suggested set as performed. Throws
+    /// fetch errors rather than hiding missing history.
+    func suggestedSet(for exercise: LiftExercise,
+                      target: LiftTemplateExercise? = nil,
+                      before date: Date = Date(),
+                      readiness: TrainingReadiness = .normal) throws -> LiftSetDraft {
         if let previous = (exercise.sets ?? []).max(by: { $0.orderIndex < $1.orderIndex }) {
             return LiftSetDraft(set: previous, source: "Last set")
         }
-        let name = exercise.name
-        let matches = try modelContext.fetch(FetchDescriptor<LiftExercise>(predicate: #Predicate { $0.name == name }))
-        let history = matches.filter { ($0.session?.durationMinutes ?? 0) > 0 && ($0.session?.date ?? .distantFuture) < date }
-            .sorted { ($0.session?.date ?? .distantPast) > ($1.session?.date ?? .distantPast) }
-        for previousExercise in history {
-            if let previous = (previousExercise.sets ?? []).max(by: { $0.orderIndex < $1.orderIndex }) {
-                return LiftSetDraft(set: previous, source: "Previous workout")
-            }
+        if let target, let weight = target.suggestedWeightLbs {
+            return LiftSetDraft(weightLbs: weight, reps: max(1, exercise.progressionLowerReps),
+                                restSeconds: target.restSeconds ?? 120, repsInReserve: nil,
+                                source: target.note ?? "Coach suggestion · review the load")
         }
-        return LiftSetDraft(weightLbs: target?.suggestedWeightLbs ?? 0, reps: max(1, exercise.progressionLowerReps),
+        let lightened = Self.lightenedSessionIDs(modelContext: modelContext)
+        let rows = try completedHistory(named: exercise.name, before: date)
+        let unchosen = Self.unchosenRangeRows(rows, planSessionIDs: Self.planSessionIDs(modelContext: modelContext))
+        // The whole history: the engine leaves lightened sessions out before
+        // it keeps the newest few.
+        let history = rows.compactMap { row in
+            Self.progressionSession(row, lightened: row.session?.sessionID.map(lightened.contains) ?? false,
+                                    unchosenRange: unchosen.contains(row.persistentModelID))
+        }
+        if let next = ProgressionEngine.nextTarget(history: history,
+                                                   muscleGroup: MuscleGroup.classify(exercise.name),
+                                                   readiness: readiness) {
+            return LiftSetDraft(weightLbs: next.weightLbs, reps: next.reps, restSeconds: next.restSeconds ?? 0,
+                                repsInReserve: next.rir, source: next.sourceText)
+        }
+        return LiftSetDraft(weightLbs: 0, reps: max(1, exercise.progressionLowerReps),
                             restSeconds: target?.restSeconds ?? 120, repsInReserve: nil,
-                            source: target?.suggestedWeightLbs == nil ? "Plan target · enter your weight" : "Coach suggestion · review the load")
+                            source: "Plan target · enter your weight")
     }
 
     /// Closes the session, recomputing totalVolumeLbs and writing duration/avgHR.
     /// HealthKit write is dispatched fire-and-forget via SessionLifecycleService;
     /// HK failures never propagate here so the UI can update cleanly.
+    ///
+    /// With `effort` (the phone and watch end flows), the session's
+    /// WorkoutEffortRecord is saved with it, the user's rating goes to Health
+    /// with the workout, and the returned task then reads the session's heart
+    /// rate from Health and stores the real average in `avgHR` (it never waits
+    /// on Health first). The watch passes the heart rate it measured live and
+    /// its HKWorkout's UUID, which also goes on the ledger event.
+    /// Tests await the task; production ignores it.
+    @discardableResult
     func endSession(_ session: LiftSession,
                     durationMinutes: Int,
                     avgHR: Int? = nil,
-                    estimatedCalories: Double? = nil) throws {
+                    estimatedCalories: Double? = nil,
+                    effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
         guard durationMinutes > 0 else { throw LiftServiceError.invalidSet }
-        guard session.durationMinutes == 0 else { return }
+        guard session.durationMinutes == 0 else { return nil }
         let prescriptions = try modelContext.fetch(FetchDescriptor<PrescribedWorkout>())
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone.current
         let day = cal.startOfDay(for: session.date)
+        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
+        let recorder = SessionEffortRecorder(modelContext: modelContext, healthKit: healthKit)
+        var window: SessionEffortWindow?
         try modelContext.transaction {
             session.totalVolumeLbs = LiftService.totalVolume(session: session)
             session.durationMinutes = durationMinutes
-            session.avgHR = avgHR
+            session.avgHR = avgHR ?? effort?.measuredHeartRate?.averageBPM
             if let id = session.sessionID {
                 for prescription in prescriptions where prescription.sessionUUID == id {
                     prescription.status = .completed
                 }
             }
-            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift))
+            if effort != nil, session.sessionID == nil {
+                // Rows from before SchemaV13 get an identity so the record can point at them.
+                session.sessionID = UUID()
+            }
+            modelContext.insert(WorkoutEvent(date: day, completed: true, source: .lift, sourceID: session.sessionID,
+                                             hkWorkoutUUID: effort?.hkWorkoutUUID))
+            if let effort, let ref = session.sessionID?.uuidString {
+                let sessionWindow = SessionEffortWindow(activity: .lift, title: session.template,
+                                                        start: session.date, end: end, sessionRef: ref)
+                recorder.recordEnd(sessionWindow, input: effort)
+                window = sessionWindow
+            }
             try modelContext.save()
         }
         CompletionHistoryWriter.record(domain: .workout, at: session.date, modelContext: modelContext)
         logger.info("Ended \(session.template, privacy: .public) volume=\(session.totalVolumeLbs, privacy: .public) lbs duration=\(durationMinutes, privacy: .public) min")
 
-        let end = session.date.addingTimeInterval(TimeInterval(durationMinutes * 60))
         SessionLifecycleService.shared.dispatchHealthKitWorkout(
             activityType: .functionalStrengthTraining,
             start: session.date,
             end: end,
             totalEnergyKcal: estimatedCalories,
             totalDistanceMeters: nil,
+            userEffort: effort?.userEffort,
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
         #if os(iOS)
         WorkoutLiveActivityController.dismissAllSync()
         #endif
+        guard let effort, let window else { return nil }
+        return recorder.enrichLater(window, input: effort) { heartRate in
+            if let average = heartRate.averageBPM { session.avgHR = average }
+        }
     }
 
     /// Pure volume aggregator: sum of (weightLbs * reps) across all sets in all exercises.

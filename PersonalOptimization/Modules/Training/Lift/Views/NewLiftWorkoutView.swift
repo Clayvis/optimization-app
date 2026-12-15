@@ -3,7 +3,8 @@ import SwiftData
 
 /// Start screen for lifting when workouts change day to day: build one as
 /// you go, repeat a recent workout under its real name, or open today's
-/// coach plan. Replaces the fixed "Lift A" / "My Workout" entry points.
+/// plan (the coach's, or one built from history). Replaces the fixed
+/// "Lift A" / "My Workout" entry points.
 struct NewLiftWorkoutView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
@@ -18,7 +19,7 @@ struct NewLiftWorkoutView: View {
         return trimmed.isEmpty ? LiftService.freestyleName : trimmed
     }
 
-    /// Today's coach lift plan while it is still open, matching the card's day rule.
+    /// Today's lift plan while it is still open, matching the card's day rule.
     private var todaysLiftPlan: PrescribedWorkout? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone.current
@@ -33,7 +34,7 @@ struct NewLiftWorkoutView: View {
                 ErrorBanner(message: loadError) { self.loadError = nil }
             }
             if let plan = todaysLiftPlan {
-                Section("Today's coach plan") {
+                Section("Today's plan") {
                     NavigationLink {
                         SuggestedWorkoutDestination(prescription: plan)
                     } label: {
@@ -75,6 +76,7 @@ struct NewLiftWorkoutView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("New workout")
         .scrollContentBackground(.hidden)
         .background(DojoBackground())

@@ -9,6 +9,13 @@ enum NotificationIdentifier {
     static let fastEndCategory = "fast.end"
     static let hydrationCategory = "hydration"
     static let learningCategory = "learning"
+    // Reminders the user turns on in Settings (HabitReminderPlan). Separate
+    // categories so the live-status cleanup of the old habit reminders never
+    // removes them.
+    static let reminderFastStartCategory = "reminder.fast.start"
+    static let reminderFastEndCategory = "reminder.fast.end"
+    static let reminderWorkoutCategory = "reminder.workout"
+    static let routeKey = "route"
 
     static let actionLog8oz = "log_8oz"
     static let actionLog16oz = "log_16oz"
@@ -195,7 +202,28 @@ final class NotificationService {
             options: []
         )
 
-        center.setNotificationCategories([hydration, fastStart, fastEnd, learning])
+        // Fast end asks for a water log, so it carries the same buttons.
+        let reminderFastEnd = UNNotificationCategory(
+            identifier: NotificationIdentifier.reminderFastEndCategory,
+            actions: [log8, log16, log24, log32, skip],
+            intentIdentifiers: [],
+            options: []
+        )
+        let reminderFastStart = UNNotificationCategory(
+            identifier: NotificationIdentifier.reminderFastStartCategory,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+        let reminderWorkout = UNNotificationCategory(
+            identifier: NotificationIdentifier.reminderWorkoutCategory,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        center.setNotificationCategories([hydration, fastStart, fastEnd, learning,
+                                          reminderFastStart, reminderFastEnd, reminderWorkout])
     }
 
     // MARK: - Trigger + identifier helpers
@@ -244,13 +272,15 @@ final class NotificationService {
         body: String,
         category: String,
         fireDate: Date,
-        timezone: TimeZone
+        timezone: TimeZone,
+        route: String? = nil
     ) -> sending UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.categoryIdentifier = category
         content.sound = .default
+        if let route { content.userInfo = [NotificationIdentifier.routeKey: route] }
         return UNNotificationRequest(
             identifier: id,
             content: content,
@@ -350,6 +380,70 @@ final class NotificationService {
         )
         if !usesLiveStatus { try await center.add(request) }
         return id
+    }
+
+    // MARK: - Reminders the user turned on
+
+    static func category(for kind: HabitReminderPlan.Kind) -> String {
+        switch kind {
+        case .fastStart: return NotificationIdentifier.reminderFastStartCategory
+        case .fastEnd: return NotificationIdentifier.reminderFastEndCategory
+        case .workoutReview: return NotificationIdentifier.reminderWorkoutCategory
+        }
+    }
+
+    /// Replaces every pending "reminder." request with `reminders`. Not gated
+    /// by the live status: the user asked for these in Settings, and an empty
+    /// list clears them when every switch is off.
+    func replaceHabitReminders(_ reminders: [HabitReminderPlan.Reminder], timezone: TimeZone) async {
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter {
+            $0.hasPrefix(HabitReminderPlan.identifierPrefix)
+        })
+        for reminder in reminders {
+            let request = Self.makeRequest(
+                id: reminder.identifier(timezone: timezone),
+                title: reminder.title,
+                body: reminder.body,
+                category: Self.category(for: reminder.kind),
+                fireDate: reminder.fireDate,
+                timezone: timezone,
+                route: reminder.route
+            )
+            do {
+                try await center.add(request)
+            } catch {
+                logger.warning("Reminder add failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Posts a workout alert now. Not gated by the live status: the user
+    /// turned Workout detection on in Settings.
+    func postNow(_ nudge: WorkoutNudgePlan.Nudge) async {
+        let request = Self.makeImmediateRequest(id: nudge.identifier, title: nudge.title,
+                                                body: nudge.body, route: nudge.route)
+        do {
+            try await center.add(request)
+        } catch {
+            logger.warning("Workout alert add failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Same as `makeRequest`, with no trigger so it is delivered right away.
+    nonisolated private static func makeImmediateRequest(
+        id: String,
+        title: String,
+        body: String,
+        route: String
+    ) -> sending UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = WorkoutNudgePlan.category
+        content.sound = .default
+        content.userInfo = [NotificationIdentifier.routeKey: route]
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
     }
 
     /// Remove previously scheduled habit reminders after upgrading to status.

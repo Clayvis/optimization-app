@@ -4,7 +4,9 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    # claude/** lets an agent branch prove itself on CI before it reaches main
+    # (and, through main, Xcode Cloud and TestFlight).
+    branches: [main, 'claude/**']
   workflow_dispatch:
 
 # A newer push supersedes an older run for the same PR/branch. This avoids
@@ -18,19 +20,32 @@ permissions:
 
 jobs:
   test:
-    name: Build and test
-    runs-on: macos-26
-    timeout-minutes: 45
+    name: Build and test (${{ matrix.device }})
+    # Xcode 27 lives on its own image; macos-26 has no Xcode 27. Building with
+    # the iOS 27.x SDK is what lets the app resize on the iPhone Duo's inner
+    # display, so CI compiles and tests with the same SDK the app ships with.
+    runs-on: xcode-27
+    # Xcode 27 runs took 31 to 44 minutes and one was cut off at 45, so leave room.
+    timeout-minutes: 75
+    # The same tests on a regular iPhone and on the iPhone Duo, whose inner
+    # display is the first regular-width iPhone layout. The two run side by
+    # side; one failing doesn't stop the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ['iPhone 18 Pro', 'iPhone Duo']
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      # project.yml declares Xcode 26.4. Pin the runner instead of accepting
-      # macos-26's moving default, which is currently newer than the project.
-      - name: Select Xcode 26.4.1
+      # The app is built and type-checked with Xcode 27.2 (iOS 27.2 SDK).
+      # Pin it: the image's default is 27.1. project.yml's xcodeVersion only
+      # stamps the generated project and is not what selects the toolchain.
+      - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.4.1.app
+          sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
+          command -v xcbeautify >/dev/null 2>&1 || brew install xcbeautify
 
       - name: Run repository guards
         run: |
@@ -40,6 +55,8 @@ jobs:
       # Xcode Cloud consumes the checked-in project. Build it before XcodeGen
       # can repair stale or missing file references in CI.
       - name: Build checked-in Release configuration
+        # Device independent, so it runs once.
+        if: matrix.device == 'iPhone 18 Pro'
         run: |
           set -o pipefail
           xcodebuild build \
@@ -64,7 +81,7 @@ jobs:
           xcodebuild test \
             -project PersonalOptimization.xcodeproj \
             -scheme PersonalOptimization \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.4.1' \
+            -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=27.2" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/PersonalOptimization.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -72,14 +89,114 @@ jobs:
             | tee "$RUNNER_TEMP/xcodebuild.log" \
             | xcbeautify --renderer github-actions
 
+      # The log shows only a failed test's name. Print each failure's message,
+      # location and the test's last steps from the result bundle, so a
+      # failure can be diagnosed without downloading the artifact.
+      - name: Print test failure details
+        if: failure()
+        run: |
+          RESULT="$RUNNER_TEMP/PersonalOptimization.xcresult"
+          test -d "$RESULT" || exit 0
+          xcrun xcresulttool get test-results summary --path "$RESULT" --compact > "$RUNNER_TEMP/summary.json" || exit 0
+          python3 - "$RUNNER_TEMP/summary.json" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1]))
+          for failure in summary.get("testFailures", []):
+              print(f"::group::{failure.get('testIdentifierString') or failure.get('testName')}")
+              print(failure.get("failureText", ""))
+              print("::endgroup::")
+          PY
+          xcrun xcresulttool get test-results tests --path "$RESULT" --compact > "$RUNNER_TEMP/tests.json" || exit 0
+          python3 - "$RUNNER_TEMP/tests.json" > "$RUNNER_TEMP/failed-ids.txt" <<'PY'
+          import json, sys
+          def walk(node):
+              if node.get("nodeType") == "Test Case" and node.get("result") == "Failed" and node.get("nodeIdentifier"):
+                  print(node["nodeIdentifier"])
+              for child in node.get("children", []):
+                  walk(child)
+          for root in json.load(open(sys.argv[1])).get("testNodes", []):
+              walk(root)
+          PY
+          while read -r ID; do
+            echo "::group::Steps of $ID"
+            xcrun xcresulttool get test-results activities --path "$RESULT" --test-id "$ID" --compact > "$RUNNER_TEMP/activities.json" || { echo "::endgroup::"; continue; }
+            python3 - "$RUNNER_TEMP/activities.json" <<'PY'
+          import json, sys
+          lines = []
+          def walk(node, depth):
+              title = node.get("title")
+              if title:
+                  lines.append("  " * depth + title)
+              for child in node.get("childActivities", []):
+                  walk(child, depth + 1)
+          for run in json.load(open(sys.argv[1])).get("testRuns", []):
+              for activity in run.get("activities", []):
+                  walk(activity, 0)
+          print("\n".join(lines[-60:]))
+          PY
+            echo "::endgroup::"
+            # A UI query that times out makes XCTest attach a spindump of the app. The result
+            # bundle can't always be downloaded, so print the app's main thread from it here.
+            ATTACH="$RUNNER_TEMP/attachments-$(echo "$ID" | tr -c 'A-Za-z0-9' '_')"
+            mkdir -p "$ATTACH"
+            if xcrun xcresulttool export attachments --path "$RESULT" --output-path "$ATTACH" --test-id "$ID" > /dev/null 2>&1; then
+              echo "::group::Spindump of $ID (app main thread)"
+              python3 - "$ATTACH" <<'PY'
+          import os, re, sys
+          root = sys.argv[1]
+          found = False
+          for name in sorted(os.listdir(root)):
+              path = os.path.join(root, name)
+              if name == "manifest.json" or not os.path.isfile(path):
+                  continue
+              data = open(path, "rb").read()
+              if b"Thread 0x" not in data or b"PersonalOptimization" not in data:
+                  continue
+              found = True
+              text = data.decode("utf-8", "replace").splitlines()
+              print(f"From {name}, {len(text)} lines")
+              start = next((i for i, line in enumerate(text)
+                            if re.match(r"\s*Process:\s+PersonalOptimization\b", line)), None)
+              if start is None:
+                  print("\n".join(text[:150]))
+                  continue
+              end = next((i for i in range(start + 1, len(text))
+                          if re.match(r"\s*Process:\s", text[i])), len(text))
+              block = text[start:end]
+              main = next((i for i, line in enumerate(block)
+                           if "Thread 0x" in line and "com.apple.main-thread" in line), None)
+              if main is None:
+                  print("\n".join(block[:150]))
+                  continue
+              stop = next((i for i in range(main + 1, len(block))
+                           if re.match(r"\s*Thread 0x", block[i])), len(block))
+              print("\n".join(block[:12]))
+              print("...")
+              print("\n".join(block[main:min(stop, main + 160)]))
+          if not found:
+              print("No spindump attachment for this test.")
+          PY
+              echo "::endgroup::"
+            fi
+          done < "$RUNNER_TEMP/failed-ids.txt"
+
       - name: Enforce zero-warning policy
         if: always()
         run: |
           WARNINGS=""
-          if test -f "$RUNNER_TEMP/xcodebuild.log"; then
-            WARNINGS=$(grep -E '(^|[[:space:]])warning:' "$RUNNER_TEMP/xcodebuild.log" \
-              | grep -v 'appintentsmetadataprocessor.*Metadata extraction skipped. No AppIntents.framework dependency found.' || true)
-          fi
+          # Both logs: the Release build is what Xcode Cloud archives.
+          # The App Intents notice is informational; Xcode 26 wrote "skipped. No
+          # AppIntents", Xcode 27 writes "skipped, no AppIntents", so match both.
+          # The iOS 27.2 simulator makes XCTest log "Invalid frame dimension" while the keyboard
+          # opens in the onboarding smoke test. It is a test-runner notice, not a build warning,
+          # and no app layout was found to cause it, so that one line for that one test is skipped.
+          for LOG in "$RUNNER_TEMP/xcodebuild.log" "$RUNNER_TEMP/release-xcodebuild.log"; do
+            if test -f "$LOG"; then
+              WARNINGS="$WARNINGS$(grep -E '(^|[[:space:]])warning:' "$LOG" \
+                | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' \
+                | grep -v -F 'testFirstLaunchQuickProfileSetsTodaysWorkoutGoal] : Invalid frame dimension (negative or non-finite).' || true)"
+            fi
+          done
           if test -n "$WARNINGS"; then
             echo "$WARNINGS"
             echo '::error::Build produced warnings. This repository enforces a zero-warning policy.'
@@ -90,7 +207,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: PersonalOptimization-test-results
+          name: PersonalOptimization-test-results-${{ matrix.device }}
           path: |
             ${{ runner.temp }}/PersonalOptimization.xcresult
             ${{ runner.temp }}/xcodebuild.log

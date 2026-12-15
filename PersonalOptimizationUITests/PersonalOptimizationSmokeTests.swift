@@ -36,6 +36,36 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Time anchors"].waitForExistence(timeout: 5))
     }
 
+    /// Saving time anchors over a seeded week asks whether to re-apply it.
+    /// "Save anchors only" is a real choice, not the dialog's cancel button,
+    /// which a popover presentation (unfolded iPhone Duo, newer iPhones) hides.
+    func test_timeAnchorsSaveOnlyIsOfferedAndKeepsTheAnchors() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Dojo"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Dojo"].tap()
+        let advancedSetup = app.buttons["dojo.advancedSetup"]
+        XCTAssertTrue(waitUntilHittable(advancedSetup, timeout: 15))
+        advancedSetup.tap()
+        let timeAnchors = app.staticTexts["Time anchors"]
+        XCTAssertTrue(waitUntilHittable(timeAnchors))
+        timeAnchors.tap()
+        XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
+        // The form creates rows only near the viewport; Save sits near the end.
+        let save = app.buttons["Save anchors"]
+        for _ in 0..<8 where !(save.exists && save.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(save), "Save anchors is on screen")
+        save.tap()
+        let saveOnly = app.buttons["Save anchors only"]
+        XCTAssertTrue(waitUntilHittable(saveOnly), "The re-apply prompt offers saving the anchors only")
+        saveOnly.tap()
+        let feedback = app.staticTexts["Anchors saved."]
+        for _ in 0..<3 where !feedback.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(feedback.exists, "The anchors stay saved without a re-apply")
+    }
+
     func testQuickWaterLogShowsConfirmation() {
         continueAfterFailure = false
         let app = launchApp()
@@ -75,8 +105,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testNutritionFirstFoodLogsFromTodayWithoutSetup() {
         continueAfterFailure = false
         let app = launchApp()
-        // A plain-styled NavigationLink row is exposed as a cell, not a button,
-        // and a lazy List only instantiates it once it is near the viewport.
+        // Match the card by identifier whatever element type it is exposed as,
+        // scrolling in case it is not near the viewport yet.
         XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15))
         let card = app.descendants(matching: .any).matching(identifier: "today.nutritionCard").firstMatch
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
@@ -176,8 +206,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         next.tap()
         XCTAssertTrue(app.staticTexts["Error: Enter your height using the selected units."].waitForExistence(timeout: 5))
         app.buttons["Dismiss error"].tap()
+        // The banner's removal reflows the form. Typing while that and the keyboard are both
+        // still moving made XCTest log "Invalid frame dimension" on iOS 27, which trips the
+        // zero-warning gate, so let each settle first.
+        XCTAssertTrue(app.buttons["Dismiss error"].waitForNonExistence(timeout: 5))
         let name = app.textFields["onboarding.name"]
         name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         name.typeText("Alex")
         app.toolbars.buttons["Done"].tap()
         let height = app.textFields["onboarding.height"]
@@ -285,7 +320,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let end = app.buttons["End workout"]
         for _ in 0..<6 where !(end.exists && end.isHittable) { app.swipeUp() }
         end.tap()
-        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 10), "Ending returns to the start screen")
+        // Ending waits on a Health read and on Live Activities closing before it dismisses, which
+        // took over 10 s once on a loaded CI simulator (passed the two runs before), so allow 30.
+        // On a miss the message carries the screen's elements, since CI can't fetch the result bundle.
+        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 30),
+                      "Ending returns to the start screen. Screen now:\n\(app.debugDescription)")
         app.navigationBars["New workout"].buttons.element(boundBy: 0).tap()
         let repeatTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull day")).firstMatch
         XCTAssertTrue(repeatTile.waitForExistence(timeout: 10), "The finished workout is offered by its own name")
@@ -361,7 +400,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10))
         capture("Copy meal preview", app: app)
         app.buttons["Cancel"].tap()
-        XCTAssertFalse(app.staticTexts["Test oats"].exists, "Cancel does not append food")
+        // Wait out the sheet's closing animation; checking at once read the preview's own row.
+        XCTAssertTrue(app.staticTexts["Test oats"].waitForNonExistence(timeout: 5), "Cancel does not append food")
         app.buttons["nutrition.copyYesterday"].tap()
         app.buttons["nutrition.mealAction.confirm"].tap()
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10), "Confirm appends the copied food")
@@ -412,8 +452,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["lift.editSet"].firstMatch.waitForExistence(timeout: 10), "The logged set is listed and editable")
     }
 
-    /// Today shows the same card inside a List; its destination is hosted on
-    /// the List, so Review must still open the plan from there.
+    /// Today shows the same card inside its plan section; Today hosts the
+    /// destination itself, so Review must still open the plan from there.
     func test_suggestedLiftOpensFromToday() {
         continueAfterFailure = false
         let app = XCUIApplication()

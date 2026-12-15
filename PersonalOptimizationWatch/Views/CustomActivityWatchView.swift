@@ -3,95 +3,68 @@ import SwiftData
 import WatchKit
 import HealthKit
 
-/// Watch live session for a user-defined activity template (Running, HIIT,
-/// Yoga, etc). Mirrors the LiftWatchView pattern: live HR/kcal/elapsed at
-/// the top, in-session controls, end button persists into
-/// `CustomActivitySession` + writes the workout-event ledger.
-@MainActor
+#if os(watchOS)
+
+/// A user-defined activity (Running, HIIT, Yoga...) on the watch. The Health
+/// workout type comes from `WorkoutMetrics.hkActivityType(forTemplateNamed:)`,
+/// the same mapping the phone uses. End saves the session with the measured
+/// average heart rate, energy and (when tracked) distance, then asks for effort.
 struct CustomActivityWatchView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.isLuminanceReduced) private var dimmed
     let template: CustomActivityTemplate
+    let resume: CustomActivitySession?
+    let onClose: () -> Void
 
+    @State private var flow: WatchWorkoutFlow
     @State private var session: CustomActivitySession?
     @State private var service: CustomActivityService?
-    @State private var startedAt = Date()
-    @State private var live = LiveWorkoutSessionService.shared
-    @State private var distanceMeters: Double = 0
     @State private var intensity: String = "moderate"
-    @State private var isSaving = false
-    @State private var errorMessage: String?
-    @State private var finishedSummary: LiveSessionSummary?
-    @State private var finishedMinutes: Int?
+    @State private var didBegin = false
 
-    var body: some View {
-        Group {
-            if let session, let service {
-                content(session: session, service: service)
-            } else if let errorMessage {
-                VStack {
-                    Text(errorMessage).font(.caption)
-                    Button("Retry start") { start() }
-                }
-            } else {
-                ProgressView().task { start() }
-            }
-        }
-        .navigationTitle(template.name)
-        .foregroundStyle(dimmed ? .secondary : .primary)
-        .animation(.easeInOut(duration: 0.5), value: dimmed)
+    init(template: CustomActivityTemplate, resume: CustomActivitySession?, onClose: @escaping () -> Void) {
+        self.template = template
+        self.resume = resume
+        self.onClose = onClose
+        let activityType = WorkoutMetrics.hkActivityType(forTemplateNamed: template.name)
+        _flow = State(initialValue: WatchWorkoutFlow(kind: .custom,
+                                                     title: template.name,
+                                                     activityType: activityType,
+                                                     locationType: WorkoutMetrics.isOutdoor(activityType) ? .outdoor : .indoor))
     }
 
-    @ViewBuilder
+    var body: some View {
+        WorkoutStageContainer(flow: flow,
+                              onRetry: { Task { await begin(withHealth: true) } },
+                              onStartWithoutHealth: { Task { await begin(withHealth: false) } },
+                              onCancel: onClose,
+                              onRate: { await flow.rate($0, modelContext: modelContext) },
+                              onFinished: onClose) {
+            if let session, let service {
+                content(session: session, service: service)
+            } else {
+                ProgressView()
+            }
+        }
+        .foregroundStyle(dimmed ? .secondary : .primary)
+        .task {
+            guard !didBegin else { return }
+            didBegin = true
+            await beginOrAttach()
+        }
+    }
+
     private func content(session: CustomActivitySession, service: CustomActivityService) -> some View {
         ScrollView {
             VStack(spacing: 8) {
-                if let errorMessage {
-                    Text(errorMessage).font(.caption2).foregroundStyle(.orange)
+                WorkoutStatsHeader(flow: flow)
+                if template.trackDistance && flow.isRecordingHealth {
+                    Text("\(Int(LiveWorkoutSessionService.shared.distanceMeters)) m")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Distance")
+                        .accessibilityValue("\(Int(LiveWorkoutSessionService.shared.distanceMeters)) meters")
                 }
-                if live.isActive {
-                    HStack(spacing: 6) {
-                        Label("\(Int(live.heartRate))", systemImage: "heart.fill")
-                            .foregroundStyle(.red)
-                            .font(.caption2.monospacedDigit())
-                            .accessibilityHidden(true)
-                        Spacer()
-                        Label("\(Int(live.activeCaloriesKcal))", systemImage: "flame.fill")
-                            .foregroundStyle(.orange)
-                            .font(.caption2.monospacedDigit())
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
-                    .background(Color.gray.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(localized:
-                        "Heart rate \(Int(live.heartRate)), \(Int(live.activeCaloriesKcal)) calories burned"
-                    ))
-                }
-
-                // V11 always-on polish: 60s tick when dimmed, 1Hz otherwise.
-                TimelineView(.periodic(from: .now, by: dimmed ? 60 : 1)) { context in
-                    Text(formatDuration(context.date.timeIntervalSince(startedAt)))
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                        .accessibilityLabel(String(localized: "Elapsed time"))
-                        .accessibilityValue(formatDuration(context.date.timeIntervalSince(startedAt)))
-                }
-
-                if template.trackDistance {
-                    HStack {
-                        Text("\(Int(live.distanceMeters)) m")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(String(localized: "Distance"))
-                            .accessibilityValue(String(localized: "\(Int(live.distanceMeters)) meters"))
-                        Spacer()
-                    }
-                }
-
                 Picker("Intensity", selection: $intensity) {
                     Text("Easy").tag("easy")
                     Text("Moderate").tag("moderate")
@@ -99,104 +72,65 @@ struct CustomActivityWatchView: View {
                 }
                 .pickerStyle(.navigationLink)
                 .font(.caption2)
-                .accessibilityLabel(String(localized: "Workout intensity"))
+                .accessibilityLabel("Workout intensity")
                 .accessibilityValue(intensity)
-                .accessibilityHint(String(localized: "Choose easy, moderate, or hard effort"))
-
-                Button {
-                    guard !isSaving else { return }
-                    isSaving = true
-                    Task { await end(service: service, session: session) }
-                } label: {
-                    Label(isSaving ? "Saving" : "Finish & save", systemImage: "checkmark.circle")
-                }
-                .disabled(isSaving)
-                .accessibilityLabel(String(localized: "End \(template.name) session"))
-                .accessibilityHint(String(localized: "Saves the session and returns home"))
+                WorkoutControls(flow: flow,
+                                onEnd: { Task { await end(session: session, service: service) } },
+                                onDiscard: { Task { await discard(session: session, service: service) } })
             }
             .padding(.horizontal, 4)
         }
     }
 
-    private func start() {
-        let svc = CustomActivityService(modelContext: modelContext)
-        do {
-            let active = try svc.startSession(for: template)
-            session = active
+    /// A reopened unfinished activity attaches to the recovered workout
+    /// (still recording, or ended and restored after a relaunch) under the
+    /// stored context's id, the ledger and presence id it started with;
+    /// starting would record a second Health workout and replace the result.
+    private func beginOrAttach() async {
+        let live = LiveWorkoutSessionService.shared
+        if let resume, resume.durationMinutes == 0, live.hasAttachableWorkout {
+            session = resume
+            service = CustomActivityService(modelContext: modelContext,
+                                            timezone: UserCalendar.timezone(modelContext: modelContext))
+            flow.attach(workoutID: live.context?.workoutID ?? UUID(), start: resume.date)
+            return
+        }
+        await begin(withHealth: true)
+    }
+
+    private func begin(withHealth: Bool) async {
+        await flow.start(withHealth: withHealth, modelContext: modelContext) {
+            let svc = CustomActivityService(modelContext: modelContext,
+                                            timezone: UserCalendar.timezone(modelContext: modelContext))
+            let created = try svc.startSession(for: template)
+            session = created
             service = svc
-            startedAt = active.date
-            errorMessage = nil
-            if !live.isActive {
-                do { try live.start(activityType: hkActivityType, locationType: locationType) }
-                catch { errorMessage = "Live metrics unavailable. Your session timer is running." }
-            }
-            // V11 Handoff parity: phone Lock Screen banner names the template.
-            _ = HandoffService.startActivity(type: .customActivity, template: template.name)
-            WatchConnectivityService.shared.send(
-                WatchConnectivityEvent(kind: .workoutStarted,
-                                       payload: ["type": "custom", "template": template.name])
-            )
-        } catch {
-            errorMessage = "Couldn't start. Please try again."
+            return (UUID(), created.date)
         }
     }
 
-    private func end(service: CustomActivityService, session: CustomActivitySession) async {
-        defer { isSaving = false }
-        if finishedMinutes == nil {
-            finishedSummary = await live.end()
-            finishedMinutes = max(1, Int(Date().timeIntervalSince(startedAt) / 60))
-        }
-        let summary = finishedSummary
-        let mins = finishedMinutes ?? 1
-        do {
-            try service.endSession(
-                session,
-                durationMinutes: mins,
-                distanceMeters: template.trackDistance ? (summary?.distanceMeters ?? live.distanceMeters) : nil,
-                intensity: intensity,
-                avgHR: summary?.avgHeartRate,
-                caloriesKcal: summary?.activeCaloriesKcal,
-                notes: nil
-            )
-            WKInterfaceDevice.current().play(.success)
-            WatchConnectivityService.shared.send(
-                WatchConnectivityEvent(kind: .workoutEnded,
-                                       payload: ["type": "custom", "template": template.name])
-            )
-            dismiss()
-        } catch {
-            errorMessage = "Not saved yet. Tap Finish & save to retry."
+    private func end(session: CustomActivitySession, service: CustomActivityService) async {
+        let tracksDistance = template.trackDistance
+        let chosenIntensity = intensity
+        await flow.end(modelContext: modelContext) { summary, input in
+            // The service restores the unfinished session itself on failure.
+            _ = try service.endSession(session,
+                                       durationMinutes: summary.durationMinutes,
+                                       distanceMeters: tracksDistance ? summary.distanceMeters : nil,
+                                       intensity: chosenIntensity,
+                                       avgHR: summary.averageBPM,
+                                       caloriesKcal: summary.activeKcal,
+                                       notes: nil,
+                                       effort: input)
         }
     }
 
-    /// Map a custom template name to the closest HK activity type. Defaults to
-    /// `.other` which is HK's catch-all and avoids a wrong-icon situation in
-    /// the workout summary screen.
-    private var hkActivityType: HKWorkoutActivityType {
-        let name = template.name.lowercased()
-        if name.contains("run") { return .running }
-        if name.contains("walk") { return .walking }
-        if name.contains("hik") { return .hiking }
-        if name.contains("cycle") || name.contains("bike") { return .cycling }
-        if name.contains("yoga") { return .yoga }
-        if name.contains("hiit") { return .highIntensityIntervalTraining }
-        if name.contains("dance") { return .socialDance }
-        if name.contains("box") { return .boxing }
-        if name.contains("martial") { return .martialArts }
-        return .other
-    }
-
-    private var locationType: HKWorkoutSessionLocationType {
-        let name = template.name.lowercased()
-        if name.contains("run") || name.contains("walk") || name.contains("hik") || name.contains("cycle") {
-            return .outdoor
+    private func discard(session: CustomActivitySession, service: CustomActivityService) async {
+        await flow.discard {
+            try service.discardSession(session)
+            self.session = nil
         }
-        return .indoor
-    }
-
-    private func formatDuration(_ s: TimeInterval) -> String {
-        let total = Int(s)
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
+
+#endif

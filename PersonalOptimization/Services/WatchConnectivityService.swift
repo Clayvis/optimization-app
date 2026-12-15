@@ -14,6 +14,14 @@ protocol WCSessionTransport: AnyObject, Sendable {
     func sendMessage(_ message: [String: Any],
                      replyHandler: (([String: Any]) -> Void)?,
                      errorHandler: ((Error) -> Void)?)
+    /// Queues `userInfo` for delivery even when the peer is unreachable or
+    /// its app is closed (WCSession.transferUserInfo).
+    func transferUserInfo(_ userInfo: [String: Any])
+}
+
+extension WCSessionTransport {
+    /// Transports without a queue (older fakes) drop queued transfers.
+    func transferUserInfo(_ userInfo: [String: Any]) {}
 }
 
 #if canImport(WatchConnectivity)
@@ -31,8 +39,30 @@ final class LiveWCSessionTransport: WCSessionTransport, @unchecked Sendable {
                      errorHandler: ((Error) -> Void)?) {
         WCSession.default.sendMessage(message, replyHandler: replyHandler, errorHandler: errorHandler)
     }
+    func transferUserInfo(_ userInfo: [String: Any]) {
+        _ = WCSession.default.transferUserInfo(userInfo)
+    }
 }
 #endif
+
+/// Ids of recently delivered events, so an event sent both live and queued
+/// reaches the app once. Bounded: the oldest ids fall off.
+struct RecentEventIDs: Sendable, Equatable {
+    let capacity: Int
+    private(set) var ids: [String] = []
+
+    init(capacity: Int = 64) {
+        self.capacity = max(1, capacity)
+    }
+
+    /// True (and remembered) the first time `id` is seen; false for a repeat.
+    mutating func insert(_ id: String) -> Bool {
+        guard !ids.contains(id) else { return false }
+        ids.append(id)
+        if ids.count > capacity { ids.removeFirst(ids.count - capacity) }
+        return true
+    }
+}
 
 /// Phone↔watch real-time bridge. Two-way: phone pushes profile/state to the
 /// watch on demand; watch pushes session events back as soon as they happen.
@@ -43,8 +73,11 @@ final class LiveWCSessionTransport: WCSessionTransport, @unchecked Sendable {
 /// *real-time* signaling (workout started, fast ended, water logged) so the
 /// other device's UI updates within seconds rather than tens of seconds.
 ///
-/// Message shape is JSON via `applicationContext` (delivered automatically
-/// when peer becomes reachable) for state, and `sendMessage` for live events.
+/// Message shape is JSON. `send` uses `sendMessage` for live hints only;
+/// `sendGuaranteed` (workout start and end) also queues the event with
+/// `transferUserInfo`, which WatchConnectivity delivers later even when the
+/// peer was unreachable. Each guaranteed event carries an `eventID`, and the
+/// receiver delivers an id once, so the live and queued copies count once.
 final class WatchConnectivityService: NSObject, @unchecked Sendable {
     static let shared = WatchConnectivityService()
 
@@ -55,6 +88,10 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     let lastEventStream: AsyncStream<WatchConnectivityEvent>
 
     private let logger = Logger.wc
+    /// Guards `recentEventIDs`; WCSession calls the delegate on its own queue.
+    private let receiveLock = NSLock()
+    private var recentEventIDs = RecentEventIDs()
+    static let eventIDKey = "eventID"
 
     /// Replaced by tests via `setTransportForTesting` to inject a fake.
     /// Production reads `LiveWCSessionTransport.shared` lazily so unit tests
@@ -79,6 +116,13 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     /// without a live peer.
     func injectIncomingEventForTesting(_ event: WatchConnectivityEvent) {
         continuation?.yield(event)
+    }
+
+    /// Runs a received dictionary through the same decode and duplicate
+    /// check as WCSession deliveries. Returns whether it was delivered.
+    @discardableResult
+    func receiveForTesting(_ message: [String: Any]) -> Bool {
+        receive(message, via: "test")
     }
     #endif
 
@@ -125,6 +169,60 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
             logger.warning("Encoding event failed: \(error.localizedDescription, privacy: .public)")
         }
     }
+
+    /// Sends an event that must arrive: live through `sendMessage` when the
+    /// peer is reachable, and always queued through `transferUserInfo`, which
+    /// WatchConnectivity delivers later (also after the peer app launches).
+    /// Both copies carry one `eventID`, so the receiver delivers it once.
+    /// Dropped only when the session is not activated (logged).
+    func sendGuaranteed(_ event: WatchConnectivityEvent) {
+        guard let transport else { return }
+        guard transport.isActivated else {
+            logger.info("Session not activated; event \(event.kind.rawValue, privacy: .public) not sent")
+            return
+        }
+        var payload = event.payload
+        if payload[Self.eventIDKey] == nil { payload[Self.eventIDKey] = UUID().uuidString }
+        let tagged = WatchConnectivityEvent(kind: event.kind, payload: payload, timestamp: event.timestamp)
+        do {
+            let data = try JSONEncoder().encode(tagged)
+            guard let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            if transport.isReachable {
+                transport.sendMessage(dict, replyHandler: nil) { [weak self] error in
+                    self?.logger.info("Live copy not delivered, queued copy follows: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            transport.transferUserInfo(dict)
+        } catch {
+            logger.warning("Encoding event failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Decodes a received dictionary and yields it unless its `eventID` was
+    /// already delivered. Returns whether the event was delivered.
+    @discardableResult
+    private func receive(_ message: [String: Any], via channel: String) -> Bool {
+        let event: WatchConnectivityEvent
+        do {
+            let data = try JSONSerialization.data(withJSONObject: message)
+            event = try JSONDecoder().decode(WatchConnectivityEvent.self, from: data)
+        } catch {
+            logger.warning("\(channel, privacy: .public) decode failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        if let id = event.payload[Self.eventIDKey] {
+            receiveLock.lock()
+            let isNew = recentEventIDs.insert(id)
+            receiveLock.unlock()
+            guard isNew else {
+                logger.info("Dropped duplicate event \(event.kind.rawValue, privacy: .public)")
+                return false
+            }
+        }
+        continuation?.yield(event)
+        logger.info("Received event \(event.kind.rawValue, privacy: .public) via \(channel, privacy: .public)")
+        return true
+    }
 }
 
 #if canImport(WatchConnectivity)
@@ -148,13 +246,16 @@ extension WatchConnectivityService: WCSessionDelegate {
     #endif
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        do {
-            let data = try JSONSerialization.data(withJSONObject: message)
-            let event = try JSONDecoder().decode(WatchConnectivityEvent.self, from: data)
-            continuation?.yield(event)
-            logger.info("Received event \(event.kind.rawValue, privacy: .public)")
-        } catch {
-            logger.warning("didReceiveMessage decode failed: \(error.localizedDescription, privacy: .public)")
+        receive(message, via: "message")
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        receive(userInfo, via: "userInfo")
+    }
+
+    func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
+        if let error {
+            logger.warning("Queued event not delivered: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

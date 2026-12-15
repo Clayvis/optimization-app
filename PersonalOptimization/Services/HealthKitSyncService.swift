@@ -191,9 +191,9 @@ final class HealthKitSyncService {
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: day) {
             do {
                 let workouts = try await healthKit.fetchWorkouts(in: DateInterval(start: day, end: tomorrow))
-                let imported = workouts.filter { $0.startDate >= day && $0.startDate < tomorrow }
-                    .compactMap { ImportedWorkout(hkWorkout: $0) }
-                try WorkoutImportService(modelContext: modelContext, calendar: calendar).importWorkouts(imported)
+                    .filter { $0.startDate >= day && $0.startDate < tomorrow }
+                try await WorkoutImportService(modelContext: modelContext, calendar: calendar)
+                    .importHealthKitWorkouts(workouts, healthKit: healthKit)
             } catch {
                 recordFetchError(error)
             }
@@ -278,6 +278,11 @@ final class HealthKitSyncService {
     }
 
     private func recordFetchError(_ error: Error) {
+        // HealthKit answers "No data available for the specified predicate"
+        // (errorNoData) when nothing of a type was recorded in the window,
+        // such as no mindful minutes today. That's an empty day, not a failed
+        // sync, so it must not turn Today's Health card into an error.
+        if let hkError = error as? HKError, hkError.code == .errorNoData { return }
         if lastSyncError == nil {
             lastSyncError = error.localizedDescription
         }

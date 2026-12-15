@@ -11,10 +11,11 @@ struct PrescribedWorkoutCard: View {
     @Query(sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
     private var prescriptions: [PrescribedWorkout]
 
-    /// Set by parents that show this card inside a List (Today). SwiftUI does
-    /// not support a navigation destination inside a lazy container, so such a
-    /// parent hosts `SuggestedWorkoutDestination` on the List itself and the
-    /// card only reports which suggestion to open. Nil: the card navigates.
+    /// Set by parents that host `SuggestedWorkoutDestination` on their own
+    /// scroll container (Today). SwiftUI does not support a navigation
+    /// destination inside a lazy container, so a parent that may show this
+    /// card in one hosts the destination itself and the card only reports
+    /// which suggestion to open. Nil: the card navigates.
     var onOpenWorkout: ((PrescribedWorkout) -> Void)? = nil
 
     @State private var loading = false
@@ -40,7 +41,6 @@ struct PrescribedWorkoutCard: View {
 
     var body: some View {
         Button {
-            if apiKeyMissing && todays == nil { return }
             if todays != nil { showingDetail = true }
         } label: {
             cardBody
@@ -52,9 +52,8 @@ struct PrescribedWorkoutCard: View {
                                              isPresented: $showingWorkout,
                                              prescription: selectedPrescription))
         .onAppear {
-            // Re-check API key whenever the card surfaces so a Settings-side
-            // change is reflected immediately. Without this, removing or
-            // setting the key would only take effect after a full relaunch.
+            // Re-check the API key whenever the card surfaces so a Settings
+            // change shows at once. Without a key the plan is built locally.
             apiKeyMissing = !keychainHasApiKey()
         }
         .sheet(isPresented: $showingDetail) {
@@ -64,9 +63,11 @@ struct PrescribedWorkoutCard: View {
         }
         .sheet(isPresented: $showingSkipSheet) {
             skipSheet
+                .presentationSizing(.form)
         }
         .sheet(isPresented: $showingAdaptSheet) {
             adaptSheet
+                .presentationSizing(.form)
         }
     }
 
@@ -94,23 +95,30 @@ struct PrescribedWorkoutCard: View {
                 }
             }
 
-            if apiKeyMissing && todays == nil {
-                Text("Set your Anthropic API key in Settings to enable Coach prescriptions.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else if let p = todays {
-                let title = p.creativeTitle.trimmingCharacters(in: .whitespaces)
-                Text(title.isEmpty ? p.workoutType.displayName : title)
+            if let p = todays {
+                let summary = WorkoutPlanSummary(workoutTypeRaw: p.workoutTypeRaw, title: p.creativeTitle,
+                                                 rationale: p.rationale, template: p.template, modelUsed: p.modelUsed)
+                Text(summary.title)
                     .font(.title2.weight(.semibold))
-                if !title.isEmpty {
-                    Text(p.workoutType.displayName.uppercased())
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
+                Text(summary.minutes.map { "\(summary.kindLabel.uppercased()) · ABOUT \($0) MIN" }
+                     ?? summary.kindLabel.uppercased())
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                if let note = summary.note {
+                    Label(note, systemImage: "wifi.slash")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.kin)
                 }
                 if !p.rationale.isEmpty {
                     Text(p.rationale)
                         .font(.subheadline)
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if summary.isLocal && apiKeyMissing && summary.note == nil {
+                    Text("Built on your iPhone from your history. Add an Anthropic API key in Settings for coach-written plans.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 actionRow(prescription: p)
@@ -141,7 +149,7 @@ struct PrescribedWorkoutCard: View {
     private func actionRow(prescription: PrescribedWorkout) -> some View {
         HStack(spacing: 8) {
             if prescription.status == .suggested || prescription.status == .modified {
-                actionButton(label: prescription.workoutType == .rest || prescription.workoutType == .custom ? "View" : "Review",
+                actionButton(label: prescription.workoutType == .rest ? "View" : "Review",
                              systemImage: "checkmark",
                              role: nil,
                              prominent: true) {
@@ -159,6 +167,17 @@ struct PrescribedWorkoutCard: View {
                              prominent: false) {
                     skipReason = ""
                     showingSkipSheet = true
+                }
+                // A plan nobody started can be rebuilt with today's latest data.
+                if prescription.status == .suggested {
+                    actionButton(label: "Refresh",
+                                 systemImage: "arrow.clockwise",
+                                 role: nil,
+                                 prominent: false) {
+                        Task { await generate(force: true) }
+                    }
+                    .disabled(loading)
+                    .accessibilityIdentifier("training.refreshSuggestion")
                 }
             } else {
                 Text(statusBadge(for: prescription.status))
@@ -297,7 +316,7 @@ struct PrescribedWorkoutCard: View {
     }
 
     private func accept(prescription: PrescribedWorkout) {
-        if prescription.workoutType == .rest || prescription.workoutType == .custom {
+        if prescription.workoutType == .rest {
             showingDetail = true
         } else if let onOpenWorkout {
             onOpenWorkout(prescription)
@@ -322,19 +341,21 @@ struct PrescribedWorkoutCard: View {
         defer { loading = false }
         let service = CoachService(modelContext: modelContext)
         do {
+            // Without an API key, or when the coach fails, this saves the
+            // local plan built from history (never throws for that).
             _ = try await service.prescribeTodaysWorkout(forceRefresh: force)
             errorMessage = nil
-            apiKeyMissing = false
-        } catch CoachServiceError.missingAPIKey {
-            apiKeyMissing = true
+        } catch is CancellationError {
+            // The card went away mid-request; the next appearance builds the plan.
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     private func ensureLoaded() async {
-        // Auto-generate at most once per day if no prescription exists yet.
-        if todays == nil, !loading, !apiKeyMissing {
+        // Generates today's plan once, and rebuilds a plan nobody started
+        // when today's recovery or time budget changed (CoachService decides).
+        if !loading {
             await generate(force: false)
         }
     }
@@ -359,7 +380,6 @@ struct PrescribedWorkoutCard: View {
     }
 
     private var accessibilityLabel: String {
-        if apiKeyMissing { return "Coach prescription disabled. Set API key." }
         if let p = todays { return "Today's prescription: \(p.workoutType.displayName). \(p.rationale)" }
         return "Today's prescription pending"
     }
@@ -369,27 +389,50 @@ private struct PrescribedWorkoutDetailSheet: View {
     @Bindable var prescription: PrescribedWorkout
     @Environment(\.dismiss) private var dismiss
 
+    private var summary: WorkoutPlanSummary {
+        WorkoutPlanSummary(workoutTypeRaw: prescription.workoutTypeRaw, title: prescription.creativeTitle,
+                           rationale: prescription.rationale, template: prescription.template,
+                           modelUsed: prescription.modelUsed)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Type") {
-                    Text(prescription.workoutType.displayName)
+                    Text(summary.kindLabel)
                         .font(.title3.weight(.semibold))
+                    if let minutes = summary.minutes {
+                        Text("About \(minutes) min")
+                    }
+                    if let note = summary.note {
+                        Text(note).font(.caption).foregroundStyle(Theme.kin)
+                    }
+                }
+                if !summary.reasons.isEmpty {
+                    Section("Why today") {
+                        ForEach(summary.reasons, id: \.self) { Text($0) }
+                    }
                 }
                 Section("Rationale") {
                     Text(prescription.rationale)
                         .font(.body)
+                }
+                if !summary.details.isEmpty {
+                    Section("Plan") {
+                        ForEach(summary.details, id: \.self) { Text($0) }
+                    }
                 }
                 if prescription.workoutType == .liftA || prescription.workoutType == .liftB {
                     if let plan = try? SuggestedLiftPlan.read(prescription) {
                         // MARK: try? justified: malformed plans show the explicit fallback below.
                         ForEach(Array(plan.exercises.enumerated()), id: \.offset) { _, exercise in
                             Section(exercise.name) {
-                                Text("\(exercise.sets) sets × \(exercise.reps) reps")
+                                Text(repsText(exercise))
                                 if let weight = exercise.weightLbs {
                                     Text("Suggested load: \(weight.formatted()) lb. Adjust to your ability today.")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
+                                if let note = exercise.note { Text(note).font(.caption).foregroundStyle(.secondary) }
                                 if let rest = exercise.restSec { Text("Rest: \(rest) seconds") }
                                 if let rir = exercise.rir { Text("Effort: \(rir) reps in reserve") }
                             }
@@ -412,22 +455,60 @@ private struct PrescribedWorkoutDetailSheet: View {
             }
         }
     }
+
+    private func repsText(_ exercise: SuggestedLiftPlan.Exercise) -> String {
+        if let top = exercise.repsMax, top > exercise.reps {
+            return "\(exercise.sets) sets × \(exercise.reps)–\(top) reps"
+        }
+        return "\(exercise.sets) sets × \(exercise.reps) reps"
+    }
 }
 
-/// The workout a suggestion opens. Shared by the card's own navigation and by
-/// parents that host the destination outside a List.
+/// The workout a suggestion opens. Shared by the card's own navigation, by
+/// parents that host the destination outside a List, and by Today's Start
+/// (`autoStart`: the session begins without the preview's Start button).
 struct SuggestedWorkoutDestination: View {
     let prescription: PrescribedWorkout
+    var autoStart: Bool = false
 
     var body: some View {
         switch prescription.workoutType {
         case .liftA, .liftB:
             LiftSessionView(templateName: prescription.creativeTitle.isEmpty
                                 ? prescription.workoutType.displayName : prescription.creativeTitle,
+                            autoStart: autoStart,
                             prescription: prescription)
         case .basketball: BasketballSessionView()
-        case .swim: SwimSessionView()
-        case .rest, .custom: EmptyView()
+        case .swim: SwimSessionView(autoStart: autoStart)
+        case .custom:
+            let summary = WorkoutPlanSummary(workoutTypeRaw: prescription.workoutTypeRaw,
+                                             title: prescription.creativeTitle, rationale: prescription.rationale,
+                                             template: prescription.template, modelUsed: prescription.modelUsed)
+            SuggestedActivityDestination(activityName: summary.activityName ?? summary.title,
+                                         minutes: WorkoutPlan.Template.read(prescription.template).durationMin,
+                                         autoStart: autoStart)
+        case .rest: EmptyView()
+        }
+    }
+}
+
+/// A custom-activity plan: the user's activity with that name, timed for the
+/// plan's minutes. Explains how to add it when the user has no such activity.
+private struct SuggestedActivityDestination: View {
+    let activityName: String
+    let minutes: Int?
+    let autoStart: Bool
+    @Query(filter: #Predicate<CustomActivityTemplate> { !$0.archived }, sort: \CustomActivityTemplate.createdAt)
+    private var templates: [CustomActivityTemplate]
+
+    var body: some View {
+        if let template = templates.first(where: { $0.name.caseInsensitiveCompare(activityName) == .orderedSame }) {
+            CustomActivitySessionView(template: template, suggestedDurationMinutes: minutes,
+                                      startsImmediately: autoStart)
+        } else {
+            ContentUnavailableView("No \(activityName) activity",
+                                   systemImage: "figure.mixed.cardio",
+                                   description: Text("Add \(activityName) under Train, Manage, then start it from there."))
         }
     }
 }

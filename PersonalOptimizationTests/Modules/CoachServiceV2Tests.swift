@@ -90,6 +90,52 @@ final class CoachServiceV2Tests: XCTestCase {
         XCTAssertTrue(ctx.secondaryGoals.contains("stay sharp on the court"))
     }
 
+    func test_gatherFullContext_addsTrainingLoadLineAndLoadAwareRecovery() throws {
+        let profile = ensureProfile()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .gmt
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        let effort = WorkoutEffortService(modelContext: context, calendar: calendar)
+        // Load 300 each: three in the last week, four in the three weeks before,
+        // and one 40 days ago (tracking began before the 4-week window).
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20, 40] {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -daysAgo, to: calendar.startOfDay(for: now)))
+            let start = day.addingTimeInterval(9 * 3600)
+            try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,
+                                                                end: start.addingTimeInterval(50 * 60),
+                                                                userEffort: 6))
+        }
+        let service = CoachService(modelContext: context, timezone: calendar.timeZone,
+                                   api: PrescribeStubAPI(), now: { now })
+        let ctx = service.gatherFullContext(profile: profile)
+        XCTAssertTrue(ctx.trainingLoadNote.hasPrefix("Training load (effort x minutes): last 7 days 900 over 3 sessions"),
+                      ctx.trainingLoadNote)
+        XCTAssertTrue(ctx.trainingLoadNote.contains("(load spike)"))
+        XCTAssertTrue(ctx.trainingLoadNote.contains("Yesterday 300"))
+        XCTAssertTrue(ctx.summaryForPrompt.contains(ctx.trainingLoadNote), "One line in the prompt")
+        XCTAssertTrue(ctx.recoveryNote.contains("Training load this week is 1.7x"),
+                      "The recovery note uses the same load summary")
+    }
+
+    func test_gatherFullContext_withoutEffortRecordsHasNoLoadLine() {
+        let profile = ensureProfile()
+        let service = CoachService(modelContext: context, api: PrescribeStubAPI())
+        let ctx = service.gatherFullContext(profile: profile)
+        XCTAssertEqual(ctx.trainingLoadNote, "")
+        XCTAssertFalse(ctx.summaryForPrompt.contains("Training load"))
+    }
+
+    func test_trainingLoadLine_mentionsTodayWhenAlreadyTrained() {
+        let day = Date(timeIntervalSince1970: 1_765_670_400)
+        let summary = TrainingLoad.Summary(day: day, windowEnd: day, todayLoad: 240, yesterdayLoad: 0,
+                                           acuteLoad: 0, chronicWeeklyLoad: 0, ratio: nil,
+                                           averageTrainingDayLoad: nil, sessionsLast7Days: 0,
+                                           sessionsLast28Days: 0, flags: [])
+        XCTAssertEqual(CoachService.trainingLoadLine(summary),
+                       "Training load (effort x minutes): last 7 days 0 over 0 sessions, 4-week weekly average 0, "
+                       + "ratio not available yet. Yesterday 0. Today so far 240.")
+    }
+
     // MARK: - prescribeTodaysWorkout
 
     func test_prescribeTodaysWorkout_createsRowFromValidJSON() async throws {
@@ -148,7 +194,7 @@ final class CoachServiceV2Tests: XCTestCase {
     func test_prescribeTodaysWorkout_keepsFinishedPlanAndProtectsStartedReplacement() async throws {
         var clock = Date(timeIntervalSince1970: 1_800_000_000)
         let api = PrescribeStubAPI(text: """
-        {"workoutType":"lift_a","rationale":"First","template":{}}
+        {"workoutType":"lift_a","rationale":"First","template":{"exercises":[{"name":"Squat","sets":3,"reps":5}]}}
         """)
         let service = CoachService(modelContext: context, api: api, now: { clock })
         let first = try await service.prescribeTodaysWorkout()
@@ -181,25 +227,32 @@ final class CoachServiceV2Tests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PrescribedWorkout>()), 2)
     }
 
-    func test_prescribeTodaysWorkout_invalidJSON_fallsBackToRest() async throws {
+    /// A reply that is not JSON used to become a silent rest day with the raw
+    /// reply as its rationale. It now saves the plan built from history, marked
+    /// as a coach outage.
+    func test_prescribeTodaysWorkout_invalidJSON_fallsBackToLocalPlan() async throws {
+        let profile = ensureProfile()
+        profile.setMetadata("dailyWorkout.goalMinutes", value: 30)
         let api = PrescribeStubAPI(text: "this is not json")
         let service = CoachService(modelContext: context, api: api)
-        let p = try await service.prescribeTodaysWorkout()
-        XCTAssertEqual(p.workoutType, .rest)
-        XCTAssertTrue(p.rationale.contains("not json"))
+        let p = try await service.prescribeTodaysWorkout(profile: profile)
+        XCTAssertEqual(p.modelUsed, "local-rules")
+        XCTAssertNotEqual(p.workoutType, .rest, "No schedule and no training this week: a lift, not a silent rest")
+        XCTAssertFalse(p.rationale.contains("not json"))
+        XCTAssertTrue(p.rationale.hasPrefix(CoachService.offlineNote))
+        XCTAssertEqual(WorkoutPlan.Template.read(p.template).note, CoachService.offlineNote)
+        XCTAssertNoThrow(try SuggestedLiftPlan.read(p))
     }
 
-    func test_prescribeTodaysWorkout_missingAPIKey_throws() async {
+    /// Without an API key the plan is built on the phone instead of failing.
+    func test_prescribeTodaysWorkout_missingAPIKey_savesLocalPlan() async throws {
         let api = PrescribeStubAPI(error: ClaudeAPIError.missingAPIKey)
         let service = CoachService(modelContext: context, api: api)
-        do {
-            _ = try await service.prescribeTodaysWorkout()
-            XCTFail("Expected throw")
-        } catch CoachServiceError.missingAPIKey {
-            // expected
-        } catch {
-            XCTFail("Expected missingAPIKey, got \(error)")
-        }
+        let p = try await service.prescribeTodaysWorkout()
+        XCTAssertEqual(p.modelUsed, "local-rules")
+        XCTAssertEqual(p.status, .suggested)
+        XCTAssertNil(WorkoutPlan.Template.read(p.template).note)
+        XCTAssertEqual(service.todaysPrescription()?.modelUsed, "local-rules")
     }
 
     func test_prescribeTodaysWorkout_stripsCodeFences() async throws {

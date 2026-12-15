@@ -9,52 +9,67 @@ import SwiftData
 /// a paid Apple Developer account (decision 007), so this card stays hidden in
 /// production today. It is fully wired against the `PartnerSharedZone` seam, so
 /// it lights up with one PR (the live zone) once the account lands.
+///
+/// Today's insights stack loads the card's content (`load(...)`) each time the
+/// stack appears and passes it in. The card cannot load it itself: hidden, it
+/// renders nothing, and SwiftUI never runs `.task` or `.onAppear` on a view
+/// that renders nothing, so the card could never appear.
 @MainActor
 struct PartnerStatusCard: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var profiles: [UserProfile]
+
+    /// What the card shows: the joint streak and the partner's latest nudge.
+    struct Content: Sendable, Equatable {
+        let status: JointStreakStatus
+        let incomingNudge: PartnerNudge?
+    }
+
+    let content: Content
 
     /// Overrides the zone for previews/tests. Production uses the default Noop
-    /// zone (single-user), so the card renders nothing.
+    /// zone (single-user), so the card renders nothing. Pass the same zone to
+    /// `load(...)`.
     private let zoneOverride: PartnerSharedZone?
 
-    @State private var status: JointStreakStatus?
-    @State private var incomingNudge: PartnerNudge?
     @State private var nudgeSent = false
 
-    init(zoneOverride: PartnerSharedZone? = nil) {
+    init(content: Content, zoneOverride: PartnerSharedZone? = nil) {
+        self.content = content
         self.zoneOverride = zoneOverride
     }
 
     var body: some View {
-        Group {
-            if let status, status.partnerPaired {
-                card(status)
-            } else {
-                EmptyView()
-            }
+        if content.status.partnerPaired {
+            card(content.status)
         }
-        .task { await load() }
     }
 
     private func service() -> PartnerService {
         PartnerService(modelContext: modelContext, zone: zoneOverride ?? NoopPartnerSharedZone())
     }
 
-    private func load() async {
-        let service = service()
+    /// Reads the partner's snapshot and pending nudge from `zone` and joins
+    /// them with the user's own protocol streak.
+    static func load(modelContext: ModelContext,
+                     zone: PartnerSharedZone = NoopPartnerSharedZone()) async -> Content {
+        let service = PartnerService(modelContext: modelContext, zone: zone)
+        // MARK: - try? justified because a zone read failure means no partner
+        // snapshot this pass: the card stays hidden and the next appearance retries.
         let partner = try? await service.partnerSnapshot()
-        incomingNudge = try? await service.pendingNudge()
+        // MARK: - try? justified because a missing nudge only hides the nudge
+        // line; the next appearance retries.
+        let incomingNudge = try? await service.pendingNudge()
         let counters = modelContext.fetchOrEmpty(FetchDescriptor<StreakCounter>())
         let master = counters.first { $0.domain == StreakDomain.protocolAdherence.rawValue }
         let ownStreak = master?.currentStreak ?? 0
         let ownClosedToday = master?.lastCompletedDate.map { Calendar.current.isDateInToday($0) } ?? false
-        status = PartnerService.jointStatus(
+        let status = PartnerService.jointStatus(
             ownStreak: ownStreak,
             ownClosedToday: ownClosedToday,
             partner: partner,
             calendar: UserCalendar.current(modelContext: modelContext)
         )
+        return Content(status: status, incomingNudge: incomingNudge)
     }
 
     private func card(_ s: JointStreakStatus) -> some View {
@@ -90,7 +105,7 @@ struct PartnerStatusCard: View {
                 streakPill(label: "Partner", days: s.partnerStreak ?? 0)
             }
 
-            if let nudge = incomingNudge {
+            if let nudge = content.incomingNudge {
                 HStack(spacing: 6) {
                     Image(systemName: "hand.wave.fill").foregroundStyle(.blue)
                     Text(nudge.message).font(.caption)
@@ -140,30 +155,47 @@ struct PartnerStatusCard: View {
 
 #if DEBUG
 #Preview {
-    // swiftlint:disable force_try
-    let container = try! ModelContainer(
-        for: AppSchema.schema(),
-        configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-    )
-    let counter = StreakCounter(domain: .protocolAdherence)
-    counter.currentStreak = 9
-    counter.lastCompletedDate = Calendar.current.startOfDay(for: Date())
-    container.mainContext.insert(counter)
+    PartnerStatusPreview()
+}
 
-    let zone = MemoryPartnerSharedZone()
-    zone.preloadPartner(PartnerSharedRecord(
-        userID: "partner",
-        currentStreak: 12,
-        masterMetric: 1.0,
-        mascotState: "proud",
-        lastUpdate: Date()
-    ))
+@MainActor
+private struct PartnerStatusPreview: View {
+    private let container: ModelContainer
+    private let zone: MemoryPartnerSharedZone
+    @State private var content: PartnerStatusCard.Content?
 
-    return List {
-        PartnerStatusCard(zoneOverride: zone)
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+    init() {
+        // swiftlint:disable force_try
+        container = try! ModelContainer(
+            for: AppSchema.schema(),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        )
+        // swiftlint:enable force_try
+        let counter = StreakCounter(domain: .protocolAdherence)
+        counter.currentStreak = 9
+        counter.lastCompletedDate = Calendar.current.startOfDay(for: Date())
+        container.mainContext.insert(counter)
+
+        zone = MemoryPartnerSharedZone()
+        zone.preloadPartner(PartnerSharedRecord(
+            userID: "partner",
+            currentStreak: 12,
+            masterMetric: 1.0,
+            mascotState: "proud",
+            lastUpdate: Date()
+        ))
     }
-    .modelContainer(container)
-    // swiftlint:enable force_try
+
+    var body: some View {
+        // The List is always on screen, so its task runs and loads the card.
+        List {
+            if let content {
+                PartnerStatusCard(content: content, zoneOverride: zone)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            }
+        }
+        .task { content = await PartnerStatusCard.load(modelContext: container.mainContext, zone: zone) }
+        .modelContainer(container)
+    }
 }
 #endif

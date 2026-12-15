@@ -11,12 +11,31 @@ final class HydrationService {
     private let modelContext: ModelContext
     private let timezone: TimeZone
     private let targets: HydrationTargetsOz
+    private let now: () -> Date
     private let logger = Logger.app
 
-    init(modelContext: ModelContext, timezone: TimeZone = TimeZone.current, targets: HydrationTargetsOz) {
+    init(modelContext: ModelContext, timezone: TimeZone = TimeZone.current, targets: HydrationTargetsOz,
+         now: @escaping () -> Date = Date.init) {
         self.modelContext = modelContext
         self.timezone = timezone
         self.targets = targets
+        self.now = now
+    }
+
+    /// The service on the user's calendar with the bundled targets. A config
+    /// that cannot be read falls back to `HydrationTargetsOz.placeholder`
+    /// (logged), which only affects the target, never logging.
+    static func forUser(modelContext: ModelContext) -> HydrationService {
+        let targets: HydrationTargetsOz
+        do {
+            targets = try ScheduleConfigLoader.loadCached().hydrationTargetsOz
+        } catch {
+            Logger.app.error("Hydration targets unavailable: \(error.localizedDescription, privacy: .public)")
+            targets = .placeholder
+        }
+        return HydrationService(modelContext: modelContext,
+                                timezone: UserCalendar.timezone(modelContext: modelContext),
+                                targets: targets)
     }
 
     /// Resolves the day-type for `date`. Priority: basketball > swim > lift > rest.
@@ -30,14 +49,32 @@ final class HydrationService {
         return .rest
     }
 
-    /// Returns the (min, max) target oz for this date's day-type.
+    /// The (min, max) target oz for this date: the day-type's range, raised
+    /// by the day's recorded training (HydrationRules.targetRange). A day
+    /// without recorded training gets exactly the day-type's range.
     func targetRange(for date: Date) -> ClosedRange<Double> {
+        targetRange(for: date, trainingAdjustmentOz: trainingAdjustmentOz(for: date))
+    }
+
+    /// The target range with a training adjustment the caller already has.
+    func targetRange(for date: Date, trainingAdjustmentOz: Double) -> ClosedRange<Double> {
+        HydrationRules.targetRange(table: dayTypeRange(for: date), restMin: targets.rest.min,
+                                   trainingAdjustmentOz: trainingAdjustmentOz)
+    }
+
+    /// The day-type's own range from the weekday table, before training.
+    func dayTypeRange(for date: Date) -> ClosedRange<Double> {
         switch dayType(for: date) {
         case .basketball: return targets.basketball.min...targets.basketball.max
         case .swim:       return targets.swim.min...targets.swim.max
         case .lift:       return targets.lift.min...targets.lift.max
         case .rest:       return targets.rest.min...targets.rest.max
         }
+    }
+
+    /// Ounces the day's recorded workouts add to its target (0 without any).
+    func trainingAdjustmentOz(for date: Date) -> Double {
+        HydrationTrainingAdjustment.adjustmentOz(for: date, modelContext: modelContext, calendar: calendar)
     }
 
     /// Adds `oz` of plain water to today's intake. Wraps the more general `logBeverage`.
@@ -47,7 +84,10 @@ final class HydrationService {
     }
 
     /// Logs an arbitrary beverage. Persists a HydrationEntry and updates DailyLog.waterOz
-    /// using the beverage's hydration coefficient.
+    /// using the beverage's hydration coefficient, then reconciles the day's total
+    /// with its entries (`reconcileWaterTotal`). An electrolyte drink also counts
+    /// one electrolyte serving, so a bottle with electrolytes is one log, not two.
+    /// - Throws: SwiftData save errors.
     @discardableResult
     func logBeverage(amountOz: Double,
                      beverageType: BeverageType,
@@ -58,7 +98,9 @@ final class HydrationService {
         modelContext.insert(entry)
         let log = upsertDailyLog(for: date)
         log.waterOz += entry.effectiveOz
+        if beverageType == .electrolyte { log.electrolyteSessions += 1 }
         try modelContext.save()
+        reconcileAfterWrite(day: date)
         CompletionHistoryWriter.record(domain: .hydration, at: date, modelContext: modelContext)
         logger.info("Logged \(amountOz, privacy: .public) oz \(beverageType.rawValue, privacy: .public) effective=\(entry.effectiveOz, privacy: .public) day total=\(log.waterOz, privacy: .public)")
         return log
@@ -74,20 +116,13 @@ final class HydrationService {
         return try logBeverage(amountOz: oz, beverageType: beverageType, at: date, note: note)
     }
 
-    /// Increments today's electrolyte session counter. Also writes a HydrationEntry
-    /// with the configured electrolyte serving size for granular history.
+    /// Logs one bottle with electrolytes: a single `.electrolyte` entry of
+    /// `servingOz`, counted once in the day's water, plus one electrolyte
+    /// serving. Same as `logBeverage(amountOz:beverageType: .electrolyte)`.
+    /// - Throws: SwiftData save errors.
     @discardableResult
     func logElectrolyte(at date: Date = Date(), servingOz: Double = 16) throws -> DailyLog {
-        let log = upsertDailyLog(for: date)
-        log.electrolyteSessions += 1
-
-        let entry = HydrationEntry(date: date, amountOz: servingOz, beverageType: .electrolyte, note: nil)
-        modelContext.insert(entry)
-        log.waterOz += entry.effectiveOz
-
-        try modelContext.save()
-        CompletionHistoryWriter.record(domain: .hydration, at: date, modelContext: modelContext)
-        return log
+        try logBeverage(amountOz: servingOz, beverageType: .electrolyte, at: date, note: nil)
     }
 
     /// Total water oz logged for the day containing `date`.
@@ -110,11 +145,16 @@ final class HydrationService {
         guard newAmountOz > 0 else { return }
         let log = upsertDailyLog(for: entry.date)
         let previousEffective = entry.effectiveOz
+        let wasElectrolyte = entry.beverageType == .electrolyte
         entry.amountOz = newAmountOz
         entry.beverageTypeRaw = newBeverageType.rawValue
         let newEffective = entry.effectiveOz
         log.waterOz = max(0, log.waterOz - previousEffective + newEffective)
+        if wasElectrolyte != (newBeverageType == .electrolyte) {
+            log.electrolyteSessions = max(0, log.electrolyteSessions + (wasElectrolyte ? -1 : 1))
+        }
         try modelContext.save()
+        reconcileAfterWrite(day: entry.date)
         recomputeHydrationStreak(asOf: entry.date)
     }
 
@@ -132,7 +172,66 @@ final class HydrationService {
         }
         modelContext.delete(entry)
         try modelContext.save()
+        reconcileAfterWrite(day: day)
         recomputeHydrationStreak(asOf: day)
+    }
+
+    // MARK: - Reconciling the day total
+
+    /// Brings the stored total (`DailyLog.waterOz`) of the day containing
+    /// `date` in line with that day's HydrationEntry rows, by
+    /// HydrationRules.reconciledWaterOz: today matches the sum of its entries;
+    /// an older day is only raised to it; a day without entries is never
+    /// touched. This is what keeps ounces from vanishing when the phone and the
+    /// watch both add to the same counter before CloudKit catches up: each
+    /// drink is its own row, and the rows always sync. Does not save.
+    /// Returns true when the total changed.
+    @discardableResult
+    func reconcileWaterTotal(for date: Date) -> Bool {
+        let entries = entriesForDay(of: date).filter { !$0.isDeleted }
+        guard !entries.isEmpty else { return false }
+        let log = upsertDailyLog(for: date)
+        guard let total = HydrationRules.reconciledWaterOz(stored: log.waterOz,
+                                                           entryEffectiveOz: entries.map(\.effectiveOz),
+                                                           isToday: calendar.isDate(date, inSameDayAs: now())) else {
+            return false
+        }
+        logger.notice("Reconciled water total \(log.waterOz, privacy: .public) -> \(total, privacy: .public) from \(entries.count, privacy: .public) entries")
+        log.waterOz = total
+        return true
+    }
+
+    /// Reconciles each day in `days` and saves when a total changed.
+    /// Returns true when anything changed.
+    /// - Throws: SwiftData save errors.
+    @discardableResult
+    func reconcileAndSave(days: [Date]) throws -> Bool {
+        var changed = false
+        for day in days where reconcileWaterTotal(for: day) { changed = true }
+        if changed { try modelContext.save() }
+        return changed
+    }
+
+    /// Reconciles the day after a write that already saved. A failed save
+    /// here is logged, not thrown: the drink itself is stored, and throwing
+    /// would invite the user to log it again.
+    private func reconcileAfterWrite(day: Date) {
+        do {
+            try reconcileAndSave(days: [day])
+        } catch {
+            logger.error("Water total reconcile failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Reconciles today and yesterday (a drink logged on the watch just
+    /// before midnight can arrive by CloudKit after it) and saves. For the
+    /// watch's water hint and after CloudKit imports.
+    /// - Throws: SwiftData save errors.
+    @discardableResult
+    func reconcileRecentDays() throws -> Bool {
+        let today = now()
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        return try reconcileAndSave(days: [yesterday, today])
     }
 
     /// Best-effort streak recompute after a destructive hydration edit.
@@ -153,8 +252,7 @@ final class HydrationService {
 
     /// All HydrationEntry rows logged within the day containing `date`, newest first.
     func entriesForDay(of date: Date) -> [HydrationEntry] {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timezone
+        let cal = calendar
         let day = cal.startOfDay(for: date)
         let next = cal.date(byAdding: .day, value: 1, to: day) ?? day
         let descriptor = FetchDescriptor<HydrationEntry>(
@@ -177,10 +275,16 @@ final class HydrationService {
 
     // MARK: - Helpers
 
-    private func upsertDailyLog(for date: Date) -> DailyLog {
+    /// Gregorian on the service's time zone: the day boundary for entries,
+    /// DailyLog rows and recorded training.
+    private var calendar: Calendar {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timezone
-        return DailyLogStore(modelContext: modelContext, calendar: cal).upsert(for: date)
+        return cal
+    }
+
+    private func upsertDailyLog(for date: Date) -> DailyLog {
+        DailyLogStore(modelContext: modelContext, calendar: calendar).upsert(for: date)
     }
 
     private func isoWeekday(for date: Date) -> Int {

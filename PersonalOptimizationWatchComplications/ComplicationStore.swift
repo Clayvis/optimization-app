@@ -21,12 +21,15 @@ enum ComplicationStore {
         let schema = AppSchema.schema()
         // Open the SAME App-Group store the watch app writes to so glances
         // reflect the latest local data instead of a separate CloudKit sandbox.
+        // No CloudKit mirroring here: only the watch app syncs this store. Two
+        // processes mirroring one SQLite file is unsupported, and a read-only
+        // complication has nothing to export.
         let storeURL = AppGroupContainer.storeURL()
             ?? URL.applicationSupportDirectory.appending(path: "default.store")
         let config = ModelConfiguration(
             schema: schema,
             url: storeURL,
-            cloudKitDatabase: .private("iCloud.com.rawlins.PersonalOptimization")
+            cloudKitDatabase: .none
         )
         // MARK: try? justified - a failed store open degrades to placeholder entries; complications cannot surface errors.
         let container = try? ModelContainer(

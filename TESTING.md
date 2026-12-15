@@ -27,9 +27,13 @@ The active checkout on this Mac is `~/Developer/optimization-app`. The previous
 Desktop location links to it. Keep the active checkout outside iCloud-managed
 Desktop/Documents folders: Xcode's file coordination stalled on the cloud copy.
 
-Local verification uses Xcode 26.6 and the iPhone 17 Pro / iOS 26.5 simulator.
-CI remains pinned to its version below. After installing Xcode, complete its
-first-launch setup, install the simulator runtime, and select Xcode under
+Local verification uses Xcode 27.2 (iOS and watchOS 27.2 SDKs), the version
+CI pins below. Building with the iOS 27 SDK is what lets the app resize on the
+iPhone Duo's inner display; an app built with the iOS 26 SDK is shown
+centered there with empty space around it. After installing Xcode, accept its
+license (`sudo xcodebuild -license accept`; until then xcodebuild, xcrun and
+simctl refuse to run), complete its first-launch setup, install the iOS 27.2
+simulator runtime (it includes an "iPhone Duo" device), and select Xcode under
 Settings > Locations > Command Line Tools. If macOS requests developer-tool
 authorization, complete that system dialog before running hosted tests.
 
@@ -40,7 +44,7 @@ xcodebuild -version
 xcodebuild test \
   -project PersonalOptimization.xcodeproj \
   -scheme PersonalOptimization \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' \
   -parallel-testing-enabled NO \
   CODE_SIGNING_ALLOWED=NO \
   COMPILER_INDEX_STORE_ENABLE=NO
@@ -109,6 +113,13 @@ tap such controls with `tapClearOfKeyboard(_:in:)` in
 PersonalOptimizationSmokeTests, which scrolls until the control's center is
 above the keyboard.
 
+UI tests run on a compact iPhone simulator only; none assumes an iPhone Duo.
+Regular-width layouts (the Duo's inner display) are device checks: the
+layout math is unit-tested in AdaptiveLayoutTests, and every screen keeps the
+same view tree in both size classes, so compact runs exercise the same
+views. `--ui-testing-seeded-schedule` seeds the bundled default week (used by
+the time-anchors re-apply prompt test).
+
 ## Test File Organization
 
 ```
@@ -125,6 +136,8 @@ PersonalOptimizationTests/
 │   ├── ScheduleServiceTests.swift
 │   ├── FastingServiceTests.swift
 │   ├── HydrationServiceTests.swift
+│   ├── HydrationRulesTests.swift         # pure: training adjustment by effort (cap 48, only workouts known that day), raised target and range, note copy, day-total reconcile and duplicate-row merge rules
+│   ├── HydrationTotalsTests.swift        # effort-raised targets on Hydration, tally, streak and trend history (unchanged without records), reconciling waterOz with entries, entry-aware dedupe that keeps the same row on every device, electrolytes as one bottle, basketball water logged live with undo
 │   ├── NutritionMathTests.swift          # pure macro/target/summary math
 │   ├── NutritionServiceTests.swift       # JST day boundary, targets history, HealthKit delete-then-rewrite
 │   ├── InBodyCoachTests.swift            # scan comparison, coach verdict bands, import, RIR backup, V12 migration
@@ -132,7 +145,20 @@ PersonalOptimizationTests/
 │   ├── MascotMotionTests.swift           # companion rig: blink timing, training limbs, gentle recovery, celebration settles
 │   ├── BarcodeLookupTests.swift          # barcode check digits and spellings, Open Food Facts parsing and transport, lookup caching
 │   ├── LiftServiceTests.swift            # set logging, prefill, suggestion-to-session linking, backup of session identity, workouts built as you go, repeats, quick picks
+│   ├── TrainingLoadTests.swift           # pure effort engine: max/resting HR, HRR zones, gap cap, effort basis, acute/chronic ratio and flags, duplicate grouping, copy
+│   ├── WorkoutEffortServiceTests.swift   # effort records: writes, Health enrichment, reconcile supersedes (never deletes), load summary, HR profile from records, DailyLog and date of birth
+│   ├── SessionEffortCaptureTests.swift   # phone session end (lift, swim, basketball, custom): record saved with the session, Health average/max/zones after, estimates never stored as measured, rating sent with the Health workout
+│   ├── TrainingLoadPresentationTests.swift # load line in plain words, effort and heart-rate text, zone bar and basketball zone minutes, weekly buckets, session-to-record matching, strength without sets
+│   ├── WatchWorkoutSummaryTests.swift    # watch live capture: zone time from live readings (gap cap, pauses), end summary from Health statistics with live fallback, watch effort input, Always On elapsed text
+│   ├── WatchTrainMenuTests.swift         # watch Train page order (today's plan, New, three repeats, sports, activities), set-entry clamps, start/end sync payloads, schedule seed gate
+│   ├── WatchSessionCaptureTests.swift    # watch end flow through the session services: measured HR on the session, watch effort record and event linked to the HKWorkout, set undo, discard of unfinished sessions only
+│   ├── RecoveryGateTests.swift           # recovery thresholds plus the training-load downgrade (spike, heavy yesterday with HRV below baseline)
+│   ├── ProgressionEngineTests.swift      # double progression (+5 lb lower, +2.5 lb upper, hold on missed reps or recovery, -5% when declining, bodyweight reps), whole-word muscle classifier, LiftService prefill from history without case and plan names normalized to history spelling
+│   ├── LocalWorkoutPlannerTests.swift    # pure workout of the day: schedule, rest and downgrade, Achilles, time budget, muscle rotation, focus priorities; Next in rotation, the coach's history block, the card summary
+│   ├── PrescriptionGuardTests.swift      # pure: rest verdict, downgrade x0.7 sets/loads +1 RIR, Achilles (no jumping or running, seated calf work short of failure, basketball to swim at pain 5+), reason order
+│   ├── CoachWorkoutPlanTests.swift       # stubbed API: local plan without a key, offline note on failure or malformed/truncated/invalid replies, guarded coach plans, schedule/budget/history in the prompt, rebuild of an unstarted plan, Sunday weekly-program week
 │   ├── InBodyPhotoReaderTests.swift      # result-sheet reading: labels, columns, charts, skipped sections, units, dates, two-pass consensus, Vision end to end
+│   ├── AdaptiveLayoutTests.swift         # pure iPhone Duo layout math: readable-width inset, chart heights, tile columns (2 compact, 3-5 regular), two-column plan with the same children in both size classes, Journey heat map fitted to a 375 pt phone
 │   ├── BiomarkerParserTests.swift
 │   ├── PhenoAgeTests.swift
 │   ├── PatternDetectionTests.swift
@@ -141,7 +167,8 @@ PersonalOptimizationTests/
 ├── Services/
 │   ├── HealthKitServiceTests.swift
 │   ├── ActiveStatusServiceTests.swift    # Lock Screen status text and freshness deadline
-│   ├── ReleasedStoreMigrationTests.swift # stores from released builds (V10, V11, V12) open and upgrade to the current schema
+│   ├── ReleasedStoreMigrationTests.swift # stores from released builds (V10, V11, V12, V13) open and upgrade to the current schema
+│   ├── WorkoutImportServiceTests.swift   # Health workout import: dedupe by UUID, no second event for own-watch workouts, effort records and reconcile
 │   ├── KeychainServiceTests.swift
 │   └── ...
 └── PerformanceTests.swift
@@ -326,9 +353,14 @@ For v1, use `#Preview` macros with seeded data and visually verify on simulator.
 ## CI Integration
 
 GitHub Actions runs `.github/workflows/ios-ci.yml` on every pull request to
-`main`, every push to `main`, and manual dispatch. The workflow pins the
-generally available `macos-26` runner to Xcode 26.4.1 and tests against the
-iPhone 17 Pro / iOS 26.4.1 simulator. It runs schema parity, asset validation,
+`main`, every push to `main` or a `claude/**` branch, and manual dispatch.
+The job runs on the `xcode-27` image (the `macos-26` image has no Xcode 27),
+selects `/Applications/Xcode_27.2.app` (the image's default is 27.1), and
+tests against the iPhone 18 Pro / iOS 27.2 simulator. That image has no
+iPhone 17 Pro. Xcode Cloud must also build with Xcode 27.1 or later
+(App Store Connect > Xcode Cloud > the workflow's Environment) for TestFlight
+builds to fill the Duo's inner display. The `xcodeVersion` in project.yml
+only stamps the generated project; it does not pick the toolchain. It runs schema parity, asset validation,
 the full unit suite, code coverage, and the repository's zero-warning policy.
 The `.xcresult` bundle and complete build log are retained for 14 days.
 

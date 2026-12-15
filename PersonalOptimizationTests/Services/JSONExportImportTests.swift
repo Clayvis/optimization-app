@@ -208,6 +208,78 @@ final class JSONExportImportTests: XCTestCase {
         XCTAssertEqual(restored.first?.sourcePdfFilename, "DOD-Q4-2025.pdf")
     }
 
+    // MARK: - SchemaV14 effort records
+
+    private func makeEffortRecord(start: Date, origin: WorkoutEffortOrigin) -> WorkoutEffortRecord {
+        let record = WorkoutEffortRecord(activity: .basketball, origin: origin, startDate: start,
+                                         endDate: start.addingTimeInterval(3600), title: "Pickup",
+                                         createdAt: start)
+        record.sessionRef = "session-1"
+        record.hkWorkoutUUID = UUID().uuidString
+        record.activeKcal = 640
+        record.avgHR = 151
+        record.maxHR = 182
+        record.zoneSeconds = [300, 600, 1200, 900, 600]
+        record.userEffort = 8
+        record.estimatedEffort = 7
+        record.load = 480
+        record.loadBasis = .userEffort
+        return record
+    }
+
+    func test_roundtrip_preservesWorkoutEffortRecordsIncludingSuperseded() throws {
+        let start = Date(timeIntervalSince1970: 1_765_670_400)
+        let live = makeEffortRecord(start: start, origin: .watch)
+        let superseded = makeEffortRecord(start: start, origin: .healthImport)
+        superseded.supersededAt = start.addingTimeInterval(7200)
+        context.insert(live)
+        context.insert(superseded)
+        try context.save()
+        let liveID = live.id
+
+        let data = try JSONExportService.export(modelContext: context)
+        try JSONImportService.restore(data: data, modelContext: context)
+
+        let restored = try context.fetch(FetchDescriptor<WorkoutEffortRecord>())
+        XCTAssertEqual(restored.count, 2, "Superseded rows are part of a lossless backup")
+        let kept = try XCTUnwrap(restored.first { $0.id == liveID })
+        XCTAssertEqual(kept.origin, .watch)
+        XCTAssertEqual(kept.activity, .basketball)
+        XCTAssertEqual(kept.title, "Pickup")
+        XCTAssertEqual(kept.sessionRef, "session-1")
+        XCTAssertEqual(kept.activeKcal, 640)
+        XCTAssertEqual(kept.avgHR, 151)
+        XCTAssertEqual(kept.maxHR, 182)
+        XCTAssertEqual(kept.zoneSeconds, [300, 600, 1200, 900, 600])
+        XCTAssertEqual(kept.userEffort, 8)
+        XCTAssertEqual(kept.estimatedEffort, 7)
+        XCTAssertEqual(kept.load, 480)
+        XCTAssertEqual(kept.loadBasis, .userEffort)
+        XCTAssertEqual(kept.durationSeconds, 3600)
+        XCTAssertNil(kept.supersededAt)
+        XCTAssertEqual(restored.filter { $0.supersededAt != nil }.count, 1)
+    }
+
+    func test_import_olderBackupWithoutEffortRecordsStillRestores() throws {
+        let start = Date(timeIntervalSince1970: 1_765_670_400)
+        context.insert(UserProfile(name: "Before V14"))
+        try context.save()
+        let data = try JSONExportService.export(modelContext: context)
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(json["workoutEffortRecords"], "Current exports carry the key")
+        json.removeValue(forKey: "workoutEffortRecords")
+        let olderBackup = try JSONSerialization.data(withJSONObject: json)
+
+        // A record logged after the backup was taken.
+        context.insert(makeEffortRecord(start: start, origin: .phone))
+        try context.save()
+
+        try JSONImportService.restore(data: olderBackup, modelContext: context)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<UserProfile>()).first?.name, "Before V14")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<WorkoutEffortRecord>()), 1,
+                       "A backup without the key leaves current effort records alone")
+    }
+
     func test_import_unsupportedVersion_throws() throws {
         let bogus = #"{"version":99,"exportedAt":"2026-01-01T00:00:00Z","scheduleBlocks":[],"dailyLogs":[],"liftSessions":[],"basketballSessions":[],"swimSessions":[],"labDraws":[],"wearableEntries":[],"protocolEntries":[],"pomodoroSessions":[],"adminTasks":[],"learningStreaks":[],"characterStateLogs":[]}"#
         let data = bogus.data(using: .utf8)!

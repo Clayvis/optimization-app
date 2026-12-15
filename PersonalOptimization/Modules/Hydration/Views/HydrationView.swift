@@ -14,6 +14,27 @@ struct HydrationView: View {
     @State private var customBeverage: BeverageType = .water
     @State private var editingEntry: HydrationEntry?
     @State private var celebrationTrigger = 0
+    @State private var actionError: String?
+
+    /// Live effort records: the target follows today's training as soon as a
+    /// workout is saved or arrives from the watch.
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
+
+    /// Recent day rows, so a total changed by sync or a reconcile redraws the screen.
+    @Query private var recentLogs: [DailyLog]
+
+    init() {
+        let since = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? .distantPast
+        _recentLogs = Query(filter: #Predicate<DailyLog> { $0.date >= since })
+    }
+
+    /// Changes whenever a recent day total or a recorded workout changes.
+    private var syncSignature: [Double] {
+        [recentLogs.reduce(0) { $0 + $1.waterOz },
+         effortRecords.reduce(0) { $0 + $1.load },
+         Double(effortRecords.count)]
+    }
 
     enum HydrationUnit: String, CaseIterable, Identifiable {
         case oz, mL
@@ -39,6 +60,7 @@ struct HydrationView: View {
                 HydrationEntryEditSheet(entry: entry, service: service) {
                     refreshTrigger += 1
                 }
+                .presentationSizing(.form)
             }
         }
     }
@@ -58,13 +80,22 @@ struct HydrationView: View {
     private func mainContent(service: HydrationService) -> some View {
         let now = Date()
         let dayType = service.dayType(for: now)
-        let target = service.targetRange(for: now)
+        let trainingOz = service.trainingAdjustmentOz(for: now)
+        let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
+        let trainingNote = HydrationRules.trainingNote(
+            adjustmentOz: trainingOz,
+            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound
+        )
         let intake = service.intakeForDay(of: now)
         let electrolytes = service.electrolyteCount(for: now)
 
         ScrollView {
             VStack(spacing: 16) {
-                progressCard(intake: intake, target: target, dayType: dayType)
+                if let actionError {
+                    ErrorBanner(message: actionError) { self.actionError = nil }
+                }
+
+                progressCard(intake: intake, target: target, dayType: dayType, trainingNote: trainingNote)
 
                 paceCard(intake: intake, target: target, now: now)
 
@@ -77,12 +108,14 @@ struct HydrationView: View {
                 recentEntriesCard(service: service, now: now)
             }
             .padding()
-            .id(refreshTrigger)
+            .id([Double(refreshTrigger)] + syncSignature)
         }
+        .readableWidth()
     }
 
     @ViewBuilder
-    private func progressCard(intake: Double, target: ClosedRange<Double>, dayType: DayType) -> some View {
+    private func progressCard(intake: Double, target: ClosedRange<Double>, dayType: DayType,
+                              trainingNote: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(dayType.rawValue.uppercased() + " DAY")
                 .font(.caption.weight(.bold))
@@ -107,6 +140,13 @@ struct HydrationView: View {
 
             ProgressView(value: min(intake / target.upperBound, 1.0))
                 .tint(progressTint(intake: intake, target: target))
+
+            if let trainingNote {
+                Label(trainingNote, systemImage: "figure.strengthtraining.traditional")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("hydration.trainingAdjustment")
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -145,7 +185,7 @@ struct HydrationView: View {
                 .foregroundStyle(delta >= 0 ? .green : .orange)
                 .symbolSize(120)
             }
-            .frame(height: 120)
+            .adaptiveChartHeight(120, aspectRatio: 3)
             .chartYAxis(.hidden)
             .chartXScale(domain: 6...22)
             .chartYScale(domain: 0...(target.upperBound * 1.1))
@@ -236,6 +276,9 @@ struct HydrationView: View {
         .dojoCardSurface()
     }
 
+    /// Electrolytes are part of a bottle, not an extra drink: the menu logs
+    /// one bottle of the chosen size as an electrolyte drink, so its water
+    /// counts once.
     @ViewBuilder
     private func electrolyteCard(count: Int, service: HydrationService) -> some View {
         HStack {
@@ -245,23 +288,43 @@ struct HydrationView: View {
                 Text("\(count) session\(count == 1 ? "" : "s") today")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Text("Log the bottle you mixed them in. It counts once.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button {
-                _ = try? service.logElectrolyte()  // MARK: try? justified - best-effort; failure logged inside the called function.
-                refreshTrigger += 1
-                celebrationTrigger += 1
-                LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
+            Menu {
+                ForEach(quickPicks, id: \.self) { oz in
+                    Button("\(Int(oz)) oz bottle") {
+                        logElectrolyte(oz: oz, service: service)
+                    }
+                }
             } label: {
                 Label("Log", systemImage: "plus.circle.fill")
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
             }
+            .menuStyle(.button)
             .buttonStyle(.borderedProminent)
-            .accessibilityLabel("Log an electrolyte session")
+            .accessibilityLabel("Log a bottle with electrolytes")
+            .accessibilityHint("Choose the bottle size. Its water counts once.")
+            .accessibilityIdentifier("hydration.electrolyte")
         }
         .padding()
         .dojoCardSurface()
+    }
+
+    private func logElectrolyte(oz: Double, service: HydrationService) {
+        do {
+            try service.logElectrolyte(servingOz: oz)
+            actionError = nil
+            refreshTrigger += 1
+            celebrationTrigger += 1
+            LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
+        } catch {
+            actionError = "Could not log the bottle: \(error.localizedDescription)"
+        }
     }
 
     @ViewBuilder

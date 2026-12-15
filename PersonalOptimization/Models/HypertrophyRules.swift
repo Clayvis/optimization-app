@@ -32,13 +32,11 @@ enum HypertrophyRules {
         plannedSets > 0 && upperReps > 0 && reps.count >= plannedSets && reps.allSatisfy { $0 >= upperReps }
     }
 
+    /// "Calves", "Forearms", "Thighs", "Pulling" or nil, from the shared
+    /// whole-word classifier (a substring match counted "Narrow-grip bench
+    /// press" as a row).
     static func group(for exercise: String) -> String? {
-        let name = exercise.lowercased()
-        if ["calf", "calves"].contains(where: name.contains) { return "Calves" }
-        if ["hammer curl", "reverse curl", "wrist", "farmer", "dead hang", "heavy hold"].contains(where: name.contains) { return "Forearms" }
-        if ["squat", "leg press", "leg extension", "leg curl", "romanian", "adductor", "lunge"].contains(where: name.contains) { return "Thighs" }
-        if ["row", "pull-up", "pullup", "pull down", "pulldown", "chin-up"].contains(where: name.contains) { return "Pulling" }
-        return nil
+        MuscleGroup.classify(exercise)?.hypertrophyGroup
     }
 
     /// Declining performance is only inferred from matched exercises with at

@@ -4,6 +4,7 @@ import SwiftData
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Query private var profiles: [UserProfile]
 
     /// Persistence rung the app launched on. Defaults to `.full` so previews
@@ -37,11 +38,14 @@ struct RootView: View {
                 OnboardingView()
             }
         }
-        .overlay(alignment: .top) {
+        // Regular width puts the tab bar at the top, so the banner moves to
+        // the bottom there (as the log confirmation does) and keeps a phone width.
+        .overlay(alignment: sizeClass == .regular ? .bottom : .top) {
             if case .localOnly(let reason) = persistenceMode, showSyncBanner {
                 ErrorBanner(message: reason) { showSyncBanner = false }
+                    .frame(maxWidth: 560)
                     .padding(.horizontal)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.move(edge: sizeClass == .regular ? .bottom : .top).combined(with: .opacity))
                     .accessibilityAddTraits(.isStaticText)
             }
         }
@@ -77,35 +81,30 @@ struct RootView: View {
 
     @ViewBuilder
     private var tabRoot: some View {
+        // iOS 18 Tab API with the sidebar-adaptable style: a bottom tab bar in
+        // compact width (every iPhone, and the iPhone Duo folded); in regular
+        // width (the Duo's inner display) the system shows its wide tab bar,
+        // which can turn into a sidebar. Same five tabs, same selection.
         TabView(selection: $selectedTab) {
-            TodayView()
-                .tabItem {
-                    Label("Today", systemImage: "sun.max.fill")
-                }
-                .tag(AppTab.today)
-            FastingView()
-                .tabItem {
-                    Label("Fast", systemImage: "timer")
-                }
-                .tag(AppTab.fasting)
-            HydrationView()
-                .tabItem {
-                    Label("Water", systemImage: "drop.fill")
-                }
-                .tag(AppTab.hydration)
-            TrainingHubView()
-                .tabItem {
-                    Label("Train", systemImage: "figure.run")
-                }
-                .tag(AppTab.training)
-            DojoHubView()
-                .tabItem {
-                    // SF Symbols has no torii gate; ToriiGate is a template
-                    // vector in Assets.xcassets, so it tints like the others.
-                    Label("Dojo", image: "ToriiGate")
-                }
-                .tag(AppTab.dojo)
+            Tab("Today", systemImage: "sun.max.fill", value: AppTab.today) {
+                TodayView()
+            }
+            Tab("Fast", systemImage: "timer", value: AppTab.fasting) {
+                FastingView()
+            }
+            Tab("Water", systemImage: "drop.fill", value: AppTab.hydration) {
+                HydrationView()
+            }
+            Tab("Train", systemImage: "figure.run", value: AppTab.training) {
+                TrainingHubView()
+            }
+            // SF Symbols has no torii gate; ToriiGate is a template vector in
+            // Assets.xcassets, so it tints like the others.
+            Tab("Dojo", image: "ToriiGate", value: AppTab.dojo) {
+                DojoHubView()
+            }
         }
+        .tabViewStyle(.sidebarAdaptable)
         // Global in-the-moment log confirmation banner (identity copy + haptic).
         .logFeedbackOverlay()
         // Dojo theme: kurenai (crimson) accent everywhere a control reads the
@@ -115,20 +114,32 @@ struct RootView: View {
         // stop reactions in the Dojo or during a workout.
         .onAppear { startCharacterService() }
         .task {
+            if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
             await NotificationService.shared.cancelHabitReminders()
             await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
+            await HabitReminderInstaller.refresh(context: modelContext)
         }
         .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
-            Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false) }
+            Task {
+                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false)
+                await HabitReminderInstaller.refresh(context: modelContext)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in
-            Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: scenePhase == .active) }
+            Task {
+                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: scenePhase == .active)
+                // A water log or a fast change rewrites the fast-end line.
+                await HabitReminderInstaller.refresh(context: modelContext)
+            }
         }
         .onDisappear { CharacterStateService.shared.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startCharacterService()
-                Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true) }
+                Task {
+                    await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
+                    await HabitReminderInstaller.refresh(context: modelContext)
+                }
             }
             else if phase == .background { CharacterStateService.shared.stop() }
         }
@@ -139,13 +150,21 @@ struct RootView: View {
         // daily surface even when the app was last left on another tab.
         .onOpenURL { url in
             guard url.scheme == "personaloptimization" else { return }
-            switch url.host {
-            case "fast": selectedTab = .fasting
-            case "water": selectedTab = .hydration
-            case "train": selectedTab = .training
-            case "dojo": selectedTab = .dojo
-            default: selectedTab = .today
-            }
+            open(route: url.host)
+        }
+        // A tapped reminder lands on its screen the same way.
+        .onReceive(NotificationCenter.default.publisher(for: .openAppRoute)) { _ in
+            if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
+        }
+    }
+
+    private func open(route: String?) {
+        switch route {
+        case "fast": selectedTab = .fasting
+        case "water": selectedTab = .hydration
+        case "train": selectedTab = .training
+        case "dojo": selectedTab = .dojo
+        default: selectedTab = .today
         }
     }
 
@@ -167,100 +186,102 @@ private struct DojoHubView: View {
     @Query private var streaks: [StreakCounter]
     @Query private var achievements: [Achievement]
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Theme.Space.m),
-        GridItem(.flexible(), spacing: Theme.Space.m)
-    ]
-
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    dojoHeader
-
-                    VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        SectionEyebrow(title: "Tune your practice", tint: Theme.kurenai)
-                        NavigationLink {
-                            AdvancedSetupView()
-                        } label: {
-                            HStack(spacing: Theme.Space.l) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.title2.weight(.semibold))
-                                    .foregroundStyle(Theme.kurenai)
-                                    .frame(width: 48, height: 48)
-                                    .background(Theme.kurenai.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-                                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                                    Text("Advanced Setup").font(.headline)
-                                    Text("Time anchors, schedule templates, and AI planning")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.textSecondary)
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    // Regular width: the companion and Advanced Setup side by
+                    // side; compact width stacks them as before.
+                    AdaptiveColumns(spacing: Theme.Space.xl, columnSpacing: Theme.Space.l) {
+                        dojoHeader
+                            .adaptiveColumn(.leading)
+                        VStack(alignment: .leading, spacing: Theme.Space.m) {
+                            SectionEyebrow(title: "Tune your practice", tint: Theme.kurenai)
+                            NavigationLink {
+                                AdvancedSetupView()
+                            } label: {
+                                HStack(spacing: Theme.Space.l) {
+                                    Image(systemName: "slider.horizontal.3")
+                                        .font(.title2.weight(.semibold))
+                                        .foregroundStyle(Theme.kurenai)
+                                        .frame(width: 48, height: 48)
+                                        .background(Theme.kurenai.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+                                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                                        Text("Advanced Setup").font(.headline)
+                                        Text("Time anchors, schedule templates, and AI planning")
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.textSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .foregroundStyle(Theme.kurenai)
                                 }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundStyle(Theme.kurenai)
+                                .padding()
+                                .dojoCardSurface()
                             }
-                            .padding()
-                            .dojoCardSurface()
+                            .buttonStyle(DojoPressStyle())
+                            .accessibilityIdentifier("dojo.advancedSetup")
                         }
-                        .buttonStyle(DojoPressStyle())
-                        .accessibilityIdentifier("dojo.advancedSetup")
+                        .adaptiveColumn(.trailing)
+                    }
 
-                        SectionEyebrow(title: "Practice halls", tint: Theme.kin)
-                        LazyVGrid(columns: columns, spacing: Theme.Space.m) {
-                            dojoTile(
-                                title: "Learning",
-                                subtitle: "Language, guitar, music",
-                                systemImage: "book.closed.fill",
-                                tint: Theme.murasaki,
-                                destination: LearningHubView(embedded: true)
-                            )
-                            dojoTile(
-                                title: "InBody Coach",
-                                subtitle: "Muscle, hydration, training focus",
-                                systemImage: "figure.strengthtraining.traditional",
-                                tint: Theme.matcha,
-                                destination: InBodyProgressView()
-                            )
-                            dojoTile(
-                                title: "Nutrition",
-                                subtitle: "Meals, macros, targets",
-                                systemImage: "fork.knife",
-                                tint: Theme.matcha,
-                                destination: NutritionDayView(initialDate: Date())
-                            )
-                            dojoTile(
-                                title: "Journey",
-                                subtitle: "Trends, streaks, progress",
-                                systemImage: "chart.line.uptrend.xyaxis",
-                                tint: Theme.matcha,
-                                destination: JourneyView(embedded: true)
-                            )
-                            dojoTile(
-                                title: "Biomarkers",
-                                subtitle: "Labs and health signals",
-                                systemImage: "testtube.2",
-                                tint: Theme.ai,
-                                destination: BiomarkersView(embedded: true)
-                            )
-                            dojoTile(
-                                title: "Achievements",
-                                subtitle: "Earned wins and milestones",
-                                systemImage: "trophy.fill",
-                                tint: Theme.kin,
-                                destination: AchievementsView()
-                            )
-                            dojoTile(
-                                title: "Settings",
-                                subtitle: "Profile, body, devices",
-                                systemImage: "gearshape.fill",
-                                tint: Theme.textSecondary,
-                                destination: SettingsView(embedded: true)
-                            )
-                        }
+                    SectionEyebrow(title: "Practice halls", tint: Theme.kin)
+                    // Two tiles a row on the phone, three to five unfolded.
+                    AdaptiveTileGrid(spacing: Theme.Space.m) {
+                        dojoTile(
+                            title: "Learning",
+                            subtitle: "Language, guitar, music",
+                            systemImage: "book.closed.fill",
+                            tint: Theme.murasaki,
+                            destination: LearningHubView(embedded: true)
+                        )
+                        dojoTile(
+                            title: "InBody Coach",
+                            subtitle: "Muscle, hydration, training focus",
+                            systemImage: "figure.strengthtraining.traditional",
+                            tint: Theme.matcha,
+                            destination: InBodyProgressView()
+                        )
+                        dojoTile(
+                            title: "Nutrition",
+                            subtitle: "Meals, macros, targets",
+                            systemImage: "fork.knife",
+                            tint: Theme.matcha,
+                            destination: NutritionDayView(initialDate: Date())
+                        )
+                        dojoTile(
+                            title: "Journey",
+                            subtitle: "Trends, streaks, progress",
+                            systemImage: "chart.line.uptrend.xyaxis",
+                            tint: Theme.matcha,
+                            destination: JourneyView(embedded: true)
+                        )
+                        dojoTile(
+                            title: "Biomarkers",
+                            subtitle: "Labs and health signals",
+                            systemImage: "testtube.2",
+                            tint: Theme.ai,
+                            destination: BiomarkersView(embedded: true)
+                        )
+                        dojoTile(
+                            title: "Achievements",
+                            subtitle: "Earned wins and milestones",
+                            systemImage: "trophy.fill",
+                            tint: Theme.kin,
+                            destination: AchievementsView()
+                        )
+                        dojoTile(
+                            title: "Settings",
+                            subtitle: "Profile, body, devices",
+                            systemImage: "gearshape.fill",
+                            tint: Theme.textSecondary,
+                            destination: SettingsView(embedded: true)
+                        )
                     }
                 }
                 .padding()
             }
+            .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
             .navigationTitle("The Dojo")
             .background(DojoBackground())
         }

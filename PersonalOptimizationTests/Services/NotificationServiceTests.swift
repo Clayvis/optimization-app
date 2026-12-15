@@ -126,15 +126,78 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(fake.authorizationRequestCount, 1)
     }
 
-    func test_register_setsAllFourCategories() async throws {
+    func test_register_setsAllCategories() async throws {
         try await service.register()
         let ids = Set(fake.registeredCategories.map { $0.identifier })
         XCTAssertEqual(ids, [
             NotificationIdentifier.fastStartCategory,
             NotificationIdentifier.fastEndCategory,
             NotificationIdentifier.hydrationCategory,
-            NotificationIdentifier.learningCategory
+            NotificationIdentifier.learningCategory,
+            NotificationIdentifier.reminderFastStartCategory,
+            NotificationIdentifier.reminderFastEndCategory,
+            NotificationIdentifier.reminderWorkoutCategory
         ])
+    }
+
+    func test_reminderFastEndCarriesTheWaterButtons() async throws {
+        try await service.register()
+        let fastEnd = fake.registeredCategories.first { $0.identifier == NotificationIdentifier.reminderFastEndCategory }
+        XCTAssertEqual(fastEnd?.actions.map(\.identifier), [
+            NotificationIdentifier.actionLog8oz, NotificationIdentifier.actionLog16oz,
+            NotificationIdentifier.actionLog24oz, NotificationIdentifier.actionLog32oz,
+            NotificationIdentifier.actionSkip
+        ])
+    }
+
+    // Reminders the user turned on are scheduled even with the live status,
+    // and a refresh replaces them instead of stacking.
+    func test_replaceHabitRemindersAddsWithLiveStatusAndReplaces() async throws {
+        let live = NotificationService(center: fake, usesLiveStatus: true)
+        let first = HabitReminderPlan.Reminder(kind: .fastStart, fireDate: jstDate(2026, 5, 4, 20, 0),
+                                               title: "t", body: "b", route: "fast")
+        let second = HabitReminderPlan.Reminder(kind: .workoutReview, fireDate: jstDate(2026, 5, 5, 7, 30),
+                                                title: "t", body: "b", route: "today")
+        await live.replaceHabitReminders([first, second], timezone: jst)
+        await live.replaceHabitReminders([first], timezone: jst)
+        let pending = await fake.pendingNotificationRequests()
+        XCTAssertEqual(pending.map(\.identifier), ["reminder.fast.start.2026-05-04"])
+        XCTAssertEqual(pending.first?.content.categoryIdentifier, NotificationIdentifier.reminderFastStartCategory)
+        XCTAssertEqual(pending.first?.content.userInfo[NotificationIdentifier.routeKey] as? String, "fast")
+        let trigger = pending.first?.trigger as? UNCalendarNotificationTrigger
+        XCTAssertEqual(trigger?.dateComponents.hour, 20)
+        XCTAssertEqual(trigger?.dateComponents.timeZone, jst)
+    }
+
+    func test_replaceHabitRemindersWithNothingClearsOnlyReminders() async throws {
+        _ = try await service.scheduleFastStart(at: jstDate(2026, 5, 4, 22, 0), label: "training", timezone: jst)
+        let reminder = HabitReminderPlan.Reminder(kind: .fastEnd, fireDate: jstDate(2026, 5, 5, 12, 0),
+                                                  title: "t", body: "b", route: "water")
+        await service.replaceHabitReminders([reminder], timezone: jst)
+        await service.replaceHabitReminders([], timezone: jst)
+        let pending = await fake.pendingNotificationRequests()
+        XCTAssertEqual(pending.map(\.identifier), ["fast.start.2026-05-04"])
+    }
+
+    // The live-status cleanup of old habit reminders leaves these alone.
+    func test_cancelHabitRemindersKeepsTurnedOnReminders() async throws {
+        let reminder = HabitReminderPlan.Reminder(kind: .fastEnd, fireDate: jstDate(2026, 5, 5, 12, 0),
+                                                  title: "t", body: "b", route: "water")
+        await service.replaceHabitReminders([reminder], timezone: jst)
+        await service.cancelHabitReminders()
+        let pending = await fake.pendingNotificationRequests()
+        XCTAssertEqual(pending.count, 1)
+    }
+
+    // Workout alerts go out right away, even with the live status on.
+    func test_postNowAddsAnImmediateWorkoutAlertWithLiveStatus() async {
+        let live = NotificationService(center: fake, usesLiveStatus: true)
+        let nudge = WorkoutNudgePlan.Nudge(identifier: "nudge.workout.live.1", title: "t", body: "b", route: "train")
+        await live.postNow(nudge)
+        XCTAssertEqual(fake.addedRequests.map(\.identifier), ["nudge.workout.live.1"])
+        XCTAssertNil(fake.addedRequests.first?.trigger)
+        XCTAssertEqual(fake.addedRequests.first?.content.categoryIdentifier, WorkoutNudgePlan.category)
+        XCTAssertEqual(fake.addedRequests.first?.content.userInfo[NotificationIdentifier.routeKey] as? String, "train")
     }
 
     func test_scheduleHydrationReminder_duringSleep_returnsNil() async throws {

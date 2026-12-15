@@ -491,9 +491,20 @@ final class TrendAnalyticsService {
         calendar().startOfDay(for: date)
     }
 
+    /// The day's hydration minimum with its recorded training (identical to
+    /// the weekday target on days without records, so trends over history
+    /// before effort records existed do not move).
     private func hydrationTargetMin(for day: Date) -> Double {
-        ProtocolRules.hydrationTargetMin(for: day, targets: hydrationTargets, calendar: calendar())
+        let cal = calendar()
+        let trainingOz = trainingAdjustmentsByDay[cal.startOfDay(for: day)] ?? 0
+        return ProtocolRules.hydrationTargetMin(for: day, targets: hydrationTargets, calendar: cal,
+                                                trainingAdjustmentOz: trainingOz)
     }
+
+    /// Training ounces per day for every live effort record, fetched once per
+    /// service (the analytics walk many days).
+    private lazy var trainingAdjustmentsByDay: [Date: Double] =
+        HydrationTrainingAdjustment.dailyAdjustments(from: .distantPast, modelContext: modelContext, calendar: calendar())
 
     private func computeEntropy(counts: [Int], total: Int) -> Double {
         guard total > 0 else { return 0 }

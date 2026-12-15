@@ -20,6 +20,10 @@ struct InBodyProgressView: View {
     /// Values read from a photo, shown in the editor for review before saving.
     @State private var photoReading: InBodyPhotoReading?
     @State private var focus = HypertrophyFocus()
+    /// The focus is read from the profile once. Reading it on every appear
+    /// threw away unsaved range edits whenever the screen came back (a tab
+    /// switch, a push and pop, or the iPhone Duo folding).
+    @State private var focusLoaded = false
     @State private var selectedPrevious: UUID?
     private var previous: InBodyScan? {
         scans.dropFirst().first { $0.id == selectedPrevious } ?? scans.dropFirst().first
@@ -79,7 +83,7 @@ struct InBodyProgressView: View {
                         Chart(scans) { scan in
                             LineMark(x: .value("Date", scan.date), y: .value("Skeletal muscle (lb)", scan.skeletalMuscleMassLb))
                             PointMark(x: .value("Date", scan.date), y: .value("Skeletal muscle (lb)", scan.skeletalMuscleMassLb))
-                        }.frame(height: 170)
+                        }.adaptiveChartHeight(170)
                         Text("Estimated skeletal-muscle mass, lb").font(.caption)
                     }
                 } else {
@@ -106,6 +110,7 @@ struct InBodyProgressView: View {
                     Text("Uses completed lift sessions, logged RIR and matched-exercise performance. Nutrition and sleep/recovery context also feed the existing Coach. Unclassified exercises and missing RIR are not assumed to be hard sets.").font(.caption)
                 }
             }
+            TrainingLoadSection()
             Section("All scans") {
                 ForEach(scans) { scan in
                     Button { editing = scan } label: {
@@ -114,6 +119,7 @@ struct InBodyProgressView: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("InBody Coach")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -127,10 +133,14 @@ struct InBodyProgressView: View {
                 } label: { Image(systemName: "plus") }.accessibilityLabel("Add or import InBody scans")
             }
         }
-        .onAppear { focus = InBodyService.focus(profile: profiles.first) }
-        .sheet(isPresented: $adding) { InBodyScanEditor(scan: nil) }
-        .sheet(item: $editing) { InBodyScanEditor(scan: $0) }
-        .sheet(item: $photoReading) { InBodyScanEditor(scan: nil, reading: $0) }
+        .onAppear {
+            guard !focusLoaded else { return }
+            focus = InBodyService.focus(profile: profiles.first)
+            focusLoaded = true
+        }
+        .sheet(isPresented: $adding) { InBodyScanEditor(scan: nil).presentationSizing(.form) }
+        .sheet(item: $editing) { InBodyScanEditor(scan: $0).presentationSizing(.form) }
+        .sheet(item: $photoReading) { InBodyScanEditor(scan: nil, reading: $0).presentationSizing(.form) }
         .photosPicker(isPresented: $choosingPhoto, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }

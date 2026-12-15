@@ -40,6 +40,50 @@ final class WorkoutPresenceServiceTests: XCTestCase {
         XCTAssertEqual(service.coachSummary, "No live workout signal.")
     }
 
+    func testQueuedStartArrivingAfterItsEndIsIgnored() {
+        let service = WorkoutPresenceService(defaults: defaults)
+        let started = Date().addingTimeInterval(-600)
+        let id = UUID().uuidString
+        let start = WatchConnectivityEvent(kind: .workoutStarted,
+                                           payload: ["type": "lift", "template": "Push", "sessionID": id],
+                                           timestamp: started)
+        service.handle(start)
+        XCTAssertTrue(service.isActive)
+        XCTAssertEqual(service.workoutType, "Push")
+        XCTAssertEqual(service.startedAt, started, "Elapsed time counts from the watch's start")
+        XCTAssertEqual(service.sessionID, id)
+
+        service.handle(WatchConnectivityEvent(kind: .workoutEnded, payload: ["type": "lift", "sessionID": id]))
+        XCTAssertFalse(service.isActive)
+
+        // The queued copies arrive later; the start must not bring the workout back.
+        service.handle(start)
+        XCTAssertFalse(service.isActive)
+        XCTAssertFalse(WorkoutPresenceService(defaults: defaults).isActive, "Remembered across launches")
+    }
+
+    func testEndOfAnotherWatchWorkoutLeavesTheCurrentOne() {
+        let service = WorkoutPresenceService(defaults: defaults)
+        service.handle(WatchConnectivityEvent(kind: .workoutStarted, payload: ["type": "swim", "sessionID": "current"]))
+        service.handle(WatchConnectivityEvent(kind: .workoutEnded, payload: ["type": "lift", "sessionID": "older"]))
+        XCTAssertTrue(service.isActive)
+        service.handle(WatchConnectivityEvent(kind: .workoutEnded, payload: ["type": "swim", "sessionID": "current"]))
+        XCTAssertFalse(service.isActive)
+    }
+
+    func testStaleQueuedStartAndFutureTimestamp() {
+        let service = WorkoutPresenceService(defaults: defaults)
+        let now = Date()
+        service.handle(WatchConnectivityEvent(kind: .workoutStarted, payload: ["type": "lift"],
+                                              timestamp: now.addingTimeInterval(-7 * 60 * 60)), now: now)
+        XCTAssertFalse(service.isActive, "A start queued hours ago is not a live workout")
+
+        service.handle(WatchConnectivityEvent(kind: .workoutStarted, payload: ["type": "lift"],
+                                              timestamp: now.addingTimeInterval(30)), now: now)
+        XCTAssertTrue(service.isActive(at: now), "A watch clock slightly ahead still counts as started now")
+        XCTAssertEqual(service.startedAt, now)
+    }
+
     func testStalePersistedWorkoutIsDiscarded() {
         defaults.set(true, forKey: "workoutPresence.active")
         defaults.set("run", forKey: "workoutPresence.type")

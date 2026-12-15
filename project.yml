@@ -329,6 +329,10 @@ targets:
         name: SharedEngagement
       - path: PersonalOptimization/Modules/Engagement/ProtocolRules.swift
         name: SharedEngagement
+      # The hydration target counts each recorded workout once
+      # (HydrationTrainingAdjustment), with the same duplicate rule as the app.
+      - path: PersonalOptimization/Modules/Training/TrainingLoad.swift
+      - path: PersonalOptimization/Modules/Training/WorkoutEffortDuplicates.swift
       - path: PersonalOptimization/Services/Logger+Categories.swift
       - path: PersonalOptimization/Services/SwiftDataHelpers.swift
       - path: PersonalOptimization/Services/ProfileService.swift

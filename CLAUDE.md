@@ -75,6 +75,9 @@ Allowed deletions (explicit user actions only):
 - JSONImportService.replaceAll (called only when user imports a file)
 - KeychainService.deleteApiKey (Settings -> AI -> Remove API key)
 - CoachMemoryService.add key-dedupe (the user replaces a keyed note; the prior row for that key is removed on the user's explicit save)
+- LiftService.deleteSet (watch Undo of a set in a lift that is still running)
+- discardSession on LiftService, SwimService, BasketballService and CustomActivityService (watch Discard after a confirmation; only an unfinished session, and only while Health holds nothing for it)
+- HydrationService.deleteEntry from the basketball water minus control (undoes the latest entry that control logged)
 
 Non-destructive by construction (2026-05-30 stability pass, decision 013): DailyLog dedupe no longer deletes duplicates. It merges each duplicate into the canonical row, then marks the duplicate `supersededAt` and neutralizes its fields, so a retained tombstone contributes zero to any aggregate. CoachMemory expired rows are filtered at read time, not deleted. ScheduleGenerationRun.purgeStale was removed (it was dormant and would have violated retention the moment it was wired). No non-user-action delete path remains in the codebase.
 

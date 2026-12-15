@@ -54,6 +54,20 @@ enum WorkoutMetrics {
         return 5.0
     }
 
+    /// Closing calories: Health's measured active energy when it has at
+    /// least 1 kcal, else the MET estimate from body weight, else nil.
+    static func closingEnergy(measuredKcal: Double?,
+                              met: Double,
+                              weightLbs: Double?,
+                              elapsedMinutes: Double) -> ClosingEnergy? {
+        if let measuredKcal, measuredKcal.isFinite, measuredKcal >= 1 {
+            return ClosingEnergy(kcal: measuredKcal, isMeasured: true)
+        }
+        guard let weightLbs, weightLbs > 0 else { return nil }
+        let estimate = estimatedKcal(met: met, weightLbs: weightLbs, minutes: elapsedMinutes)
+        return estimate >= 1 ? ClosingEnergy(kcal: estimate, isMeasured: false) : nil
+    }
+
     // MARK: - HealthKit mappings
 
     /// Workout activity type for a user-defined template, matched on name.
@@ -67,7 +81,19 @@ enum WorkoutMetrics {
         if n.contains("hik") || n.contains("ruck") { return .hiking }
         if n.contains("swim") { return .swimming }
         if n.contains("row") { return .rowing }
+        if n.contains("boxing") { return .boxing }
+        if n.contains("martial") { return .martialArts }
+        if n.contains("danc") { return .socialDance }
         return .other
+    }
+
+    /// True for activities usually done outside (GPS distance, outdoor
+    /// location). Everything else records as indoor.
+    static func isOutdoor(_ activityType: HKWorkoutActivityType) -> Bool {
+        switch activityType {
+        case .running, .walking, .hiking, .cycling: return true
+        default: return false
+        }
     }
 
     /// The distance sample type that matches an activity, nil when distance
@@ -251,9 +277,23 @@ final class LiveWorkoutMetrics {
     /// active energy when HealthKit has it, MET estimate from body weight
     /// otherwise. Returns nil when neither source can produce a number.
     func closingKcal(met: Double, weightLbs: Double?, elapsedMinutes: Double) -> Double? {
-        if let measured = activeKcal, measured >= 1 { return measured }
-        guard let weightLbs, weightLbs > 0 else { return nil }
-        let estimate = WorkoutMetrics.estimatedKcal(met: met, weightLbs: weightLbs, minutes: elapsedMinutes)
-        return estimate >= 1 ? estimate : nil
+        closingEnergy(met: met, weightLbs: weightLbs, elapsedMinutes: elapsedMinutes)?.kcal
     }
+
+    /// `closingKcal` plus whether Health measured it, so an estimate is never
+    /// stored as measured energy in the session's effort record.
+    func closingEnergy(met: Double, weightLbs: Double?, elapsedMinutes: Double) -> ClosingEnergy? {
+        WorkoutMetrics.closingEnergy(measuredKcal: activeKcal, met: met, weightLbs: weightLbs,
+                                     elapsedMinutes: elapsedMinutes)
+    }
+}
+
+/// Calories for closing out a session and whether Health measured them. The
+/// session row and the Health workout take `kcal` either way (as before); the
+/// effort record takes only `measuredKcal`.
+struct ClosingEnergy: Sendable, Equatable {
+    let kcal: Double
+    let isMeasured: Bool
+
+    var measuredKcal: Double? { isMeasured ? kcal : nil }
 }

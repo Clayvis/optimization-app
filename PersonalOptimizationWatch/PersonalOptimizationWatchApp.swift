@@ -1,9 +1,11 @@
 import SwiftUI
+import WatchKit
 import SwiftData
 import os
 
 @main
 struct PersonalOptimizationWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
     let container: ModelContainer
     let persistenceMode: PersistenceMode
 
@@ -17,20 +19,10 @@ struct PersonalOptimizationWatchApp: App {
         container = bootstrap.container
         persistenceMode = bootstrap.mode
 
-        // Seed only against a durable store. In recovery mode the store is a
-        // throwaway; seeding it would write data that never persists.
-        if bootstrap.mode.isDurable {
-            let container = bootstrap.container
-            Task { @MainActor in
-                do {
-                    try ScheduleSeed.seedIfNeeded(modelContext: container.mainContext)
-                } catch {
-                    Logger.schedule.error("Watch seed failed: \(error.localizedDescription, privacy: .public)")
-                }
-            }
-        } else {
-            Logger.persistence.fault("Watch launching in recovery mode; skipping seed.")
-        }
+        // Seed only against a durable store, only when the phone's onboarding
+        // gate would, and only after CloudKit has imported once, so a fresh
+        // watch never pushes the bundled schedule to the phone.
+        WatchScheduleSeeder.start(container: bootstrap.container, mode: bootstrap.mode)
 
         // Activate the WC session and consume events from the phone side. Each
         // event posts userStateChanged so the watch's CharacterState and
@@ -47,7 +39,7 @@ struct PersonalOptimizationWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(persistenceMode: persistenceMode)
         }
         .modelContainer(container)
     }

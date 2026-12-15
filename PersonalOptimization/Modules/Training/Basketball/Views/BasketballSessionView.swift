@@ -10,10 +10,17 @@ struct BasketballSessionView: View {
     @State private var session: BasketballSession?
     @State private var service: BasketballService?
     @State private var startedAt = Date()
-    @State private var hydrationOz: Double = 0
+    /// Water logged since the start, from any screen (entries, not a draft).
+    @State private var sessionWaterOz: Double = 0
+    @State private var waterError: String?
     @State private var achillesScore: Int = 5
     @State private var ended = false
     @State private var liveMetrics: LiveWorkoutMetrics?
+    /// Optional 1-10 rating chosen before ending; nil means skipped.
+    @State private var effortRating: Int?
+    /// The most recent Health workout of this kind, loaded by the setup
+    /// form (LastWorkoutRecapRow has nothing to show until it exists).
+    @State private var lastRecap: WorkoutRecap?
 
     private var achillesCheckInEnabled: Bool {
         profiles.first?.achillesCheckInEnabled ?? true
@@ -29,7 +36,11 @@ struct BasketballSessionView: View {
         }
         .navigationTitle("Basketball")
         .task { resumeIfActive() }
-        .onDisappear { liveMetrics?.end() }
+        .onAppear {
+            // Water logged on the Hydration tab mid-game counts here too.
+            if let session, let service { sessionWaterOz = service.sessionWaterOz(session, through: Date()) }
+        }
+        .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: ended)
     }
 
@@ -51,7 +62,7 @@ struct BasketballSessionView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                LastWorkoutRecapRow(activityTypes: [.basketball])
+                LastWorkoutRecapRow(recap: lastRecap)
             }
 
             if achillesCheckInEnabled {
@@ -74,6 +85,7 @@ struct BasketballSessionView: View {
                 .accessibilityIdentifier("basketball.start")
             }
         }
+        .task { lastRecap = await LastWorkoutRecapRow.latest(of: [.basketball]) }
     }
 
     @ViewBuilder
@@ -101,8 +113,23 @@ struct BasketballSessionView: View {
                 LiveWorkoutStatsSection(metrics: liveMetrics)
             }
 
-            Section("Hydration during session") {
-                Stepper("\(Int(hydrationOz)) oz", value: $hydrationOz, in: 0...300, step: 8)
+            Section {
+                Stepper("\(Int(sessionWaterOz)) oz",
+                        onIncrement: { logWater(session: session, service: service) },
+                        onDecrement: { undoWater(session: session, service: service) })
+                    .accessibilityLabel("Water during the session")
+                    .accessibilityValue("\(Int(sessionWaterOz)) ounces")
+                    .accessibilityHint("Plus logs 8 ounces now. Minus removes the last 8 you logged here.")
+                    .accessibilityIdentifier("basketball.water")
+                if let waterError {
+                    Text(waterError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text("Hydration during session")
+            } footer: {
+                Text("Each tap logs to Hydration right away. Water you log on the Hydration tab during the game counts here too.")
             }
 
             if achillesCheckInEnabled {
@@ -118,6 +145,8 @@ struct BasketballSessionView: View {
                     .padding(.vertical, 4)
                 }
             }
+
+            EffortRatingSection(effort: $effortRating, identifier: "basketball.effort")
 
             Section {
                 Button(role: .destructive) {
@@ -141,6 +170,7 @@ struct BasketballSessionView: View {
             session = active
             service = svc
             startedAt = active.startTime
+            sessionWaterOz = svc.sessionWaterOz(active, through: Date())
             beginLiveMetrics(from: active.startTime)
         } else {
             service = svc
@@ -163,6 +193,7 @@ struct BasketballSessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: "Basketball", at: start)
+        liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
             sessionStart: start,
@@ -178,17 +209,23 @@ struct BasketballSessionView: View {
         // back to a MET estimate from body weight for phone-only sessions.
         await liveMetrics?.refreshOnce()
         let elapsedMinutes = end.timeIntervalSince(startedAt) / 60
-        let kcal = liveMetrics?.closingKcal(
+        let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .basketball),
             weightLbs: profiles.first?.weightLbs,
             elapsedMinutes: elapsedMinutes
         )
+        // Average and max heart rate and zone minutes come from Health's
+        // readings for the whole game once the session saves.
+        let effort = SessionEffortInput(userEffort: effortRating.map(Double.init), measuredKcal: energy?.measuredKcal)
         do {
+            // Water was logged as it was drunk; the session total comes from
+            // those entries, so nothing more is bridged here.
             try service.endSession(session,
-                                          endTime: end,
-                                          achillesPostScore: achillesCheckInEnabled ? achillesScore : nil,
-                                          hydrationOz: hydrationOz,
-                                          estimatedCalories: kcal)
+                                   endTime: end,
+                                   achillesPostScore: achillesCheckInEnabled ? achillesScore : nil,
+                                   hydrationOz: 0,
+                                   estimatedCalories: energy?.kcal,
+                                   effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()
@@ -197,6 +234,31 @@ struct BasketballSessionView: View {
             dismiss()
         } catch {
             // Logged inside service.
+        }
+    }
+
+    // MARK: - Water
+
+    private static let waterStepOz: Double = 8
+
+    private func logWater(session: BasketballSession, service: BasketballService) {
+        do {
+            try service.logSessionWater(session, oz: Self.waterStepOz,
+                                        hydration: HydrationService.forUser(modelContext: modelContext))
+            waterError = nil
+            sessionWaterOz = service.sessionWaterOz(session, through: Date())
+        } catch {
+            waterError = "Water not saved: \(error.localizedDescription)"
+        }
+    }
+
+    private func undoWater(session: BasketballSession, service: BasketballService) {
+        do {
+            try service.undoSessionWater(session, hydration: HydrationService.forUser(modelContext: modelContext))
+            waterError = nil
+            sessionWaterOz = service.sessionWaterOz(session, through: Date())
+        } catch {
+            waterError = "Water not removed: \(error.localizedDescription)"
         }
     }
 

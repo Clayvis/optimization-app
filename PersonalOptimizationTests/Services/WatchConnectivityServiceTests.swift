@@ -97,6 +97,75 @@ final class WatchConnectivityServiceTests: XCTestCase {
         XCTAssertTrue(fake.errorHandlerCalled, "errorHandler must fire when transport reports failure.")
     }
 
+    // MARK: - Guaranteed delivery (workout start and end)
+
+    func test_sendGuaranteed_queuesAndSendsLiveWithOneEventID() throws {
+        let fake = FakeWCTransport()
+        WatchConnectivityService.shared.setTransportForTesting(fake)
+        defer { WatchConnectivityService.shared.setTransportForTesting(nil) }
+
+        WatchConnectivityService.shared.sendGuaranteed(.init(kind: .workoutEnded, payload: ["sessionID": "abc"]))
+
+        XCTAssertEqual(fake.sentMessages.count, 1)
+        XCTAssertEqual(fake.transferredUserInfo.count, 1)
+        let live = try XCTUnwrap(fake.sentMessages.first?["payload"] as? [String: String])
+        let queued = try XCTUnwrap(fake.transferredUserInfo.first?["payload"] as? [String: String])
+        XCTAssertEqual(live["sessionID"], "abc")
+        XCTAssertNotNil(live[WatchConnectivityService.eventIDKey])
+        XCTAssertEqual(live[WatchConnectivityService.eventIDKey], queued[WatchConnectivityService.eventIDKey])
+    }
+
+    func test_sendGuaranteed_queuesWhenUnreachable() {
+        let fake = FakeWCTransport()
+        fake.isReachable = false
+        WatchConnectivityService.shared.setTransportForTesting(fake)
+        defer { WatchConnectivityService.shared.setTransportForTesting(nil) }
+
+        WatchConnectivityService.shared.sendGuaranteed(.init(kind: .workoutStarted, payload: ["type": "lift"]))
+
+        XCTAssertTrue(fake.sentMessages.isEmpty)
+        XCTAssertEqual(fake.transferredUserInfo.count, 1, "The queued copy arrives when the phone app runs again")
+        XCTAssertEqual(fake.transferredUserInfo.first?["kind"] as? String, "workoutStarted")
+    }
+
+    func test_sendGuaranteed_dropsWhenNotActivated() {
+        let fake = FakeWCTransport()
+        fake.isActivated = false
+        WatchConnectivityService.shared.setTransportForTesting(fake)
+        defer { WatchConnectivityService.shared.setTransportForTesting(nil) }
+
+        WatchConnectivityService.shared.sendGuaranteed(.init(kind: .workoutEnded))
+
+        XCTAssertTrue(fake.sentMessages.isEmpty)
+        XCTAssertTrue(fake.transferredUserInfo.isEmpty)
+    }
+
+    func test_receive_deliversALiveAndQueuedPairOnce() throws {
+        let event = WatchConnectivityEvent(kind: .workoutEnded,
+                                           payload: [WatchConnectivityService.eventIDKey: UUID().uuidString])
+        let data = try JSONEncoder().encode(event)
+        let dict = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+
+        XCTAssertTrue(WatchConnectivityService.shared.receiveForTesting(dict))
+        XCTAssertFalse(WatchConnectivityService.shared.receiveForTesting(dict), "The second copy is dropped")
+
+        let untagged = try XCTUnwrap(try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(WatchConnectivityEvent(kind: .waterLogged))) as? [String: Any])
+        XCTAssertTrue(WatchConnectivityService.shared.receiveForTesting(untagged))
+        XCTAssertTrue(WatchConnectivityService.shared.receiveForTesting(untagged), "Live-only hints have no id to dedupe")
+        XCTAssertFalse(WatchConnectivityService.shared.receiveForTesting(["kind": "nonsense"]), "Undecodable input is dropped")
+    }
+
+    func test_recentEventIDs_isBounded() {
+        var ids = RecentEventIDs(capacity: 2)
+        XCTAssertTrue(ids.insert("a"))
+        XCTAssertFalse(ids.insert("a"))
+        XCTAssertTrue(ids.insert("b"))
+        XCTAssertTrue(ids.insert("c"))
+        XCTAssertEqual(ids.ids, ["b", "c"])
+        XCTAssertTrue(ids.insert("a"), "The oldest id fell off")
+    }
+
     func test_injectIncomingEvent_appearsOnStream() async throws {
         let event = WatchConnectivityEvent(kind: .workoutEnded, payload: ["minutes": "45"])
         // Subscribe to the next event before injecting.
@@ -123,8 +192,13 @@ final class FakeWCTransport: WCSessionTransport, @unchecked Sendable {
     var isActivated: Bool = true
     var isReachable: Bool = true
     var sentMessages: [[String: Any]] = []
+    var transferredUserInfo: [[String: Any]] = []
     var errorToReturn: Error?
     var errorHandlerCalled: Bool = false
+
+    func transferUserInfo(_ userInfo: [String: Any]) {
+        transferredUserInfo.append(userInfo)
+    }
 
     func sendMessage(_ message: [String: Any],
                      replyHandler: (([String: Any]) -> Void)?,

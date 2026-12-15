@@ -242,4 +242,234 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(d.headline, "Recovered")
         XCTAssertTrue(d.hasData)
     }
+
+    // MARK: - Training-load rule (SchemaV14)
+
+    private func loadSummary(ratio: Double?, flags: Set<TrainingLoad.Flag>, yesterday: Double = 0) -> TrainingLoad.Summary {
+        let today = cal().startOfDay(for: Date())
+        return TrainingLoad.Summary(day: today, windowEnd: today, todayLoad: 0, yesterdayLoad: yesterday,
+                                    acuteLoad: 1500, chronicWeeklyLoad: 900, ratio: ratio,
+                                    averageTrainingDayLoad: 300, sessionsLast7Days: 5, sessionsLast28Days: 14,
+                                    flags: flags)
+    }
+
+    /// HRV baseline 60 ms over four prior days; today's reading is `todayHRV`.
+    private func seedHRV(todayHRV: Double) throws {
+        let c = cal()
+        let today = c.startOfDay(for: Date())
+        for i in 1...4 {
+            let log = DailyLog(date: try XCTUnwrap(c.date(byAdding: .day, value: -i, to: today)), calendar: c)
+            log.hrvRmssd = 60
+            log.sleepHours = 7.5
+            context.insert(log)
+        }
+        let todayLog = DailyLog(date: today, calendar: c)
+        todayLog.hrvRmssd = todayHRV
+        todayLog.sleepHours = 7.5
+        context.insert(todayLog)
+        try context.save()
+    }
+
+    func test_trainingLoad_spikeDowngradesAndShowsTheCause() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        try seedHRV(todayHRV: 60)
+        let loaded = RecoveryGate(modelContext: context, timezone: jst,
+                                  trainingLoad: loadSummary(ratio: 1.67, flags: [.spike]))
+        let d = loaded.evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.reason, "Training load this week is 1.7x your 4-week average.")
+        XCTAssertEqual(d.loadMultiplier, 0.7, accuracy: 0.001)
+        let component = try XCTUnwrap(d.components.first { $0.label == "Training load" })
+        XCTAssertEqual(component.valueText, "Ratio 1.67")
+        XCTAssertFalse(component.isFavorable)
+        XCTAssertEqual(gate.evaluate(profile: profile).recommendation, .normal,
+                       "Without a load summary the same day stays normal")
+    }
+
+    func test_trainingLoad_heavyYesterdayNeedsHRVBelowBaseline() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        try seedHRV(todayHRV: 55)   // 8% below baseline: under the 20% HRV rule
+        let heavy = loadSummary(ratio: 1.2, flags: [.heavyYesterday], yesterday: 700)
+        let loaded = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: heavy)
+        let d = loaded.evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.reason, "Yesterday's training was heavier than usual and HRV is below baseline.")
+        XCTAssertEqual(d.components.first { $0.label == "Training load" }?.valueText, "Yesterday 700")
+    }
+
+    func test_trainingLoad_heavyYesterdayWithSteadyHRVStaysNormal() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        try seedHRV(todayHRV: 59)   // within the 3% deadband
+        let heavy = loadSummary(ratio: 1.2, flags: [.heavyYesterday], yesterday: 700)
+        let d = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: heavy).evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .normal)
+    }
+
+    func test_trainingLoad_heavyYesterdayAloneOnANormalDayHasNoData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        // No same-day HRV, resting HR, sleep or Achilles entry.
+        let heavy = loadSummary(ratio: 1.2, flags: [.heavyYesterday], yesterday: 700)
+        let d = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: heavy).evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .normal)
+        XCTAssertTrue(d.components.isEmpty, "No marker claims recovery is within range")
+        XCTAssertFalse(d.hasData, "The readiness card stays hidden")
+    }
+
+    func test_trainingLoad_spikeAloneStillShowsItsCause() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let spiking = loadSummary(ratio: 1.67, flags: [.spike])
+        let d = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: spiking).evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.components.map(\.label), ["Training load"])
+        XCTAssertTrue(d.hasData, "The card explains the downgrade")
+    }
+
+    func test_trainingLoad_withoutFlagsChangesNothing() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        try seedHRV(todayHRV: 50)
+        let steady = loadSummary(ratio: 1.1, flags: [])
+        let withLoad = RecoveryGate(modelContext: context, timezone: jst, trainingLoad: steady).evaluateDetailed(profile: profile)
+        let without = gate.evaluateDetailed(profile: profile)
+        XCTAssertEqual(withLoad, without)
+        XCTAssertEqual(withLoad.recommendation, .normal)
+    }
+
+    /// Effort records with load 300 each (effort 6 x 50 min): four 8-20 days
+    /// ago and three 1-5 days ago, so the week before `asOf` is a spike. With
+    /// `trackedSinceDaysAgo` a record that old (outside the 4-week window)
+    /// shows tracking began long enough ago for the ratio to count; without
+    /// it this is a new install's first weeks.
+    private func seedSpike(asOf: Date, trackedSinceDaysAgo: Int? = 40) throws {
+        let c = cal()
+        let effort = WorkoutEffortService(modelContext: context, calendar: c)
+        for daysAgo in [1, 3, 5, 8, 12, 16, 20] + [trackedSinceDaysAgo].compactMap({ $0 }) {
+            let day = try XCTUnwrap(c.date(byAdding: .day, value: -daysAgo, to: c.startOfDay(for: asOf)))
+            let start = day.addingTimeInterval(9 * 3600)
+            try effort.record(WorkoutEffortService.SessionInput(activity: .lift, origin: .phone, start: start,
+                                                                end: start.addingTimeInterval(50 * 60),
+                                                                userEffort: 6))
+        }
+    }
+
+    func test_withTrainingLoad_appliesTheLoadRuleFromEffortRecords() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = try XCTUnwrap(cal().date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        try seedSpike(asOf: asOf)
+        // Today's own workout is not part of the readiness check.
+        let today = cal().startOfDay(for: asOf).addingTimeInterval(6 * 3600)
+        try WorkoutEffortService(modelContext: context, calendar: cal()).record(
+            WorkoutEffortService.SessionInput(activity: .basketball, origin: .phone, start: today,
+                                              end: today.addingTimeInterval(90 * 60), userEffort: 9))
+
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        let summary = try XCTUnwrap(loaded.trainingLoad)
+        XCTAssertEqual(summary.acuteLoad, 900, accuracy: 1e-9)
+        XCTAssertEqual(summary.chronicWeeklyLoad, 525, accuracy: 1e-9)
+        XCTAssertTrue(summary.isSpike)
+        let d = loaded.evaluateDetailed(profile: profile, asOf: asOf)
+        XCTAssertEqual(d.recommendation, .downgrade)
+        XCTAssertEqual(d.reason, "Training load this week is 1.7x your 4-week average.")
+        XCTAssertEqual(gate.evaluate(profile: profile, asOf: asOf).recommendation, .normal,
+                       "The plain gate ignores load")
+    }
+
+    /// Cold start: the effort table starts empty at the upgrade and Health
+    /// imports cover one week, so the first weeks of records look like a
+    /// spike against a mostly empty 4-week window. No load verdict until the
+    /// tracked history covers the window.
+    func test_withTrainingLoad_newHistoryIsNotASpike() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = try XCTUnwrap(cal().date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8)))
+        try seedSpike(asOf: asOf, trackedSinceDaysAgo: nil)
+
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        let summary = try XCTUnwrap(loaded.trainingLoad)
+        XCTAssertEqual(summary.acuteLoad, 900, accuracy: 1e-9)
+        XCTAssertNil(summary.ratio, "20 days of records do not cover the 4-week window")
+        XCTAssertFalse(summary.isSpike)
+        XCTAssertEqual(loaded.evaluateDetailed(profile: profile, asOf: asOf).recommendation, .normal)
+    }
+
+    func test_withTrainingLoad_withoutRecordsMatchesThePlainGate() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let asOf = Date()
+        let loaded = RecoveryGate.withTrainingLoad(modelContext: context, timezone: jst, asOf: asOf)
+        XCTAssertEqual(loaded.trainingLoad?.hasHistory, false)
+        XCTAssertEqual(loaded.evaluateDetailed(profile: profile, asOf: asOf),
+                       gate.evaluateDetailed(profile: profile, asOf: asOf))
+    }
+
+    func test_trainingLoad_neverOverridesRecoveryMarkerRules() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let c = cal()
+        let log = DailyLog(date: c.startOfDay(for: Date()), calendar: c)
+        log.sleepHours = 4.0
+        context.insert(log)
+        try context.save()
+        let loaded = RecoveryGate(modelContext: context, timezone: jst,
+                                  trainingLoad: loadSummary(ratio: 2.0, flags: [.spike, .heavyYesterday]))
+        let d = loaded.evaluateDetailed(profile: profile)
+        XCTAssertEqual(d.recommendation, .rest, "Rest rules still win")
+        XCTAssertTrue(d.reason.hasPrefix("Sleep last night"))
+    }
+
+    // MARK: - RecoveryCard (Today computes the detail; the card hides without data)
+
+    func test_recoveryCardReadiness_nilWithoutProfile() {
+        XCTAssertNil(RecoveryCard.readiness(modelContext: context, profile: nil, asOf: Date()))
+    }
+
+    func test_recoveryCardReadiness_hiddenWithoutSameDayHealthData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let calendar = UserCalendar.current(modelContext: context)
+        let now = Date()
+        // Earlier days only: their readings are a baseline, not today's data.
+        for offset in 1...3 {
+            let log = DailyLog(date: calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: now))!,
+                               calendar: calendar)
+            log.hrvRmssd = 55
+            log.restingHR = 50
+            log.sleepHours = 7.5
+            context.insert(log)
+        }
+        try context.save()
+
+        let detail = try XCTUnwrap(RecoveryCard.readiness(modelContext: context, profile: profile, asOf: now))
+        XCTAssertFalse(detail.hasData, "No same-day Health data: the readiness card stays hidden.")
+    }
+
+    func test_recoveryCardReadiness_showsSameDayHealthData() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let calendar = UserCalendar.current(modelContext: context)
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        for offset in 1...3 {
+            let log = DailyLog(date: calendar.date(byAdding: .day, value: -offset, to: today)!, calendar: calendar)
+            log.hrvRmssd = 58
+            log.sleepHours = 7.4
+            context.insert(log)
+        }
+        let todayLog = DailyLog(date: today, calendar: calendar)
+        todayLog.hrvRmssd = 42
+        todayLog.sleepHours = 5.2
+        context.insert(todayLog)
+        try context.save()
+
+        let detail = try XCTUnwrap(RecoveryCard.readiness(modelContext: context, profile: profile, asOf: now))
+        XCTAssertTrue(detail.hasData)
+        XCTAssertEqual(Set(detail.components.map(\.label)), ["HRV", "Sleep"])
+        XCTAssertNotEqual(detail.recommendation, .normal, "HRV well under its baseline and 5.2 h of sleep ease the day.")
+    }
 }

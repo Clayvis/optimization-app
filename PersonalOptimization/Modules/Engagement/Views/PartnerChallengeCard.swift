@@ -7,42 +7,41 @@ import SwiftData
 /// installs never see it; renders "waiting" copy until the partner's
 /// same-week score syncs through the zone (live with the CloudKit
 /// implementation, decision 007).
+///
+/// Today's insights stack loads the standing (`load(...)`) each time the stack
+/// appears and passes it in. The card cannot load it itself: before the
+/// standing exists it renders nothing, and SwiftUI never runs `.task` or
+/// `.onAppear` on a view that renders nothing, so the card could never appear.
 @MainActor
 struct PartnerChallengeCard: View {
-    @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
 
-    /// Overrides the zone for previews/tests; production resolves the default
-    /// (Noop today, CloudKit once wired).
-    private let zoneOverride: PartnerSharedZone?
+    let standing: ChallengeStanding
 
-    @State private var standing: ChallengeStanding?
-
-    init(zoneOverride: PartnerSharedZone? = nil) {
-        self.zoneOverride = zoneOverride
+    init(standing: ChallengeStanding) {
+        self.standing = standing
     }
 
+    /// Read live, so unpairing hides the card at once.
     private var paired: Bool {
         profiles.first?.partnerRecordID != nil
     }
 
     var body: some View {
-        Group {
-            if paired, let standing {
-                card(standing)
-            } else {
-                EmptyView()
-            }
+        if paired {
+            card(standing)
         }
-        .task { await load() }
     }
 
-    private func load() async {
-        guard paired else { return }
-        let service = PartnerService(modelContext: modelContext,
-                                     zone: zoneOverride ?? NoopPartnerSharedZone())
-        // MARK: try? justified - a zone fetch failure renders the card hidden this pass; next appearance retries.
-        standing = try? await service.challengeStanding()
+    /// This week's standing against the partner's published score from
+    /// `zone`, or nil when no partner is paired.
+    static func load(modelContext: ModelContext,
+                     profile: UserProfile?,
+                     zone: PartnerSharedZone = NoopPartnerSharedZone()) async -> ChallengeStanding? {
+        guard profile?.partnerRecordID != nil else { return nil }
+        let service = PartnerService(modelContext: modelContext, zone: zone)
+        // MARK: - try? justified because a zone fetch failure renders the card hidden this pass; the next appearance retries.
+        return try? await service.challengeStanding()
     }
 
     @ViewBuilder
@@ -177,10 +176,20 @@ private struct PartnerChallengePreview: View {
         ))
     }
 
+    @State private var standing: ChallengeStanding?
+
     var body: some View {
+        // The ScrollView is always on screen, so its task runs and loads the card.
         ScrollView {
-            PartnerChallengeCard(zoneOverride: zone)
-                .padding()
+            if let standing {
+                PartnerChallengeCard(standing: standing)
+                    .padding()
+            }
+        }
+        .task {
+            let context = container.mainContext
+            let profile = context.fetchOrEmpty(FetchDescriptor<UserProfile>()).first
+            standing = await PartnerChallengeCard.load(modelContext: context, profile: profile, zone: zone)
         }
         .dojoBackground()
         .modelContainer(container)

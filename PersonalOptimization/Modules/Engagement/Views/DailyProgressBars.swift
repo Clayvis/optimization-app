@@ -16,7 +16,13 @@ struct DailyProgressBars: View {
     @Query private var swimSessions: [SwimSession]
     @Query private var customSessions: [CustomActivitySession]
 
-    @State private var hydrationTargetMin: Double = 64
+    /// Live effort records, so the hydration target follows today's training
+    /// as soon as a workout is saved or synced.
+    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
+    private var effortRecords: [WorkoutEffortRecord]
+
+    /// The weekday table; nil until `.task` loads it (the 64 oz floor shows meanwhile).
+    @State private var hydrationTargets: HydrationTargetsOz?
     /// Last seen milestone bucket per bar (0 none, 1 quarter, 2 half,
     /// 3 almost, 4 done). A bucket increase fires one haptic, so crossing
     /// halfway feels like something without any fake celebration.
@@ -89,6 +95,16 @@ struct DailyProgressBars: View {
         // so a low-recovery day becomes a winnable restore goal instead of an
         // unreachable stretch goal. Rounded to the nearest 10.
         (500 * moveGoalMultiplier / 10).rounded() * 10
+    }
+
+    /// Today's minimum: the weekday target raised by today's recorded training.
+    private var hydrationTargetMin: Double {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        let now = Date()
+        let trainingOz = HydrationTrainingAdjustment.adjustmentOz(for: now, records: effortRecords, calendar: cal)
+        return ProtocolRules.hydrationTargetMin(for: now, targets: hydrationTargets, calendar: cal,
+                                                trainingAdjustmentOz: trainingOz)
     }
 
     private var hydrationProgress: Double {
@@ -193,7 +209,11 @@ struct DailyProgressBars: View {
     /// low readiness drops it to a winnable restore goal.
     private func loadReadiness() {
         guard let profile = profiles.first else { return }
-        let detail = RecoveryGate(modelContext: modelContext).evaluateDetailed(profile: profile)
+        let now = Date()
+        let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext,
+                                                   timezone: UserCalendar.timezone(modelContext: modelContext),
+                                                   asOf: now)
+            .evaluateDetailed(profile: profile, asOf: now)
         // No same-day readiness signal (HRV / RHR / sleep / achilles): keep the
         // full stretch goal. Never assert a verdict from a purely historical
         // baseline, which would ease the goal on a day with nothing logged.
@@ -278,12 +298,9 @@ struct DailyProgressBars: View {
     }
 
     private func loadHydrationTarget() async {
-        // Best-effort: pull the day's minimum from ScheduleConfigLoader. On
-        // failure leave the 64oz default in place rather than show a broken bar.
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        // Best-effort: load the weekday table from ScheduleConfigLoader. On
+        // failure leave it nil so the 64oz floor shows rather than a broken bar.
         // try? justified - bundled resource; nil falls back to the shared 64oz floor.
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
-        hydrationTargetMin = ProtocolRules.hydrationTargetMin(for: Date(), targets: targets, calendar: cal)
+        hydrationTargets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
     }
 }

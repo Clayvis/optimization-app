@@ -32,7 +32,9 @@ final class SessionLifecycleService {
 
     /// Fire-and-forget HK write with bounded retry. Failures persist a
     /// `HealthKitWriteFailure` row. Returns immediately so the caller's UI path is
-    /// never blocked.
+    /// never blocked. When `userEffort` (1-10) is given, it is saved to Health
+    /// related to the new workout after the workout saves, best effort: a
+    /// failed effort write is logged and never retries the workout.
     /// The returned Task is unused in production; tests await it to synchronize.
     @discardableResult
     nonisolated func dispatchHealthKitWorkout(activityType: HKWorkoutActivityType,
@@ -40,6 +42,7 @@ final class SessionLifecycleService {
                                               end: Date,
                                               totalEnergyKcal: Double?,
                                               totalDistanceMeters: Double?,
+                                              userEffort: Double? = nil,
                                               healthKit: HealthKitServiceProtocol?,
                                               modelContainer: ModelContainer?) -> Task<Void, Never> {
         let task = Task.detached { [weak self] in
@@ -49,6 +52,7 @@ final class SessionLifecycleService {
                                       end: end,
                                       totalEnergyKcal: totalEnergyKcal,
                                       totalDistanceMeters: totalDistanceMeters,
+                                      userEffort: userEffort,
                                       healthKit: healthKit,
                                       modelContainer: modelContainer)
         }
@@ -61,19 +65,23 @@ final class SessionLifecycleService {
                                 end: Date,
                                 totalEnergyKcal: Double?,
                                 totalDistanceMeters: Double?,
+                                userEffort: Double?,
                                 healthKit: HealthKitServiceProtocol,
                                 modelContainer: ModelContainer?) async {
         var attempt = 0
         var lastError: Error?
         while attempt < maxRetries {
             do {
-                try await healthKit.saveWorkout(
+                let workout = try await healthKit.saveWorkout(
                     activityType: activityType,
                     start: start,
                     end: end,
                     totalEnergyBurnedKcal: totalEnergyKcal,
                     totalDistanceMeters: totalDistanceMeters
                 )
+                if let userEffort {
+                    await saveRelatedEffort(userEffort, workout: workout, healthKit: healthKit)
+                }
                 return
             } catch {
                 attempt += 1
@@ -96,6 +104,23 @@ final class SessionLifecycleService {
                                  error: lastError,
                                  retryCount: attempt,
                                  container: modelContainer)
+        }
+    }
+
+    /// The user's rating goes to Health as a `workoutEffortScore` related to
+    /// the workout just saved. Best effort: the rating is already in the app's
+    /// effort record, so a missing workout or a failed write is only logged.
+    private func saveRelatedEffort(_ effort: Double,
+                                   workout: HKWorkout?,
+                                   healthKit: HealthKitServiceProtocol) async {
+        guard let workout else {
+            logger.info("Health did not return the saved workout; the effort rating stays in the app only")
+            return
+        }
+        do {
+            try await healthKit.saveEffortScore(effort, relatedTo: workout)
+        } catch {
+            logger.warning("Saving the effort rating to Health failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 

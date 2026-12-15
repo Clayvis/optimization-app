@@ -4,7 +4,8 @@ import SwiftData
 
 /// Hydration progress complication. Surfaces today's intake vs the day's
 /// target as a circular ring + corner glyph + inline text. Reload-on-write
-/// is event-driven (`WidgetCenter.shared.reloadAllTimelines()` after a log).
+/// is event-driven: the watch app reloads this kind after a water log, a
+/// saved workout and a CloudKit import (`WatchComplications`).
 /// This complication itself uses a 30-min timeline cadence as the safe
 /// fallback when no reload event fires.
 struct HydrationComplicationEntry: TimelineEntry, Sendable {
@@ -51,8 +52,10 @@ struct HydrationTimelineProvider: TimelineProvider {
         )
         let log = (try? context.fetch(descriptor))?.first  // MARK: try? justified - complication renders the 0/64 placeholder on a failed fetch.
         let intake = log?.waterOz ?? 0
-        let target = (try? ScheduleConfigLoader.loadCached().hydrationTargetsOz)  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor.
-            .map { dayTargetMin(for: date, targets: $0, calendar: cal) } ?? 64
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor.
+        // Raised by the day's recorded training, like the app's own screens.
+        let target = ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: cal,
+                                                      modelContext: context)
         let progress: Double = target > 0 ? min(1.0, intake / target) : 0
         return HydrationComplicationEntry(
             date: date,
@@ -65,10 +68,6 @@ struct HydrationTimelineProvider: TimelineProvider {
     @MainActor
     private static func sharedContainer() -> ModelContainer? {
         ComplicationStore.container()
-    }
-
-    private static func dayTargetMin(for date: Date, targets: HydrationTargetsOz, calendar: Calendar) -> Double {
-        ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: calendar)
     }
 }
 
