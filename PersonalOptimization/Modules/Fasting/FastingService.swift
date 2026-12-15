@@ -221,22 +221,6 @@ final class FastingService {
         return log
     }
 
-    /// Records a successful fast end at the scheduled boundary.
-    func logScheduledFastEnd(at date: Date, profile: UserProfile) throws {
-        guard let window = currentWindow(at: date, profile: profile) else {
-            throw FastingError.noActiveFast
-        }
-        let log = upsertDailyLog(for: window.start)
-        log.fastStart = window.start
-        log.fastEnd = window.end
-        log.fastBrokeEarly = false
-        try modelContext.save()
-        CompletionHistoryWriter.record(domain: .fasting, at: date, modelContext: modelContext)
-        #if os(iOS)
-        FastingLiveActivityController.dismissAllSync()
-        #endif
-    }
-
     // MARK: - Helpers
 
     private func currentDailyLog(for date: Date) -> DailyLog? {

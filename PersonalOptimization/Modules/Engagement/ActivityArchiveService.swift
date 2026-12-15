@@ -25,13 +25,6 @@ final class ActivityArchiveService {
         self.hydrationTargets = hydrationTargets
     }
 
-    /// Computes today's rollup. Idempotent: re-runs overwrite the existing row.
-    @discardableResult
-    func rollupToday(asOf: Date = Date()) throws -> ActivityArchive {
-        let day = startOfDay(for: asOf)
-        return try rollupDay(day)
-    }
-
     /// Backfills all archive rows from the earliest source-data day up to today.
     /// Caps at `maxDays` to bound the work; the catch-up path on app launch passes
     /// 30 days which is sufficient for normal use. First run will need a longer

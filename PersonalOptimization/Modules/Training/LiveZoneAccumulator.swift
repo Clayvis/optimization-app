@@ -36,9 +36,6 @@ struct LiveZoneAccumulator: Sendable, Equatable {
         readingCount > 0 ? bpmTotal / Double(readingCount) : nil
     }
 
-    /// Total counted zone time in seconds.
-    var countedSeconds: Double { zoneSeconds.reduce(0, +) }
-
     /// Adds one reading. The previous reading's span (up to this one, capped
     /// at `maxGap`) goes to its zone. Readings while paused are ignored.
     mutating func add(_ sample: TrainingLoad.HeartRateSample) {

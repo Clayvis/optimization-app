@@ -297,7 +297,6 @@
 		72B24B2EB2B53FDEC56170C4 /* ScheduleGenerationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAACB6357D02C25F3F4541A0 /* ScheduleGenerationView.swift */; };
 		737BCA9DEBEBBF964CC266CA /* WorkoutImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710F0B5AF0B8A8B5560990F3 /* WorkoutImportService.swift */; };
 		73B9CB9AB885B7DB05E53849 /* PrescribedWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F855A3A3402581056CD01C9 /* PrescribedWorkout.swift */; };
-		746F1AB26B1B09D5C6462AC9 /* default_schedule_blank.json in Resources */ = {isa = PBXBuildFile; fileRef = 21796439F3D7569CB9B4EF96 /* default_schedule_blank.json */; };
 		747E0FC60C3D5717A38808E8 /* CompletionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5093DF24E88D099B7076C10A /* CompletionHistory.swift */; };
 		74C047F9224E1C10494FFE0F /* EngagementMetricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20720458002BC92586A3B91F /* EngagementMetricsService.swift */; };
 		74DC1BAD844A842C65F760B2 /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE13FE68863483CD8470256 /* HealthKitService.swift */; };
@@ -809,7 +808,6 @@
 		206905E3BDC577894B8FAD18 /* PersonalOptimizationTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PersonalOptimizationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		20720458002BC92586A3B91F /* EngagementMetricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngagementMetricsService.swift; sourceTree = "<group>"; };
 		208063068642489441EECC3D /* WatchComplications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchComplications.swift; sourceTree = "<group>"; };
-		21796439F3D7569CB9B4EF96 /* default_schedule_blank.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = default_schedule_blank.json; sourceTree = "<group>"; };
 		21944B1F901A56BDCCD187D5 /* HydrationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HydrationServiceTests.swift; sourceTree = "<group>"; };
 		21A455F239F4A230CCDE9CE2 /* DojoComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DojoComponents.swift; sourceTree = "<group>"; };
 		21AC7B22738762F1B5F076D9 /* LabDrawEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabDrawEditorView.swift; sourceTree = "<group>"; };
@@ -1506,7 +1504,6 @@
 			children = (
 				B5CFD3E1EBBF79659B1304D3 /* biomarker_aliases.json */,
 				AB0B2EB045444730B6A94DC9 /* biomarker_catalog.json */,
-				21796439F3D7569CB9B4EF96 /* default_schedule_blank.json */,
 				82221D5BC1BA379932EC9A6A /* default_schedule.json */,
 				4A4485BD775F87B682EA483E /* lift_templates.json */,
 				E75BC63BD972B7DBBEF49BEB /* schedule_balanced.json */,
@@ -2296,7 +2293,6 @@
 				0A44E9D67E3B460AEFB44FE4 /* biomarker_aliases.json in Resources */,
 				725DD658A8E1E78F55F88DD8 /* biomarker_catalog.json in Resources */,
 				0DB87612ACCE386EC13E771C /* default_schedule.json in Resources */,
-				746F1AB26B1B09D5C6462AC9 /* default_schedule_blank.json in Resources */,
 				E39C4A5B0DD8E67C1ABFB4DF /* lift_templates.json in Resources */,
 				B456C2309FF0377C3AA4AF15 /* schedule_balanced.json in Resources */,
 				E484B18016F87E8A19F9B470 /* schedule_fasting_focused.json in Resources */,

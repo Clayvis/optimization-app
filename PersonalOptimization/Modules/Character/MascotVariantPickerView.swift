@@ -37,7 +37,6 @@ struct MascotVariantPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [UserProfile]
     @AppStorage("mascot.articulated") private var articulated = true
-    @State private var pendingVariant: MascotVariant?
     @State private var preflightError: String?
 
     var body: some View {

@@ -15,11 +15,6 @@ enum SwimWaterType: String, Codable, CaseIterable, Sendable {
         case .other:     return "Other"
         }
     }
-
-    /// Pool counts laps in pool-length units. Other types count direct meters.
-    var laneBased: Bool {
-        self == .pool
-    }
 }
 
 @Model

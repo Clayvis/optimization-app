@@ -525,23 +525,6 @@ struct DiagnosticsView: View {
         }
     }
 
-    private enum TimeRange { case startOfToday, startOfMonth }
-
-    private func tokenSum(within range: TimeRange) -> Int {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
-        let now = Date()
-        let cutoff: Date = {
-            switch range {
-            case .startOfToday:
-                return cal.startOfDay(for: now)
-            case .startOfMonth:
-                return cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
-            }
-        }()
-        return insights.filter { $0.generatedAt >= cutoff }.map(\.tokenUsage).reduce(0, +)
-    }
-
     private func formatTimestamp(_ d: Date) -> String {
         let f = DateFormatter()
         f.timeZone = TimeZone.current
