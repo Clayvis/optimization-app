@@ -284,17 +284,17 @@ struct ScheduleAnchorDraft {
     }
 }
 
-/// The keyboard's Done button, right-aligned. On iOS 26 and later a `Spacer`
-/// inside a keyboard toolbar group is laid out with a non-finite width
-/// ("Invalid frame dimension (negative or non-finite)"), so the newer
-/// toolbar spacer pushes the button right there instead.
+/// The keyboard's Done button. On iOS 27 a flexible space in the keyboard
+/// toolbar (a `Spacer` in a group, or a flexible `ToolbarSpacer`) is laid out
+/// with a non-finite width ("Invalid frame dimension (negative or
+/// non-finite)"), so from iOS 26 the button stands alone and the system
+/// places it.
 private struct KeyboardDoneToolbar: ViewModifier {
     let done: () -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.toolbar {
-                ToolbarSpacer(.flexible, placement: .keyboard)
                 ToolbarItem(placement: .keyboard) {
                     Button("Done", action: done)
                 }

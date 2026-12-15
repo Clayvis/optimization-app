@@ -26,10 +26,10 @@ struct LiftSessionView: View {
     @State private var loadError: String?
     @State private var startedAt = Date()
     @State private var restTimerEndsAt: Date?
-    @State private var showingAddSet = false
-    @State private var addSetExercise: LiftExercise?
-    @State private var editingSet: LiftSet?
-    @State private var setDraft: LiftSetDraft?
+    /// The set sheet's whole input in one value, so the sheet is built from
+    /// what was tapped. Separate optionals plus a Bool presented an empty
+    /// sheet body on iOS 27 (the body read the optionals before they were set).
+    @State private var setEntry: SetEntry?
     @State private var setError: String?
     @State private var customExerciseName: String = ""
     @State private var completionCount: Int = 0
@@ -223,10 +223,9 @@ struct LiftSessionView: View {
                     ExerciseProgressionView(exercise: exercise)
                     ForEach(sets, id: \.persistentModelID) { set in
                         Button {
-                            editingSet = set
-                            addSetExercise = exercise
-                            setDraft = LiftSetDraft(set: set, source: "Edit logged set")
-                            showingAddSet = true
+                            setEntry = SetEntry(exercise: exercise,
+                                                draft: LiftSetDraft(set: set, source: "Edit logged set"),
+                                                editing: set)
                         } label: {
                             HStack {
                                 Text("Set \(set.orderIndex + 1)")
@@ -244,17 +243,15 @@ struct LiftSessionView: View {
                     }
                     Button {
                         do {
-                            editingSet = nil
                             // Names compare without case: a plan's "back squat"
                             // starts as the history spelling "Back Squat".
                             // Today's verdict holds a history increase on a
                             // downgrade or rest day.
-                            setDraft = try service.suggestedSet(for: exercise,
+                            let draft = try service.suggestedSet(for: exercise,
                                 target: template?.exercises.first { $0.orderIndex == exercise.orderIndex
                                     && $0.name.caseInsensitiveCompare(exercise.name) == .orderedSame },
                                 readiness: WorkoutPlanningContext.readiness(modelContext: modelContext, asOf: Date()))
-                            addSetExercise = exercise
-                            showingAddSet = true
+                            setEntry = SetEntry(exercise: exercise, draft: draft, editing: nil)
                         } catch { setError = error.localizedDescription }
                     } label: {
                         Label("Add set", systemImage: "plus.circle")
@@ -320,26 +317,20 @@ struct LiftSessionView: View {
         .safeAreaInset(edge: .bottom) {
             if let setError { ErrorBanner(message: setError) { self.setError = nil } }
         }
-        .sheet(isPresented: $showingAddSet, onDismiss: {
-            addSetExercise = nil
-            editingSet = nil
-            setDraft = nil
-        }) {
-            if let exercise = addSetExercise, let draft = setDraft {
-                AddSetSheet(exercise: exercise, draft: draft, isEditing: editingSet != nil) { weight, reps, rest, rir in
-                    if let editingSet {
-                        try service.updateSet(editingSet, in: session, weightLbs: weight, reps: reps,
-                                              restSeconds: rest, repsInReserve: rir)
-                    } else {
-                        _ = try service.logSet(in: session, exercise: exercise, weightLbs: weight,
-                                               reps: reps, restSeconds: rest, repsInReserve: rir)
-                    }
-                    if editingSet == nil, let rest, rest > 0 {
-                        restTimerEndsAt = Date().addingTimeInterval(TimeInterval(rest))
-                    }
+        .sheet(item: $setEntry) { entry in
+            AddSetSheet(exercise: entry.exercise, draft: entry.draft, isEditing: entry.editing != nil) { weight, reps, rest, rir in
+                if let editingSet = entry.editing {
+                    try service.updateSet(editingSet, in: session, weightLbs: weight, reps: reps,
+                                          restSeconds: rest, repsInReserve: rir)
+                } else {
+                    _ = try service.logSet(in: session, exercise: entry.exercise, weightLbs: weight,
+                                           reps: reps, restSeconds: rest, repsInReserve: rir)
                 }
-                .presentationSizing(.form)
+                if entry.editing == nil, let rest, rest > 0 {
+                    restTimerEndsAt = Date().addingTimeInterval(TimeInterval(rest))
+                }
             }
+            .presentationSizing(.form)
         }
     }
 
@@ -621,6 +612,15 @@ struct LiftSessionView: View {
             loadError = error.localizedDescription
         }
     }
+}
+
+/// What the set sheet opens with: the exercise, the prefilled values and the
+/// logged set being edited (nil when adding). A new id per tap opens a fresh sheet.
+private struct SetEntry: Identifiable {
+    let id = UUID()
+    let exercise: LiftExercise
+    let draft: LiftSetDraft
+    let editing: LiftSet?
 }
 
 private struct AddSetSheet: View {
