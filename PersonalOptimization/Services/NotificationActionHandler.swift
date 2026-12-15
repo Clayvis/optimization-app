@@ -15,6 +15,14 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
 
     private let logger = Logger.app
     private var modelContainer: ModelContainer?
+    /// A tap that arrives before RootView is listening (cold launch) waits
+    /// here; RootView takes it on appear.
+    private var pendingRoute: String?
+
+    func takePendingRoute() -> String? {
+        defer { pendingRoute = nil }
+        return pendingRoute
+    }
 
     func attach(to center: UNUserNotificationCenter = .current(), modelContainer: ModelContainer) {
         self.modelContainer = modelContainer
@@ -39,15 +47,21 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     ) async {
         let actionId = response.actionIdentifier
         let category = response.notification.request.content.categoryIdentifier
+        let route = response.notification.request.content.userInfo[NotificationIdentifier.routeKey] as? String
         await MainActor.run {
-            handle(actionId: actionId, category: category)
+            handle(actionId: actionId, category: category, route: route)
         }
     }
 
     /// Pure routing logic, exposed for tests so they don't need to construct
     /// the un-constructible UNNotificationResponse.
-    func handle(actionId: String, category: String) {
+    func handle(actionId: String, category: String, route: String? = nil) {
         logger.info("Notification action category=\(category, privacy: .public) action=\(actionId, privacy: .public)")
+        // A plain tap on a reminder opens its screen (fast, water, today).
+        if actionId == UNNotificationDefaultActionIdentifier, let route {
+            pendingRoute = route
+            NotificationCenter.default.post(name: .openAppRoute, object: route)
+        }
         guard let container = modelContainer else {
             logger.warning("Notification action received but no model container attached")
             return
@@ -55,7 +69,8 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         let context = container.mainContext
 
         switch category {
-        case NotificationIdentifier.hydrationCategory:
+        case NotificationIdentifier.hydrationCategory,
+             NotificationIdentifier.reminderFastEndCategory:
             handleHydrationAction(actionId, context: context)
         case NotificationIdentifier.fastStartCategory,
              NotificationIdentifier.fastEndCategory,
