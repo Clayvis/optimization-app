@@ -212,3 +212,9 @@ Round 3 result (run 49480766949): all tests pass again, and the notice still app
 
 - iPhone Duo: folded and unfolded, every tab; fold while a sheet is open; partially folded (tabletop) on Train and InBody.
 - Apple Watch: start and end a strength workout and a custom activity; effort and heart-rate data reach the phone; hydration and growth views reflect it.
+
+### iPhone Duo tests in CI (Dec 15, Clay's pick "Add Duo tests")
+
+- `ios-ci.yml` runs the test job as a matrix over `iPhone 18 Pro` and `iPhone Duo` (iOS 27.2 simulators on the `xcode-27` image), side by side with fail-fast off. The Release build runs only in the iPhone 18 Pro leg. Artifacts are named per device. Check names are now "Build and test (iPhone 18 Pro)" and "Build and test (iPhone Duo)"; main had no required checks.
+- The simulator's fold state isn't set by CI, so this proves the app and its tests run on the Duo's display as the simulator boots; folding while running is still a device check.
+- Before this change, run 49539938699 (tree of r4 3ac989f, reminders + Health fix + workout detection) passed build, all tests and the zero-warning gate on iPhone 18 Pro.
