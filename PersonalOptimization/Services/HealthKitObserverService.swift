@@ -191,6 +191,9 @@ final class HealthKitObserverService {
         if !skipsDataSync {
             await HealthKitSyncService(modelContext: container.mainContext).refreshActivityToday()
             await ActiveStatusService.refresh(context: container.mainContext, startIfNeeded: false)
+            // New exercise minutes may mean a workout is under way with nothing
+            // open in the app. Off unless the user turned it on in Settings.
+            await WorkoutNudgeService.checkInProgress()
         }
         NotificationCenter.default.post(name: .healthKitObserverDidFire, object: nil)
     }
@@ -228,6 +231,9 @@ final class HealthKitObserverService {
                 // Rederive streaks + character state now that new workouts landed.
                 NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
             }
+            // Tell the user once about a Watch workout that just landed, so they
+            // can review it or add sets. Off unless turned on in Settings.
+            await WorkoutNudgeService.checkLanded(workouts.compactMap(ImportedWorkout.init(hkWorkout:)))
         } catch {
             logger.warning("Workout import failed: \(error.localizedDescription, privacy: .public)")
         }

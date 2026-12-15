@@ -189,6 +189,17 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(pending.count, 1)
     }
 
+    // Workout alerts go out right away, even with the live status on.
+    func test_postNowAddsAnImmediateWorkoutAlertWithLiveStatus() async {
+        let live = NotificationService(center: fake, usesLiveStatus: true)
+        let nudge = WorkoutNudgePlan.Nudge(identifier: "nudge.workout.live.1", title: "t", body: "b", route: "train")
+        await live.postNow(nudge)
+        XCTAssertEqual(fake.addedRequests.map(\.identifier), ["nudge.workout.live.1"])
+        XCTAssertNil(fake.addedRequests.first?.trigger)
+        XCTAssertEqual(fake.addedRequests.first?.content.categoryIdentifier, WorkoutNudgePlan.category)
+        XCTAssertEqual(fake.addedRequests.first?.content.userInfo[NotificationIdentifier.routeKey] as? String, "train")
+    }
+
     func test_scheduleHydrationReminder_duringSleep_returnsNil() async throws {
         let date = jstDate(2026, 5, 4, 23, 0)
         let id = try await service.scheduleHydrationReminder(

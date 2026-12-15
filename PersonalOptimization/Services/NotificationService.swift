@@ -418,6 +418,34 @@ final class NotificationService {
         }
     }
 
+    /// Posts a workout alert now. Not gated by the live status: the user
+    /// turned Workout detection on in Settings.
+    func postNow(_ nudge: WorkoutNudgePlan.Nudge) async {
+        let request = Self.makeImmediateRequest(id: nudge.identifier, title: nudge.title,
+                                                body: nudge.body, route: nudge.route)
+        do {
+            try await center.add(request)
+        } catch {
+            logger.warning("Workout alert add failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Same as `makeRequest`, with no trigger so it is delivered right away.
+    nonisolated private static func makeImmediateRequest(
+        id: String,
+        title: String,
+        body: String,
+        route: String
+    ) -> sending UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = WorkoutNudgePlan.category
+        content.sound = .default
+        content.userInfo = [NotificationIdentifier.routeKey: route]
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    }
+
     /// Remove previously scheduled habit reminders after upgrading to status.
     func cancelHabitReminders() async {
         let requests = await center.pendingNotificationRequests()
