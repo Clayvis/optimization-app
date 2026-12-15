@@ -146,7 +146,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         saveTargets.tap()
         XCTAssertTrue(app.buttons["nutrition.targets"].waitForExistence(timeout: 10), "Back on the day view after saving")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        goBack(in: app)
         XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 10))
         // Today keeps the scroll offset from the earlier swipes; the criterion
         // is about the top of the list, so return there first.
@@ -189,7 +189,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             preview.tap()
             capture("Mascot \(state)", app: app)
         }
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        goBack(in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, originalState)
         tab("Today", in: app).tap()
@@ -261,7 +261,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
                                ("Body-fat mass (lb)", "40"), ("Body fat (%)", "20")] {
             type(value, into: app.textFields[label], in: app)
         }
-        app.buttons["inbody.save"].tap()
+        let save = app.buttons["inbody.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "The scan editor is still open. Screen now:\n\(app.debugDescription)")
+        save.tap()
         XCTAssertTrue(app.staticTexts["Estimated skeletal muscle"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Edit latest scan"].exists)
     }
@@ -327,7 +329,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // On a miss the message carries the screen's elements, since CI can't fetch the result bundle.
         XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 30),
                       "Ending returns to the start screen. Screen now:\n\(app.debugDescription)")
-        app.navigationBars["New workout"].buttons.element(boundBy: 0).tap()
+        goBack(in: app)
         let repeatTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull day")).firstMatch
         XCTAssertTrue(repeatTile.waitForExistence(timeout: 10), "The finished workout is offered by its own name")
         for _ in 0..<4 where !repeatTile.isHittable { app.swipeUp() }
@@ -397,7 +399,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // with an error). The confirmation banner lasts 1.8 seconds, too brief
         // to assert on reliably on shared CI runners (CI run #37).
         XCTAssertTrue(name.waitForNonExistence(timeout: 10), "Saving closes the sheet")
-        app.navigationBars.buttons["Today"].tap()
+        tapToolbarButton("Today", in: app)
         app.buttons["nutrition.copyYesterday"].tap()
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10))
         capture("Copy meal preview", app: app)
@@ -415,7 +417,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // The saved meal is durable and reachable from Home. Back responds only
         // once the copy sheet has finished closing; under load a tap sent
         // during that animation was lost, so wait for it and retry once.
-        let back = app.navigationBars.buttons["BackButton"]
+        let back = backButton(in: app)
         XCTAssertTrue(waitUntilHittable(back), "Back to Today")
         back.tap()
         let quickAdd = app.buttons["today.quickAddMeal"]
@@ -551,6 +553,32 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         scan.tap()
     }
 
+    private let tabSymbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
+
+    /// The navigation back button. In regular width (the Duo's inner display)
+    /// the system draws it outside the NavigationBar element, so match it by
+    /// the identifier UIKit gives it in either width.
+    private func backButton(in app: XCUIApplication) -> XCUIElement {
+        let inBar = app.navigationBars.buttons["BackButton"]
+        return inBar.exists ? inBar : app.buttons["BackButton"].firstMatch
+    }
+
+    private func goBack(in app: XCUIApplication) {
+        let back = backButton(in: app)
+        XCTAssertTrue(waitUntilHittable(back), "A back button is showing. Screen now:\n\(app.debugDescription)")
+        back.tap()
+    }
+
+    /// The keyboard's one-time "slide to type" tip covers the keyboard and takes
+    /// every tap until its Continue is pressed (seen on both phones in CI). Dismiss
+    /// it when it shows; the app's own Continue buttons sit above the keyboard.
+    private func dismissKeyboardTip(in app: XCUIApplication) {
+        let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Speed up your typing")).firstMatch
+        guard tip.exists else { return }
+        let continues = app.buttons.matching(NSPredicate(format: "label == %@", "Continue")).allElementsBoundByIndex
+        continues.first(where: { $0.frame.minY >= tip.frame.minY })?.tap()
+    }
+
     /// A tab of the root TabView. In compact width (every iPhone, the iPhone Duo
     /// folded) the tabs sit in a bottom TabBar. In regular width (the Duo's inner
     /// display) the sidebar-adaptable style draws them at the top as plain buttons
@@ -558,8 +586,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// SF Symbol identifier where it has one, which keeps a same-named toolbar
     /// button (the day view's disabled "Today") from matching.
     private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
-        let symbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
-        let predicate = symbols[name].map { NSPredicate(format: "label == %@ AND identifier == %@", name, $0) }
+        let predicate = tabSymbols[name].map { NSPredicate(format: "label == %@ AND identifier == %@", name, $0) }
             ?? NSPredicate(format: "label == %@", name)
         return app.buttons.matching(predicate).firstMatch
     }
@@ -568,16 +595,19 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// overflow menu, as the Duo's inner display does with the day view's arrows
     /// once the top tab bar takes the middle of the bar.
     private func tapToolbarButton(_ label: String, in app: XCUIApplication) {
-        let button = app.buttons[label]
+        // Tab buttons carry their SF Symbol as identifier; toolbar buttons here carry none.
+        let notATab = NSPredicate(format: "label == %@ AND NOT (identifier IN %@)", label, Array(tabSymbols.values))
+        let button = app.buttons.matching(notATab).firstMatch
         if button.waitForExistence(timeout: 5) {
             button.tap()
             return
         }
         let more = app.buttons["More"]
-        XCTAssertTrue(more.waitForExistence(timeout: 5), "\(label) is in the bar or its More menu")
+        XCTAssertTrue(more.waitForExistence(timeout: 5),
+                      "\(label) is in the bar or its More menu. Screen now:\n\(app.debugDescription)")
         more.tap()
         let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-        XCTAssertTrue(waitUntilHittable(item), "\(label) is in the More menu")
+        XCTAssertTrue(waitUntilHittable(item), "\(label) is in the More menu. Screen now:\n\(app.debugDescription)")
         item.tap()
     }
 
@@ -613,6 +643,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         }
         XCTAssertEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true, "Field holds keyboard focus")
         field.typeText(text)
+        dismissKeyboardTip(in: app)
     }
 
     /// Taps a control that may sit under the software keyboard. `isHittable`
@@ -622,6 +653,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// exist yet. Scroll (slow drags on the label side, never starting on a
     /// field) until it exists with its center above the keyboard, then tap.
     private func tapClearOfKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
+        dismissKeyboardTip(in: app)
         func covered() -> Bool {
             let keyboard = app.keyboards.firstMatch
             return keyboard.exists && element.frame.midY > keyboard.frame.minY - 8
