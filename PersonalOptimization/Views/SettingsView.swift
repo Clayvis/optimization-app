@@ -249,7 +249,10 @@ struct SettingsView: View {
         let mostRecentSync = logs.compactMap(\.healthKitSyncedAt).max()
         lastSyncDate = mostRecentSync
 
-        // iCloud account status — cheap call to CKContainer.
+        // iCloud account status — cheap call to CKContainer. UI tests run an
+        // unsigned build with an in-memory store and no iCloud entitlement, and
+        // CKContainer traps when its container isn't entitled, so they skip it.
+        guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
         let container = CKContainer(identifier: BuildConfig.cloudKitContainer)
         // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
         if let status = try? await container.accountStatus() {
