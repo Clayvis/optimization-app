@@ -9,8 +9,8 @@ final class DataResetServiceTests: XCTestCase {
     private var suiteNames: [String] = []
     private var backupDirectory: URL!
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         let main = "reset-main-\(UUID().uuidString)"
         let group = "reset-group-\(UUID().uuidString)"
         suiteNames = [main, group]
@@ -20,10 +20,10 @@ final class DataResetServiceTests: XCTestCase {
             .appendingPathComponent("reset-backups-\(UUID().uuidString)", isDirectory: true)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         for name in suiteNames { UserDefaults().removePersistentDomain(forName: name) }
         try? FileManager.default.removeItem(at: backupDirectory)  // MARK: try? justified - cleanup of a temp folder that may not exist.
-        super.tearDown()
+        try await super.tearDown()
     }
 
     func test_resetEverything_erasesEveryRowAndReturnsToSetup() throws {
