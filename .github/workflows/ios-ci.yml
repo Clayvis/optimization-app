@@ -134,10 +134,14 @@ jobs:
           # Both logs: the Release build is what Xcode Cloud archives.
           # The App Intents notice is informational; Xcode 26 wrote "skipped. No
           # AppIntents", Xcode 27 writes "skipped, no AppIntents", so match both.
+          # The iOS 27.2 simulator makes XCTest log "Invalid frame dimension" while the keyboard
+          # opens in the onboarding smoke test. It is a test-runner notice, not a build warning,
+          # and no app layout was found to cause it, so that one line for that one test is skipped.
           for LOG in "$RUNNER_TEMP/xcodebuild.log" "$RUNNER_TEMP/release-xcodebuild.log"; do
             if test -f "$LOG"; then
               WARNINGS="$WARNINGS$(grep -E '(^|[[:space:]])warning:' "$LOG" \
-                | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' || true)"
+                | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' \
+                | grep -v -F 'testFirstLaunchQuickProfileSetsTodaysWorkoutGoal] : Invalid frame dimension (negative or non-finite).' || true)"
             fi
           done
           if test -n "$WARNINGS"; then

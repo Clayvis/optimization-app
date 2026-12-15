@@ -136,6 +136,8 @@ Base: 3a17977 (r3). r3 is left as it is; this work is on r4.
 
 Round 2 result (run 49475420905): 1210 unit tests and all 18 UI tests pass, both lift tests included. The only failure was the zero-warning gate: XCTest logged "Invalid frame dimension (negative or non-finite)" during the "Type 'Alex'" step of testFirstLaunchQuickProfileSetsTodaysWorkoutGoal, in every run since Xcode 27 and with or without the keyboard toolbar change. Round 3 makes that test wait for the error banner to go and the keyboard to appear before typing.
 
+Round 3 result (run 49480766949): all tests pass again, and the notice still appeared, now while the test waited for the keyboard. Clay chose to skip that one XCTest line for that one test in the zero-warning step of ios-ci.yml. Every other warning still fails the run. If a later Xcode stops logging it, remove the filter.
+
 ## Audit highlights (2026-12-14)
 
 - Duo: no view reads a size class; every screen is one full-width column; Journey's heatmap (475 pt) overflows every portrait iPhone; legacy `.tabItem` TabView; lift live metrics stop on any disappear and never restart; lift resume stacks duplicate Live Activities; Today pushes TrainingHubView, which owns a nested NavigationStack.
