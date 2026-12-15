@@ -109,17 +109,9 @@ final class SessionLifecycleRegressionTests: XCTestCase {
         context.insert(profile)
         try context.save()
 
-        let defaults = FastingDefaults(
-            weeks_1_2: Phase1FastingDefaults(
-                trainingDays: FastingWindowSpec(start: "22:00", end: "10:00"),
-                trainingDayNumbers: [1, 3, 5],
-                otherDays: FastingWindowSpec(start: "20:00", end: "10:00")
-            ),
-            weeks_3_plus: Phase2FastingDefaults(all: FastingWindowSpec(start: "22:00", end: "10:00"))
-        )
         let jst = TimeZone(identifier: "Asia/Tokyo")!
-        let service = FastingService(modelContext: context, timezone: jst, defaults: defaults)
-        // Pick a moment inside the window: 23:00 weekday during phase 1.
+        let service = FastingService(modelContext: context, timezone: jst)
+        // Pick a moment inside the default 22:00 to 10:00 window.
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = jst
         let inside = cal.date(from: DateComponents(year: 2026, month: 5, day: 7, hour: 23, minute: 0))!

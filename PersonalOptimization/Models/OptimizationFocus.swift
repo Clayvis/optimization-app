@@ -6,9 +6,8 @@ import Foundation
 /// "custom:<label>" form so they round-trip through the CSV without breaking
 /// the enum.
 ///
-/// The AI prompts (CoachPrompts.generateSchedule, .suggestSchedule, and
-/// dailyInsight) inject the list as an explicit "must respect" block so
-/// authored schedules give each focus at least one weekly slot when possible.
+/// The AI prompts (CoachPrompts.generateSchedule and dailyInsight) inject
+/// the list as an explicit "must respect" block so authored schedules give each focus at least one weekly slot when possible.
 enum OptimizationFocus: Equatable, Hashable, Sendable {
     case language
     case music

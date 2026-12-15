@@ -75,9 +75,8 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         case NotificationIdentifier.fastStartCategory,
              NotificationIdentifier.fastEndCategory,
              NotificationIdentifier.learningCategory:
-            // Default tap opens the app; tab routing belongs to RootView
-            // via onContinueUserActivity / scene-state. No quick actions
-            // defined for these categories yet.
+            // Default tap opens the app. No quick actions defined for
+            // these categories yet.
             break
         default:
             break

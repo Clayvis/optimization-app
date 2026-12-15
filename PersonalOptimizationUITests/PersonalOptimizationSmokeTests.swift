@@ -22,18 +22,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// take 10+ seconds and a navigation push can trail the tap by several
     /// seconds. Local runs pass in a fraction of these budgets; a genuine
     /// regression still fails, just a few seconds slower.
-    func testPrimaryNavigationAndAdvancedSetup() {
+    func testPrimaryNavigationAndScheduleSettings() {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
         tab("Dojo", in: app).tap()
         XCTAssertTrue(app.navigationBars["The Dojo"].waitForExistence(timeout: 10))
-
-        let advancedSetup = app.buttons["dojo.advancedSetup"]
-        XCTAssertTrue(advancedSetup.waitForExistence(timeout: 10))
-        advancedSetup.tap()
-        XCTAssertTrue(app.navigationBars["Advanced Setup"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Time anchors"].waitForExistence(timeout: 5))
+        openScheduleRow("Time anchors", in: app)
+        XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
     }
 
     /// Saving time anchors over a seeded week asks whether to re-apply it.
@@ -46,12 +42,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.launch()
         XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
         tab("Dojo", in: app).tap()
-        let advancedSetup = app.buttons["dojo.advancedSetup"]
-        XCTAssertTrue(waitUntilHittable(advancedSetup, timeout: 15))
-        advancedSetup.tap()
-        let timeAnchors = app.staticTexts["Time anchors"]
-        XCTAssertTrue(waitUntilHittable(timeAnchors))
-        timeAnchors.tap()
+        openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
         // The form creates rows only near the viewport; Save sits near the end.
         let save = app.buttons["Save anchors"]
@@ -554,6 +545,20 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     }
 
     private let tabSymbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
+
+    /// Dojo > Settings > the Schedule section's row named `title`. The Dojo's
+    /// own Advanced Setup copy of these rows went in the Dec 2026 cleanup.
+    private func openScheduleRow(_ title: String, in app: XCUIApplication) {
+        let settings = app.buttons["dojo.tile.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        let row = app.staticTexts[title]
+        _ = row.waitForExistence(timeout: 10)
+        for _ in 0..<10 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(row), "\(title) is in Settings > Schedule")
+        row.tap()
+    }
 
     /// The navigation back button. In regular width (the Duo's inner display)
     /// the system draws it outside the NavigationBar element, so match it by

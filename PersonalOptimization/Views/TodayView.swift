@@ -25,7 +25,7 @@ struct TodayView: View {
     @State private var quoteService = DailyQuoteService()
     @State private var dailyQuote: DailyQuote?
     /// What the insights stack loaded for its cards that show nothing until a
-    /// value exists (surprise, readiness, partner), kept with the day it was
+    /// value exists (surprise, readiness), kept with the day it was
     /// loaded for. Only the current day's values are drawn, so state that
     /// outlived a collapsed section or an overnight suspension is never shown
     /// (or the surprise marked seen) on a later day.
@@ -403,12 +403,6 @@ struct TodayView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             streakStrip
-            if let partner = loaded?.partner {
-                PartnerStatusCard(content: partner)
-            }
-            if let standing = loaded?.challenge {
-                PartnerChallengeCard(standing: standing)
-            }
             DailyProgressBars()
             if let readiness = loaded?.readiness {
                 RecoveryCard(detail: readiness)
@@ -420,7 +414,6 @@ struct TodayView: View {
                 WeeklyReflectionCard()
             }
             IntentionsStrip()
-            ScheduleSuggestionInbox()
             if let surprise = loaded?.surprise {
                 SurpriseInsightCard(surprise: surprise, day: day)
                     .id(day)
@@ -446,8 +439,7 @@ struct TodayView: View {
     }
 
     /// Works out the insights stack's day-scoped values for `day`. The
-    /// surprise and readiness are synchronous and published first; the
-    /// partner reads go through the shared zone.
+    /// surprise and readiness are synchronous; the daily quote loads after.
     private func loadInsights(for day: Date) async {
         let asOf = now
         // A task started under a day that has already ended returns; the
@@ -459,12 +451,6 @@ struct TodayView: View {
         content.surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday(asOf: asOf)
         content.readiness = RecoveryCard.readiness(modelContext: modelContext, profile: profile, asOf: asOf)
         insightsContent = DayScoped(day: day, value: content)
-
-        let partner = await PartnerStatusCard.load(modelContext: modelContext)
-        let challenge = await PartnerChallengeCard.load(modelContext: modelContext, profile: profile)
-        guard !Task.isCancelled, insightsContent?.day == day else { return }
-        insightsContent?.value.partner = partner
-        insightsContent?.value.challenge = challenge
         await loadDailyQuote()
     }
 
@@ -960,10 +946,6 @@ struct TodayInsightsContent: Equatable, Sendable {
     var surprise: SurpriseInsight?
     /// The readiness breakdown; RecoveryCard hides it without same-day data.
     var readiness: RecoveryDetail?
-    /// Joint streak and nudge; PartnerStatusCard hides it until paired.
-    var partner: PartnerStatusCard.Content?
-    /// This week's challenge, nil until a partner is paired.
-    var challenge: ChallengeStanding?
 }
 
 /// A Today section folded behind one header card. The header is a single

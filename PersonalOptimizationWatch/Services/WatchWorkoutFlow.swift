@@ -61,7 +61,6 @@ final class WatchWorkoutFlow {
 
     @ObservationIgnored private var summary: LiveSessionSummary?
     @ObservationIgnored private var ended: EndedLiveWorkout?
-    @ObservationIgnored private var handoff: NSUserActivity?
     @ObservationIgnored private let live = LiveWorkoutSessionService.shared
     @ObservationIgnored private let logger = Logger(subsystem: BuildConfig.loggingSubsystem, category: "watch-workout")
 
@@ -170,7 +169,6 @@ final class WatchWorkoutFlow {
         usesHealth = live.hasAttachableWorkout
         live.markRecoveryHandled()
         if usesHealth { live.setContext(context) }
-        handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
         stage = .active
     }
 
@@ -213,8 +211,6 @@ final class WatchWorkoutFlow {
             return
         }
         releaseLiveWorkout()
-        handoff?.invalidate()
-        handoff = nil
         WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
             kind: .workoutEnded,
             payload: WorkoutSyncPayload.ended(type: syncType, template: title, sessionID: workoutID, summary: summary)
@@ -323,8 +319,6 @@ final class WatchWorkoutFlow {
             WKInterfaceDevice.current().play(.failure)
             return
         }
-        handoff?.invalidate()
-        handoff = nil
         WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
             kind: .workoutEnded,
             payload: WorkoutSyncPayload.ended(type: syncType, template: title, sessionID: workoutID,
@@ -349,7 +343,6 @@ final class WatchWorkoutFlow {
     }
 
     private func announceStart() {
-        handoff = HandoffService.startActivity(type: handoffType, sessionID: kind == .lift ? workoutID : nil, template: title)
         WatchConnectivityService.shared.sendGuaranteed(WatchConnectivityEvent(
             kind: .workoutStarted,
             payload: WorkoutSyncPayload.started(type: syncType, template: title, sessionID: workoutID),
@@ -363,15 +356,6 @@ final class WatchWorkoutFlow {
         case .basketball: return "basketball"
         case .swim: return "swim"
         case .custom: return "custom"
-        }
-    }
-
-    private var handoffType: HandoffActivityType {
-        switch kind {
-        case .lift: return .lift
-        case .basketball: return .basketball
-        case .swim: return .swim
-        case .custom: return .customActivity
         }
     }
 

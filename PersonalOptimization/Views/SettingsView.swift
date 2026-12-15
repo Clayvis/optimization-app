@@ -555,11 +555,14 @@ struct SettingsView: View {
                         Label("Remove API key", systemImage: "trash")
                     }
                 }
+                #if DEBUG
+                // Developer screen: debug builds only, so TestFlight and App Store builds leave it out.
                 NavigationLink {
                     DiagnosticsView()
                 } label: {
                     Label("Diagnostics", systemImage: "stethoscope")
                 }
+                #endif
             }
 
             Section {
@@ -631,22 +634,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Partnership") {
-                NavigationLink {
-                    PartnerSettingsView()
-                } label: {
-                    Label("Partner mode (Preview)", systemImage: "person.2.fill")
-                }
-            }
-
             graceModeSection(profile: profile)
-
-            Section("Rollout") {
-                Picker("Phase", selection: $profile.rolloutPhase) {
-                    Text("Weeks 1-2 (training-day fast)").tag(1)
-                    Text("Weeks 3+ (16:8 daily)").tag(2)
-                }
-            }
         }
     }
 

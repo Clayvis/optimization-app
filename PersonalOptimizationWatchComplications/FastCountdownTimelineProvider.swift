@@ -46,14 +46,13 @@ struct FastCountdownTimelineProvider: TimelineProvider {
 
     @MainActor
     static func makeEntry(at date: Date) -> FastCountdownEntry {
-        guard let container = sharedContainer(),
-              let config = try? ScheduleConfigLoader.loadCached() else {  // MARK: try? justified - bundled resource; failure renders the placeholder entry.
+        guard let container = sharedContainer() else {
             return placeholderEntry(at: date)
         }
 
         let context = container.mainContext
         let profile = ProfileService.currentOrCreate(modelContext: context)
-        let service = FastingService(modelContext: context, defaults: config.fastingDefaults)
+        let service = FastingService(modelContext: context)
 
         if let window = service.currentWindow(at: date, profile: profile) {
             let total = window.end.timeIntervalSince(window.start)

@@ -3,6 +3,10 @@ import SwiftData
 import HealthKit
 import OSLog
 
+// Developer screen, compiled into debug builds only (Settings links it under the
+// same #if), so TestFlight and App Store builds leave it out.
+#if DEBUG
+
 /// Settings -> Diagnostics. Surfaces persistence + integration health for the user
 /// (HK auth, recent HK failures, API key state, token usage today / this month, and
 /// a "Test API key" affordance). Read-only outputs; the only writes are explicit
@@ -55,12 +59,10 @@ struct DiagnosticsView: View {
         .task { await computeMetrics() }
     }
 
-    /// Recomputes the 30-day instrumentation snapshot. Pulls the partner's
-    /// current streak from the shared zone when paired (nil for the single-user
-    /// reality of v1.0) so the joint-streak indicator is correct.
+    /// Recomputes the 30-day instrumentation snapshot. Partner mode went in the
+    /// Dec 2026 cleanup, so the joint-streak indicator reads as unpaired.
     private func computeMetrics() async {
-        let partnerStreak = (try? await PartnerService(modelContext: modelContext).partnerSnapshot())?.currentStreak
-        metrics = EngagementMetricsService(modelContext: modelContext).compute(partnerCurrentStreak: partnerStreak)
+        metrics = EngagementMetricsService(modelContext: modelContext).compute()
     }
 
     @ViewBuilder
@@ -547,3 +549,4 @@ struct DiagnosticsView: View {
         return f.string(from: d)
     }
 }
+#endif

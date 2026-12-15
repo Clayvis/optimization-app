@@ -81,8 +81,7 @@ struct StartFastIntent: AppIntent {
             return .result(dialog: "No profile yet.")
         }
         do {
-            let config = try ScheduleConfigLoader.loadCached()
-            let service = FastingService(modelContext: context, defaults: config.fastingDefaults)
+            let service = FastingService(modelContext: context)
             _ = try service.startManualFast(profile: profile)
             return .result(dialog: "Fast started.")
         } catch FastingError.alreadyFasting {
@@ -111,8 +110,7 @@ struct EndFastIntent: AppIntent {
         }
         let context = wrapper.mainContext
         do {
-            let config = try ScheduleConfigLoader.loadCached()
-            let service = FastingService(modelContext: context, defaults: config.fastingDefaults)
+            let service = FastingService(modelContext: context)
             let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
             _ = try service.endManualFast(reason: trimmed.isEmpty ? nil : trimmed)
             return .result(dialog: "Fast ended.")

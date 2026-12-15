@@ -50,33 +50,6 @@ struct RootView: View {
             }
         }
         .environment(\.mascotReducedMotion, profiles.first?.reducedMotion == true)
-        // Handoff receiver. When the paired watch starts a workout it
-        // publishes an NSUserActivity via HandoffService; tapping the
-        // continuation banner on the iPhone lock screen brings the app to
-        // the foreground and fires onContinueUserActivity with the same
-        // activity type. We rebroadcast as a Notification so downstream
-        // tabs (Training, Learning) can route the user to the matching
-        // session screen with the template pre-filled.
-        .onContinueUserActivity(HandoffActivityType.lift.rawValue) { activity in
-            postHandoffNotification(activity: activity)
-        }
-        .onContinueUserActivity(HandoffActivityType.basketball.rawValue) { activity in
-            postHandoffNotification(activity: activity)
-        }
-        .onContinueUserActivity(HandoffActivityType.swim.rawValue) { activity in
-            postHandoffNotification(activity: activity)
-        }
-        .onContinueUserActivity(HandoffActivityType.customActivity.rawValue) { activity in
-            postHandoffNotification(activity: activity)
-        }
-        .onContinueUserActivity(HandoffActivityType.learning.rawValue) { activity in
-            postHandoffNotification(activity: activity)
-        }
-    }
-
-    private func postHandoffNotification(activity: NSUserActivity) {
-        guard let payload = HandoffPayload(activityType: activity.activityType, userInfo: activity.userInfo) else { return }
-        NotificationCenter.default.post(name: .handoffActivityContinued, object: payload)
     }
 
     @ViewBuilder
@@ -190,40 +163,7 @@ private struct DojoHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    // Regular width: the companion and Advanced Setup side by
-                    // side; compact width stacks them as before.
-                    AdaptiveColumns(spacing: Theme.Space.xl, columnSpacing: Theme.Space.l) {
-                        dojoHeader
-                            .adaptiveColumn(.leading)
-                        VStack(alignment: .leading, spacing: Theme.Space.m) {
-                            SectionEyebrow(title: "Tune your practice", tint: Theme.kurenai)
-                            NavigationLink {
-                                AdvancedSetupView()
-                            } label: {
-                                HStack(spacing: Theme.Space.l) {
-                                    Image(systemName: "slider.horizontal.3")
-                                        .font(.title2.weight(.semibold))
-                                        .foregroundStyle(Theme.kurenai)
-                                        .frame(width: 48, height: 48)
-                                        .background(Theme.kurenai.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-                                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                                        Text("Advanced Setup").font(.headline)
-                                        Text("Time anchors, schedule templates, and AI planning")
-                                            .font(.caption)
-                                            .foregroundStyle(Theme.textSecondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .foregroundStyle(Theme.kurenai)
-                                }
-                                .padding()
-                                .dojoCardSurface()
-                            }
-                            .buttonStyle(DojoPressStyle())
-                            .accessibilityIdentifier("dojo.advancedSetup")
-                        }
-                        .adaptiveColumn(.trailing)
-                    }
+                    dojoHeader
 
                     SectionEyebrow(title: "Practice halls", tint: Theme.kin)
                     // Two tiles a row on the phone, three to five unfolded.
@@ -389,26 +329,7 @@ private struct DojoHubView: View {
         }
         .buttonStyle(DojoPressStyle())
         .accessibilityLabel("\(title). \(subtitle)")
-    }
-}
-
-private struct AdvancedSetupView: View {
-    var body: some View {
-        List {
-            Section("Build your week") {
-                NavigationLink("Generate with AI", destination: ScheduleGenerationView())
-                NavigationLink("Choose a template", destination: ScheduleTemplateChooserView())
-                NavigationLink("Edit schedule", destination: ScheduleEditorView())
-            }
-            Section("Make it fit your life") {
-                NavigationLink("Time anchors", destination: ScheduleAnchorEditorView())
-                NavigationLink("Implementation intentions", destination: ImplementationIntentionsView())
-            }
-        }
-        .navigationTitle("Advanced Setup")
-        .scrollContentBackground(.hidden)
-        .background(DojoBackground())
-        .accessibilityIdentifier("advancedSetup.screen")
+        .accessibilityIdentifier("dojo.tile.\(title.lowercased())")
     }
 }
 
