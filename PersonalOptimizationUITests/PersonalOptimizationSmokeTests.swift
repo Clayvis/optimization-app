@@ -25,8 +25,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testPrimaryNavigationAndAdvancedSetup() {
         continueAfterFailure = false
         let app = launchApp()
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15))
-        app.tabBars.buttons["Dojo"].tap()
+        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
+        tab("Dojo", in: app).tap()
         XCTAssertTrue(app.navigationBars["The Dojo"].waitForExistence(timeout: 10))
 
         let advancedSetup = app.buttons["dojo.advancedSetup"]
@@ -44,8 +44,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Dojo"].waitForExistence(timeout: 15))
-        app.tabBars.buttons["Dojo"].tap()
+        XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
+        tab("Dojo", in: app).tap()
         let advancedSetup = app.buttons["dojo.advancedSetup"]
         XCTAssertTrue(waitUntilHittable(advancedSetup, timeout: 15))
         advancedSetup.tap()
@@ -69,7 +69,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testQuickWaterLogShowsConfirmation() {
         continueAfterFailure = false
         let app = launchApp()
-        app.tabBars.buttons["Water"].tap()
+        tab("Water", in: app).tap()
         let quickLog = app.buttons["hydration.quick.8"]
         XCTAssertTrue(quickLog.waitForExistence(timeout: 15))
         quickLog.tap()
@@ -85,16 +85,16 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         start.tap()
         let finish = app.buttons["customActivity.finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10), "The Today action starts the timer directly")
-        app.tabBars.buttons["Dojo"].tap()
+        tab("Dojo", in: app).tap()
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Training", "The mascot stays live after leaving Today")
-        app.tabBars.buttons["Today"].tap()
+        tab("Today", in: app).tap()
         for _ in 0..<4 where !finish.isHittable { app.swipeUp() }
         finish.tap()
         XCTAssertTrue(app.staticTexts["Daily win earned · +50 XP"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["today.resumePlan"].exists, "Starting a workout must not also select rest")
-        app.tabBars.buttons["Dojo"].tap()
+        tab("Dojo", in: app).tap()
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Daily win")
     }
@@ -107,7 +107,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = launchApp()
         // Match the card by identifier whatever element type it is exposed as,
         // scrolling in case it is not near the viewport yet.
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
         let card = app.descendants(matching: .any).matching(identifier: "today.nutritionCard").firstMatch
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(card.exists, "Today shows the nutrition card")
@@ -147,7 +147,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["nutrition.targets"].waitForExistence(timeout: 10), "Back on the day view after saving")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 10))
+        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 10))
         // Today keeps the scroll offset from the earlier swipes; the criterion
         // is about the top of the list, so return there first.
         for _ in 0..<3 { app.swipeDown() }
@@ -166,7 +166,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["today.resumePlan"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["customActivity.finish"].exists)
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
-        app.tabBars.buttons["Dojo"].tap()
+        tab("Dojo", in: app).tap()
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Recovery day")
@@ -175,7 +175,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testMascotPreviewsDoNotChangeLiveStateOrEarnWorkoutCredit() {
         continueAfterFailure = false
         let app = launchApp(mascot: true)
-        app.tabBars.buttons["Dojo"].tap()
+        tab("Dojo", in: app).tap()
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         let originalState = companion.label
@@ -192,7 +192,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, originalState)
-        app.tabBars.buttons["Today"].tap()
+        tab("Today", in: app).tap()
         XCTAssertTrue(app.buttons["today.startWorkout"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
     }
@@ -243,14 +243,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         XCTAssertEqual(start.label, "Start 20-min walking")
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
-        app.tabBars.buttons["Dojo"].tap()
+        tab("Dojo", in: app).tap()
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
     }
 
     func testInBodyManualScanPersistsAndShowsMuscleEstimate() {
         continueAfterFailure = false
         let app = launchApp()
-        app.tabBars.buttons["Train"].tap()
+        tab("Train", in: app).tap()
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -274,7 +274,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-inbody-photo"]
         app.launch()
-        app.tabBars.buttons["Train"].tap()
+        tab("Train", in: app).tap()
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -298,7 +298,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func test_newWorkoutBuildsAsYouGoAndBecomesTheRepeatTile() {
         continueAfterFailure = false
         let app = launchApp()
-        app.tabBars.buttons["Train"].tap()
+        tab("Train", in: app).tap()
         let newWorkout = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New workout")).firstMatch
         XCTAssertTrue(newWorkout.waitForExistence(timeout: 15))
         for _ in 0..<4 where !newWorkout.isHittable { app.swipeUp() }
@@ -319,7 +319,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["lift.editSet"].firstMatch.waitForExistence(timeout: 10), "The set is logged")
         let end = app.buttons["End workout"]
         for _ in 0..<6 where !(end.exists && end.isHittable) { app.swipeUp() }
-        end.tap()
+        // The set's keyboard can still be up here: a plain tap then lands on the keyboard
+        // and the workout never ends (CI run 49555976796 on iPhone 18 Pro).
+        tapClearOfKeyboard(end, in: app)
         // Ending waits on a Health read and on Live Activities closing before it dismisses, which
         // took over 10 s once on a loaded CI simulator (passed the two runs before), so allow 30.
         // On a miss the message carries the screen's elements, since CI can't fetch the result bundle.
@@ -381,7 +383,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let card = app.buttons["today.nutritionCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
-        app.buttons["Previous day"].tap()
+        tapToolbarButton("Previous day", in: app)
         let actions = app.buttons["nutrition.actions.breakfast"]
         XCTAssertTrue(actions.waitForExistence(timeout: 10))
         for _ in 0..<3 where !actions.isHittable { app.swipeUp() }
@@ -399,9 +401,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.buttons["nutrition.copyYesterday"].tap()
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10))
         capture("Copy meal preview", app: app)
-        app.buttons["Cancel"].tap()
+        // Tap Cancel only once the sheet has finished rising; a tap during that animation
+        // was dropped on a loaded runner and the preview stayed open (CI run 49555976796).
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(waitUntilHittable(cancel))
+        cancel.tap()
         // Wait out the sheet's closing animation; checking at once read the preview's own row.
-        XCTAssertTrue(app.staticTexts["Test oats"].waitForNonExistence(timeout: 5), "Cancel does not append food")
+        XCTAssertTrue(app.staticTexts["Test oats"].waitForNonExistence(timeout: 10), "Cancel does not append food")
         app.buttons["nutrition.copyYesterday"].tap()
         app.buttons["nutrition.mealAction.confirm"].tap()
         XCTAssertTrue(app.staticTexts["Test oats"].waitForExistence(timeout: 10), "Confirm appends the copied food")
@@ -427,7 +433,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-suggested-lift"]
         app.launch()
-        app.tabBars.buttons["Train"].tap()
+        tab("Train", in: app).tap()
         let review = app.buttons["Review"]
         XCTAssertTrue(review.waitForExistence(timeout: 15), "The suggestion card offers Review")
         for _ in 0..<3 where !review.isHittable { app.swipeUp() }
@@ -459,7 +465,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-suggested-lift"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
         let review = app.buttons["Review"]
         let plan = app.buttons["today.trainingPlan"]
         for _ in 0..<5 where !plan.exists && !review.exists { app.swipeUp() }
@@ -543,6 +549,36 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let scan = app.buttons["nutrition.scan"]
         XCTAssertTrue(waitUntilHittable(scan), "The add sheet shows Scan barcode")
         scan.tap()
+    }
+
+    /// A tab of the root TabView. In compact width (every iPhone, the iPhone Duo
+    /// folded) the tabs sit in a bottom TabBar. In regular width (the Duo's inner
+    /// display) the sidebar-adaptable style draws them at the top as plain buttons
+    /// outside any TabBar, so match the button itself: its label, plus the tab's
+    /// SF Symbol identifier where it has one, which keeps a same-named toolbar
+    /// button (the day view's disabled "Today") from matching.
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let symbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
+        let predicate = symbols[name].map { NSPredicate(format: "label == %@ AND identifier == %@", name, $0) }
+            ?? NSPredicate(format: "label == %@", name)
+        return app.buttons.matching(predicate).firstMatch
+    }
+
+    /// Taps a navigation bar button that a narrow bar may move into its "More"
+    /// overflow menu, as the Duo's inner display does with the day view's arrows
+    /// once the top tab bar takes the middle of the bar.
+    private func tapToolbarButton(_ label: String, in app: XCUIApplication) {
+        let button = app.buttons[label]
+        if button.waitForExistence(timeout: 5) {
+            button.tap()
+            return
+        }
+        let more = app.buttons["More"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "\(label) is in the bar or its More menu")
+        more.tap()
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(waitUntilHittable(item), "\(label) is in the More menu")
+        item.tap()
     }
 
     /// Existence first, so hittability is never queried on a missing element.
