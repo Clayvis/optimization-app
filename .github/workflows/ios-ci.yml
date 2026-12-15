@@ -126,6 +126,49 @@ jobs:
           print("\n".join(lines[-60:]))
           PY
             echo "::endgroup::"
+            # A UI query that times out makes XCTest attach a spindump of the app. The result
+            # bundle can't always be downloaded, so print the app's main thread from it here.
+            ATTACH="$RUNNER_TEMP/attachments-$(echo "$ID" | tr -c 'A-Za-z0-9' '_')"
+            mkdir -p "$ATTACH"
+            if xcrun xcresulttool export attachments --path "$RESULT" --output-path "$ATTACH" --test-id "$ID" > /dev/null 2>&1; then
+              echo "::group::Spindump of $ID (app main thread)"
+              python3 - "$ATTACH" <<'PY'
+          import os, re, sys
+          root = sys.argv[1]
+          found = False
+          for name in sorted(os.listdir(root)):
+              path = os.path.join(root, name)
+              if name == "manifest.json" or not os.path.isfile(path):
+                  continue
+              data = open(path, "rb").read()
+              if b"Thread 0x" not in data or b"PersonalOptimization" not in data:
+                  continue
+              found = True
+              text = data.decode("utf-8", "replace").splitlines()
+              print(f"From {name}, {len(text)} lines")
+              start = next((i for i, line in enumerate(text)
+                            if re.match(r"\s*Process:\s+PersonalOptimization\b", line)), None)
+              if start is None:
+                  print("\n".join(text[:150]))
+                  continue
+              end = next((i for i in range(start + 1, len(text))
+                          if re.match(r"\s*Process:\s", text[i])), len(text))
+              block = text[start:end]
+              main = next((i for i, line in enumerate(block)
+                           if "Thread 0x" in line and "com.apple.main-thread" in line), None)
+              if main is None:
+                  print("\n".join(block[:150]))
+                  continue
+              stop = next((i for i in range(main + 1, len(block))
+                           if re.match(r"\s*Thread 0x", block[i])), len(block))
+              print("\n".join(block[:12]))
+              print("...")
+              print("\n".join(block[main:min(stop, main + 160)]))
+          if not found:
+              print("No spindump attachment for this test.")
+          PY
+              echo "::endgroup::"
+            fi
           done < "$RUNNER_TEMP/failed-ids.txt"
 
       - name: Enforce zero-warning policy
