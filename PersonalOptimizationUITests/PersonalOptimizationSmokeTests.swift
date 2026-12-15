@@ -320,7 +320,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let end = app.buttons["End workout"]
         for _ in 0..<6 where !(end.exists && end.isHittable) { app.swipeUp() }
         end.tap()
-        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 10), "Ending returns to the start screen")
+        // Ending waits on a Health read and on Live Activities closing before it dismisses, which
+        // took over 10 s once on a loaded CI simulator (passed the two runs before), so allow 30.
+        XCTAssertTrue(app.navigationBars["New workout"].waitForExistence(timeout: 30), "Ending returns to the start screen")
         app.navigationBars["New workout"].buttons.element(boundBy: 0).tap()
         let repeatTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull day")).firstMatch
         XCTAssertTrue(repeatTile.waitForExistence(timeout: 10), "The finished workout is offered by its own name")
