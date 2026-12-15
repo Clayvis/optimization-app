@@ -134,6 +134,8 @@ Base: 3a17977 (r3). r3 is left as it is; this work is on r4.
 - CI on r4 round 1 (run 49470166363, b77f5e2): unit tests all pass (the Vision trunk test included); barcode UI test passes; App Intents notice filtered. Remaining: both lift UI tests and the frame warning. The new failure-details step showed both lift tests stop right after tapping `lift.addSet`: the set sheet never shows `lift.setWeight` or `lift.confirmSet`. The flexible ToolbarSpacer did not clear the frame warning.
 - Round 2 changes: LiftSessionView presents the set sheet with `.sheet(item:)` from one `SetEntry` value (exercise, draft, set being edited) in place of `showingAddSet` plus three optionals, whose `if let` body could be empty on iOS 27. OnboardingView's keyboard toolbar on iOS 26+ is a lone `ToolbarItem` with no flexible space.
 
+Round 2 result (run 49475420905): 1210 unit tests and all 18 UI tests pass, both lift tests included. The only failure was the zero-warning gate: XCTest logged "Invalid frame dimension (negative or non-finite)" during the "Type 'Alex'" step of testFirstLaunchQuickProfileSetsTodaysWorkoutGoal, in every run since Xcode 27 and with or without the keyboard toolbar change. Round 3 makes that test wait for the error banner to go and the keyboard to appear before typing.
+
 ## Audit highlights (2026-12-14)
 
 - Duo: no view reads a size class; every screen is one full-width column; Journey's heatmap (475 pt) overflows every portrait iPhone; legacy `.tabItem` TabView; lift live metrics stop on any disappear and never restart; lift resume stacks duplicate Live Activities; Today pushes TrainingHubView, which owns a nested NavigationStack.

@@ -206,8 +206,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         next.tap()
         XCTAssertTrue(app.staticTexts["Error: Enter your height using the selected units."].waitForExistence(timeout: 5))
         app.buttons["Dismiss error"].tap()
+        // The banner's removal reflows the form. Typing while that and the keyboard are both
+        // still moving made XCTest log "Invalid frame dimension" on iOS 27, which trips the
+        // zero-warning gate, so let each settle first.
+        XCTAssertTrue(app.buttons["Dismiss error"].waitForNonExistence(timeout: 5))
         let name = app.textFields["onboarding.name"]
         name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         name.typeText("Alex")
         app.toolbars.buttons["Done"].tap()
         let height = app.textFields["onboarding.height"]
