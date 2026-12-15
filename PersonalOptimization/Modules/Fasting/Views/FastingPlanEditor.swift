@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// Form sections that set a fasting plan: whether the user fasts, when the
 /// fast starts, how long it runs (14:10 to 20:4, or any length to the half
