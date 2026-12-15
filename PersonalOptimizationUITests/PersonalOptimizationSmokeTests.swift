@@ -35,6 +35,33 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// Saving time anchors over a seeded week asks whether to re-apply it.
     /// "Save anchors only" is a real choice, not the dialog's cancel button,
     /// which a popover presentation (unfolded iPhone Duo, newer iPhones) hides.
+    /// Settings > Data > Reset erases the profile and returns to setup. The
+    /// erase button stays disabled until RESET is typed.
+    func test_resetAppReturnsToSetup() {
+        continueAfterFailure = false
+        let app = launchApp()
+        XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
+        tab("Dojo", in: app).tap()
+        let settings = app.buttons["dojo.tile.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        let reset = app.buttons["settings.reset"]
+        _ = reset.waitForExistence(timeout: 10)
+        for _ in 0..<10 where !(reset.exists && reset.isHittable) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(reset), "Reset is in Settings > Data")
+        reset.tap()
+        let confirm = app.buttons["reset.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertFalse(confirm.isEnabled, "Erase waits for the typed confirmation")
+        let field = app.textFields["reset.confirmation"]
+        type("RESET", into: field, in: app)
+        XCTAssertTrue(confirm.isEnabled, "Typing RESET enables the erase")
+        // Return submits the confirmation, so no tap has to land clear of the keyboard.
+        field.typeText("\n")
+        XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 20), "Setup shows after the reset")
+    }
+
     func test_timeAnchorsSaveOnlyIsOfferedAndKeepsTheAnchors() {
         continueAfterFailure = false
         let app = XCUIApplication()

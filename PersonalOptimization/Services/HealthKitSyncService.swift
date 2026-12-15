@@ -17,6 +17,21 @@ import os
 /// Observable state (`isSyncing`, `lastSyncedAt`, `lastSyncDurationMs`,
 /// `lastSyncError`) lets the UI show a "catching up..." spinner and surfaces
 /// failures in Diagnostics.
+/// The moment the user last reset the app (Settings > Data > Reset). Health
+/// sync skips days before it so a fresh start does not refill the past week
+/// from Apple Health. Nil when the app was never reset.
+enum FreshStart {
+    static let key = "dataReset.freshStartAt"
+
+    static func date(defaults: UserDefaults = .standard) -> Date? {
+        defaults.object(forKey: key) as? Date
+    }
+
+    static func mark(_ date: Date, defaults: UserDefaults = .standard) {
+        defaults.set(date, forKey: key)
+    }
+}
+
 @MainActor
 @Observable
 final class HealthKitSyncService {
@@ -220,8 +235,10 @@ final class HealthKitSyncService {
     func syncRange(days: Int = 7) async {
         let calendar = UserCalendar.current(modelContext: modelContext)
         let today = calendar.startOfDay(for: now())
+        let firstDay = FreshStart.date().map { calendar.startOfDay(for: $0) }
         for offset in 0..<max(1, days) {
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            if let firstDay, day < firstDay { continue }
             _ = await sync(for: day)
         }
         NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
