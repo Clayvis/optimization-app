@@ -114,20 +114,32 @@ struct RootView: View {
         // stop reactions in the Dojo or during a workout.
         .onAppear { startCharacterService() }
         .task {
+            if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
             await NotificationService.shared.cancelHabitReminders()
             await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
+            await HabitReminderInstaller.refresh(context: modelContext)
         }
         .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
-            Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false) }
+            Task {
+                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false)
+                await HabitReminderInstaller.refresh(context: modelContext)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in
-            Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: scenePhase == .active) }
+            Task {
+                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: scenePhase == .active)
+                // A water log or a fast change rewrites the fast-end line.
+                await HabitReminderInstaller.refresh(context: modelContext)
+            }
         }
         .onDisappear { CharacterStateService.shared.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startCharacterService()
-                Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true) }
+                Task {
+                    await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
+                    await HabitReminderInstaller.refresh(context: modelContext)
+                }
             }
             else if phase == .background { CharacterStateService.shared.stop() }
         }
@@ -138,13 +150,21 @@ struct RootView: View {
         // daily surface even when the app was last left on another tab.
         .onOpenURL { url in
             guard url.scheme == "personaloptimization" else { return }
-            switch url.host {
-            case "fast": selectedTab = .fasting
-            case "water": selectedTab = .hydration
-            case "train": selectedTab = .training
-            case "dojo": selectedTab = .dojo
-            default: selectedTab = .today
-            }
+            open(route: url.host)
+        }
+        // A tapped reminder lands on its screen the same way.
+        .onReceive(NotificationCenter.default.publisher(for: .openAppRoute)) { _ in
+            if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
+        }
+    }
+
+    private func open(route: String?) {
+        switch route {
+        case "fast": selectedTab = .fasting
+        case "water": selectedTab = .hydration
+        case "train": selectedTab = .training
+        case "dojo": selectedTab = .dojo
+        default: selectedTab = .today
         }
     }
 

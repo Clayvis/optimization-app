@@ -22,6 +22,12 @@ struct SettingsView: View {
     @State private var bodySyncFeedback: String?
     @State private var notificationFeedback: String?
     @State private var requestingNotifications = false
+    @State private var reminderFeedback: String?
+    @AppStorage(HabitReminderSettings.fastStartKey) private var fastStartReminder = false
+    @AppStorage(HabitReminderSettings.fastEndKey) private var fastEndReminder = false
+    @AppStorage(HabitReminderSettings.workoutReviewKey) private var workoutReviewReminder = false
+    @AppStorage(HabitReminderSettings.workoutReviewMinutesKey)
+    private var workoutReviewMinutes = HabitReminderSettings.defaultWorkoutReviewMinutes
     var embedded: Bool = false
 
     enum APIKeyStatus {
@@ -82,6 +88,55 @@ struct SettingsView: View {
     // MARK: - M4.2 Data section
 
     @ViewBuilder
+    /// Opt-in reminders. They follow the Fast tab's schedule, the water log
+    /// and the wake time above, and come alongside the Lock Screen status.
+    private var remindersSection: some View {
+        Section {
+            Toggle("Start of fast", isOn: $fastStartReminder)
+                .accessibilityHint(Text("Reminds you when your fast window starts"))
+            Toggle("End of fast, water check", isOn: $fastEndReminder)
+                .accessibilityHint(Text("When your fast ends, says if you're behind on water and lets you log it"))
+            Toggle("Workout of the day", isOn: $workoutReviewReminder)
+                .accessibilityHint(Text("Reminds you each morning to look over today's workout"))
+            if workoutReviewReminder {
+                Stepper(value: $workoutReviewMinutes, in: 0...240, step: 15) {
+                    Text("\(workoutReviewMinutes) min after you wake")
+                }
+            }
+            if let reminderFeedback { Text(reminderFeedback).font(.caption) }
+        } header: {
+            Text("Reminders")
+        } footer: {
+            Text("Times follow the Fast tab's schedule and your wake time.")
+        }
+        .disabled(requestingNotifications)
+        .onChange(of: fastStartReminder) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: fastEndReminder) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: workoutReviewReminder) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: workoutReviewMinutes) { _, _ in remindersChanged(turnedOn: false) }
+    }
+
+    /// Turning a reminder on asks for notification access the first time,
+    /// then reschedules. Turning one off just reschedules.
+    private func remindersChanged(turnedOn: Bool) {
+        Task {
+            if turnedOn {
+                requestingNotifications = true
+                defer { requestingNotifications = false }
+                do {
+                    let granted = try await NotificationService.shared.register()
+                    let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                    reminderFeedback = granted && (status == .authorized || status == .provisional)
+                        ? nil
+                        : String(localized: "Allow notifications for Optimization in iOS Settings, then come back here.")
+                } catch {
+                    reminderFeedback = String(localized: "Couldn't turn on notifications: \(error.localizedDescription)")
+                }
+            }
+            await HabitReminderInstaller.refresh(context: modelContext)
+        }
+    }
+
     private var dataSection: some View {
         Section {
             Button {
@@ -338,7 +393,7 @@ struct SettingsView: View {
                         await NotificationService.shared.cancelHabitReminders()
                         await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
                         notificationFeedback = DailyGoalLiveActivityController.shared.isRunning
-                            ? "Live status is active. Practice and habit reminders are silent."
+                            ? "Live status is active. Practice and water check-ins stay silent; the reminders you turn on below still come."
                             : "Enable Live Activities for Optimization in iOS Settings, then try again."
                     }
                 }
@@ -359,6 +414,8 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            remindersSection
 
             Section("Fasting window") {
                 Stepper("Start hour: \(profile.fastWindowStartHour)", value: $profile.fastWindowStartHour, in: 0...23)
