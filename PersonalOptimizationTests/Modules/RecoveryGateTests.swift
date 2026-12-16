@@ -88,6 +88,40 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertEqual(status.recommendation, .rest)
     }
 
+    /// "Train today" on a gate rest day: the day trains, eased off, and the
+    /// reason still names the cause.
+    func test_trainAnyway_turnsARestDayIntoAnEasierDay() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let c = cal()
+        let log = DailyLog(date: c.startOfDay(for: Date()), calendar: c)
+        log.sleepHours = 4.0
+        log.setMetadata(DailyLogStore.trainAnywayKey, value: true)
+        context.insert(log)
+        try context.save()
+
+        let detail = gate.evaluateDetailed(profile: profile)
+        XCTAssertEqual(detail.recommendation, .downgrade)
+        XCTAssertEqual(detail.headline, "Ease off today")
+        XCTAssertTrue(detail.reason.hasPrefix("You chose to train today"))
+        XCTAssertTrue(detail.reason.contains("4.5h floor"), "The cause stays in the reason: \(detail.reason)")
+        XCTAssertEqual(WorkoutPlanningContext.readiness(detail), .downgrade, "The planners build a workout, not rest")
+    }
+
+    /// The choice only softens a rest verdict; a normal day stays normal.
+    func test_trainAnyway_leavesOtherVerdictsAlone() throws {
+        let profile = UserProfile()
+        context.insert(profile)
+        let c = cal()
+        let log = DailyLog(date: c.startOfDay(for: Date()), calendar: c)
+        log.sleepHours = 8.0
+        log.setMetadata(DailyLogStore.trainAnywayKey, value: true)
+        context.insert(log)
+        try context.save()
+
+        XCTAssertEqual(gate.evaluate(profile: profile).recommendation, .normal)
+    }
+
     func test_moderateAchillesPain_returnsDowngrade() throws {
         let profile = UserProfile()
         context.insert(profile)

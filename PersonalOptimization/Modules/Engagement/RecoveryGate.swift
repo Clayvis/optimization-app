@@ -74,13 +74,20 @@ struct RecoveryGate {
         } ?? 0
         let achillesPain = log?.achillesPain ?? 0
 
-        let (recommendation, reason) = classify(
+        var (recommendation, reason) = classify(
             hrvDelta: hrvDelta,
             sleepHours: sleepHours,
             restingHRDelta: restingHRDelta,
             achillesPain: achillesPain,
             trainingLoad: trainingLoad
         )
+        // The user chose to train on a day the gate called for rest
+        // (DailyWorkoutCard's "Train today"). Their call stands, so the day
+        // trains, but the cause still applies, so it eases off instead.
+        if recommendation == .rest, log?.metadata(DailyLogStore.trainAnywayKey, as: Bool.self) == true {
+            recommendation = .downgrade
+            reason = "You chose to train today, so keep it lighter. \(reason)"
+        }
         let markers = buildComponents(log: log, baseline: baseline)
         // The load chip explains a verdict or sits beside today's markers. On
         // its own next to a normal verdict it would make the card say
