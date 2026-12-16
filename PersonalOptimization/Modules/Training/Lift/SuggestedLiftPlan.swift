@@ -99,3 +99,14 @@ struct SuggestedLiftPlan: Decodable {
         })
     }
 }
+
+extension SuggestedLiftPlan.Exercise {
+    /// "3 × 8-10 · 135 lb" for a preview row: sets, reps (or the range) and
+    /// the suggested load when there is one.
+    var previewText: String {
+        let reps = repsMax.map { $0 > self.reps ? "\(self.reps)-\($0)" : "\(self.reps)" } ?? "\(self.reps)"
+        var text = "\(sets) × \(reps)"
+        if let weightLbs, weightLbs > 0 { text += " · \(weightLbs.formatted()) lb" }
+        return text
+    }
+}

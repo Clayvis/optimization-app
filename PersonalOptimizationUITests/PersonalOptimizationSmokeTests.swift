@@ -99,7 +99,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = launchApp(mascot: true)
         let start = app.buttons["today.startWorkout"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
-        for _ in 0..<4 where !start.isHittable { app.swipeUp() }
+        // Today's plan now lists its exercises above, so allow a longer scroll.
+        for _ in 0..<6 where !start.isHittable { app.swipeUp() }
         start.tap()
         let finish = app.buttons["customActivity.finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10), "The Today action starts the timer directly")
