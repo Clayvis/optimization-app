@@ -507,3 +507,47 @@ final class RecoveryGateTests: XCTestCase {
         XCTAssertNotEqual(detail.recommendation, .normal, "HRV well under its baseline and 5.2 h of sleep ease the day.")
     }
 }
+
+final class WatchReadingsTests: XCTestCase {
+    func test_todayBesideTheWeekAverage_inAFixedOrder() {
+        let today = WatchDay(hrv: 32, restingHR: 61, sleepHours: 7 + 20.0 / 60, respiratoryRate: 14.84,
+                             oxygenPercent: 97.4, wristTemperatureC: 34.6, steps: 8_412, daylightMinutes: 38)
+        let history = [
+            WatchDay(hrv: 60, restingHR: 55, sleepHours: 7, respiratoryRate: 14, oxygenPercent: 98,
+                     wristTemperatureC: 34.5, steps: 6_000, daylightMinutes: 20),
+            WatchDay(hrv: 80, restingHR: 57, sleepHours: 8, respiratoryRate: 15, oxygenPercent: 96,
+                     wristTemperatureC: 34.3, steps: 10_000, daylightMinutes: 40)
+        ]
+        let readings = WatchReadings.make(today: today, history: history)
+
+        XCTAssertEqual(readings.map(\.label), ["HRV", "Resting heart rate", "Sleep", "Respiratory rate",
+                                               "Blood oxygen", "Wrist temperature", "Steps", "Daylight"])
+        XCTAssertEqual(readings[0].value, "32 ms")
+        XCTAssertEqual(readings[0].comparison, "7-day avg 70 ms")
+        XCTAssertEqual(readings[1].value, "61 bpm")
+        XCTAssertEqual(readings[2].value, "7h 20m")
+        XCTAssertEqual(readings[2].comparison, "7-day avg 7h 30m")
+        XCTAssertEqual(readings[3].value, "14.8 br/min")
+        XCTAssertEqual(readings[4].value, "97%")
+        XCTAssertEqual(readings[5].value, "+0.4°F", "34.6 °C against a 34.4 °C average is 0.2 °C, 0.36 °F warmer")
+        XCTAssertEqual(readings[7].value, "38 min")
+        XCTAssertEqual(readings[7].comparison, "7-day avg 30 min")
+    }
+
+    func test_missingReadingsAreLeftOut_andNoHistoryMeansNoAverage() {
+        let readings = WatchReadings.make(today: WatchDay(hrv: 45, wristTemperatureC: 34.6, steps: 1_200), history: [])
+
+        XCTAssertEqual(readings.map(\.label), ["HRV", "Steps"],
+                       "Wrist temperature needs an average to compare against, so a first day leaves it out")
+        XCTAssertNil(readings[0].comparison)
+    }
+
+    func test_noReadingsToday_showsNothing() {
+        XCTAssertTrue(WatchReadings.make(today: WatchDay(), history: [WatchDay(hrv: 50)]).isEmpty)
+    }
+
+    func test_weeklyGoalText() {
+        XCTAssertEqual(DailyWorkoutCard.daysText(1), "1 day")
+        XCTAssertEqual(DailyWorkoutCard.daysText(4), "4 days")
+    }
+}
