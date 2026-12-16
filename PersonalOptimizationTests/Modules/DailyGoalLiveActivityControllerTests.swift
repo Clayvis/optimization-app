@@ -258,4 +258,67 @@ final class DailyGoalLiveActivityControllerTests: XCTestCase {
         XCTAssertLessThanOrEqual(try XCTUnwrap(stale).timeIntervalSince(now), 3600)
     }
 
+    func test_liveStatusCarriesWhatIsLeftAndTheNextBlock() async {
+        let now = Date()
+        let start = now.addingTimeInterval(600)
+        var state: DailyGoalActivityAttributes.State?
+        let controller = DailyGoalLiveActivityController(
+            start: { _, value, _ in state = value; return "status" },
+            update: { _, _, _ in }, end: { _ in }, endAll: {}, existing: { [] })
+        await controller.refreshInstance(completedDomains: 3, totalDomains: 4, streak: 5, startIfNeeded: true,
+                                         openTracks: ["Train"], focusTitle: "My Workout",
+                                         focusStart: start, focusEnd: start.addingTimeInterval(3600),
+                                         asOf: now, calendar: jstCal())
+        XCTAssertEqual(state?.openTracks, ["Train"])
+        XCTAssertEqual(state?.focusTitle, "My Workout")
+        XCTAssertEqual(state?.focusStart, start)
+    }
+
+    func test_islandNudgeSaysWhatIsLeft() {
+        typealias State = DailyGoalActivityAttributes.State
+        XCTAssertEqual(State(completedDomains: 0, totalDomains: 4, streak: 0).nudge,
+                       "Close one track to get rolling")
+        XCTAssertEqual(State(completedDomains: 2, totalDomains: 4, streak: 0).nudge, "2 down, 2 to go")
+        XCTAssertEqual(State(completedDomains: 1, totalDomains: 4, streak: 6).nudge,
+                       "3 to go to keep your 6-day streak")
+        XCTAssertEqual(State(completedDomains: 3, totalDomains: 4, streak: 6, openTracks: ["Water"]).nudge,
+                       "Just Water left to keep your 6-day streak")
+        XCTAssertEqual(State(completedDomains: 3, totalDomains: 4, streak: 0, openTracks: ["Train"]).nudge,
+                       "Just Train left to close the day")
+        XCTAssertEqual(State(completedDomains: 4, totalDomains: 4, streak: 7).nudge, "All closed. 7-day streak")
+        XCTAssertEqual(State(completedDomains: 4, totalDomains: 4, streak: 0).nudge, "All closed today. Nice work")
+    }
+
+    func test_islandCompactLabelNamesTheLastTrack() {
+        typealias State = DailyGoalActivityAttributes.State
+        XCTAssertEqual(State(completedDomains: 0, totalDomains: 4, streak: 0).compactLabel, "4 left")
+        XCTAssertEqual(State(completedDomains: 3, totalDomains: 4, streak: 0, openTracks: ["Water"]).compactLabel,
+                       "Water")
+        XCTAssertEqual(State(completedDomains: 4, totalDomains: 4, streak: 2).compactLabel, "Done")
+    }
+
+    func test_islandCountsDownOnlyToABlockThatIsOnOrWithinTheHour() {
+        typealias State = DailyGoalActivityAttributes.State
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func state(startIn minutes: Double, length: Double = 60) -> State {
+            let start = now.addingTimeInterval(minutes * 60)
+            return State(completedDomains: 0, totalDomains: 4, streak: 0, focusTitle: "My Workout",
+                         focusStart: start, focusEnd: start.addingTimeInterval(length * 60))
+        }
+        let soon = state(startIn: 13).countdown(asOf: now)
+        XCTAssertEqual(soon?.target, now.addingTimeInterval(13 * 60))
+        XCTAssertEqual(soon?.isNow, false)
+        let underWay = state(startIn: -10).countdown(asOf: now)
+        XCTAssertEqual(underWay?.target, now.addingTimeInterval(50 * 60))
+        XCTAssertEqual(underWay?.isNow, true)
+        XCTAssertNil(state(startIn: 90).countdown(asOf: now))
+        XCTAssertNil(State(completedDomains: 0, totalDomains: 4, streak: 0).countdown(asOf: now))
+    }
+
+    func test_stateFromAnOlderBuildStillDecodes() throws {
+        let old = #"{"completedDomains":1,"totalDomains":4,"streak":2}"#
+        let state = try JSONDecoder().decode(DailyGoalActivityAttributes.State.self, from: Data(old.utf8))
+        XCTAssertNil(state.openTracks)
+        XCTAssertEqual(state.compactLabel, "3 left")
+    }
 }
