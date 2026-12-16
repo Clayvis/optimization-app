@@ -293,6 +293,18 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
                                ("Body-fat mass (lb)", "40"), ("Body fat (%)", "20")] {
             type(value, into: app.textFields[label], in: app)
         }
+        // On the iPhone Duo the bar with Save hides while the number pad is up,
+        // and the pad has no return key: scrolling the form closes it.
+        let keyboard = app.keyboards.firstMatch
+        for _ in 0..<3 where keyboard.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.33))
+                .press(forDuration: 0.05,
+                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.40)),
+                       withVelocity: .slow,
+                       thenHoldForDuration: 0.3)
+            _ = keyboard.waitForNonExistence(timeout: 3)
+        }
+        XCTAssertFalse(keyboard.exists, "Scrolling the form closes the number pad")
         let save = app.buttons["inbody.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 5), "The scan editor is still open. Screen now:\n\(app.debugDescription)")
         save.tap()
@@ -345,6 +357,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(exerciseName.waitForExistence(timeout: 10), "The empty workout asks for its first exercise")
         type("Chin-up", into: exerciseName, in: app)
         tapClearOfKeyboard(app.buttons["Add custom exercise"], in: app)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+                      "Adding the exercise closes its keyboard")
         tapClearOfKeyboard(app.buttons["lift.addSet"].firstMatch, in: app)
         let confirm = app.buttons["lift.confirmSet"]
         for _ in 0..<5 where !(confirm.exists && confirm.isHittable) { app.swipeUp() }
@@ -651,7 +665,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             button.tap()
             return
         }
-        let more = app.buttons["More"]
+        // The bar's own overflow button, by its system identifier: other "More"
+        // buttons (a meal row's actions) can come first in the tree.
+        let overflow = app.buttons["BottomOverflowBarButtonItem"]
+        let more = overflow.waitForExistence(timeout: 5) ? overflow : app.buttons["More"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5),
                       "\(label) is in the bar or its More menu. Screen now:\n\(app.debugDescription)")
         more.tap()
