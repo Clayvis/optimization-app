@@ -16,24 +16,22 @@ struct DailyGoalLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     ZStack {
                         DailyGoalRing(progress: context.state.progress, lineWidth: 4)
-                        VStack(spacing: 0) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.orange)
-                            Text("\(context.state.streak)")
-                                .font(.caption.weight(.bold))
-                                .monospacedDigit()
-                        }
+                        RingCenter(state: context.state, iconSize: 9, numberFont: .caption.weight(.bold))
                     }
                     .frame(width: 40, height: 40)
-                    .accessibilityLabel("\(context.state.streak)-day streak")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(context.state.streak > 0 ? "\(context.state.streak)-day streak"
+                                                                 : "\(context.state.completedDomains) of \(context.state.totalDomains) closed")
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    // What is left reads better than a count of what is done,
+                    // which starts every day at 0.
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text("\(context.state.completedDomains)/\(context.state.totalDomains)")
+                        Text(context.state.isComplete ? "Done" : "\(context.state.remaining) left")
                             .font(.headline.weight(.bold))
                             .monospacedDigit()
-                        Text("closed")
+                            .lineLimit(1)
+                        Text(context.state.isComplete ? "all closed" : "to close")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -147,18 +145,13 @@ struct LockScreenDailyGoalView: View {
         HStack(spacing: 14) {
             ZStack {
                 DailyGoalRing(progress: state.progress, lineWidth: 6)
-                VStack(spacing: 0) {
-                    Image(systemName: state.isComplete ? "checkmark" : "flame.fill")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.orange)
-                    Text("\(state.streak)")
-                        .font(.headline.weight(.bold))
-                        .monospacedDigit()
-                }
+                RingCenter(state: state, iconSize: 11, numberFont: .headline.weight(.bold))
             }
             .frame(width: 56, height: 56)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(state.completedDomains) of \(state.totalDomains) closed, \(state.streak)-day streak")
+            .accessibilityLabel(state.streak > 0
+                                ? "\(state.completedDomains) of \(state.totalDomains) closed, \(state.streak)-day streak"
+                                : "\(state.completedDomains) of \(state.totalDomains) closed")
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(isStale ? "Active status" : state.nudge)
@@ -190,6 +183,32 @@ struct LockScreenDailyGoalView: View {
         }
         .padding()
         .widgetURL(URL(string: "personaloptimization://dojo"))
+    }
+}
+
+/// The ring's center: the streak when there is one, else the icon alone. A
+/// streak of 0 read as a bare "0", which says nothing.
+struct RingCenter: View {
+    let state: DailyGoalActivityAttributes.State
+    let iconSize: CGFloat
+    let numberFont: Font
+
+    var body: some View {
+        let icon = state.isComplete ? "checkmark" : "flame.fill"
+        if state.streak > 0 {
+            VStack(spacing: 0) {
+                Image(systemName: icon)
+                    .font(.system(size: iconSize, weight: .bold))
+                    .foregroundStyle(.orange)
+                Text("\(state.streak)")
+                    .font(numberFont)
+                    .monospacedDigit()
+            }
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: iconSize * 1.8, weight: .bold))
+                .foregroundStyle(.orange)
+        }
     }
 }
 
