@@ -32,6 +32,12 @@ struct LiftSessionView: View {
     @State private var setEntry: SetEntry?
     @State private var setError: String?
     @State private var customExerciseName: String = ""
+    /// The custom exercise field's keyboard. It drops once the exercise is
+    /// added, so it never sits over the set rows or the End button.
+    @FocusState private var customNameFocused: Bool
+    /// True from the End tap until the screen closes, so a second tap can't
+    /// end the workout twice.
+    @State private var ending = false
     @State private var completionCount: Int = 0
     @State private var showingTemplateEditor = false
     @State private var liveMetrics: LiveWorkoutMetrics?
@@ -284,6 +290,9 @@ struct LiftSessionView: View {
                 HStack {
                     TextField("Exercise name", text: $customExerciseName)
                         .autocapitalization(.words)
+                        .focused($customNameFocused)
+                        .submitLabel(.done)
+                        .onSubmit { addCustomExercise(service: service, session: session) }
                         .accessibilityIdentifier("lift.addExercise.name")
                     Button {
                         addCustomExercise(service: service, session: session)
@@ -309,9 +318,10 @@ struct LiftSessionView: View {
                 Button(role: .destructive) {
                     Task { await endWorkout(service: service, session: session) }
                 } label: {
-                    Label("End workout", systemImage: "stop.circle")
+                    Label(ending ? "Saving workout" : "End workout", systemImage: "stop.circle")
                         .frame(maxWidth: .infinity)
                 }
+                .disabled(ending)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -431,6 +441,7 @@ struct LiftSessionView: View {
         guard !name.isEmpty else { return }
         addExercise(named: name, service: service, session: session)
         customExerciseName = ""
+        customNameFocused = false
     }
 
     private func addExercise(named name: String, service: LiftService, session: LiftSession) {
@@ -587,10 +598,17 @@ struct LiftSessionView: View {
     }
 
     private func endWorkout(service: LiftService, session: LiftSession) async {
+        guard !ending else { return }
+        ending = true
+        customNameFocused = false
         let durationMinutes = max(1, Int(Date().timeIntervalSince(startedAt) / 60))
         // HealthKit-measured energy (watch worn) wins; otherwise a MET
         // estimate from body weight so the Health workout isn't calorie-less.
-        await liveMetrics?.refreshOnce()
+        // A slow Health answer can't hold the workout open: after a few
+        // seconds the last polled reading (or the estimate) is used.
+        if let liveMetrics {
+            await Self.awaitAtMost(.seconds(4)) { await liveMetrics.refreshOnce() }
+        }
         let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .lift),
             weightLbs: profiles.first?.weightLbs,
@@ -604,13 +622,33 @@ struct LiftSessionView: View {
                                    estimatedCalories: energy?.kcal, effort: effort)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
-            await WorkoutLiveActivityController.endAll()
             completionCount &+= 1
             LogFeedbackCenter.shared.confirm(IdentityCopy.workoutLogged)
             dismiss()
+            // The workout is saved; closing its Live Activity doesn't hold the screen.
+            WorkoutLiveActivityController.dismissAllSync()
         } catch {
+            ending = false
             loadError = error.localizedDescription
         }
+    }
+
+    /// Runs `work` and returns when it finishes or once `limit` passes,
+    /// whichever comes first. Past the limit the work carries on; only the
+    /// wait ends.
+    private static func awaitAtMost(_ limit: Duration,
+                                    _ work: @escaping @MainActor @Sendable () async -> Void) async {
+        let (finished, continuation) = AsyncStream.makeStream(of: Void.self)
+        Task { @MainActor in
+            await work()
+            continuation.finish()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            continuation.finish()
+        }
+        for await _ in finished {}
+        timer.cancel()
     }
 }
 
