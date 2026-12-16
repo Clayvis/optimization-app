@@ -75,14 +75,15 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
             return "\(remaining) left"
         }
 
-        /// The block worth counting down to in the compact island: one under
-        /// way, or one starting within the hour. Nil otherwise.
-        public func countdown(asOf now: Date) -> (title: String, target: Date, isNow: Bool)? {
+        /// The block worth counting down to: one under way, or one starting
+        /// within `window` (an hour in the compact island, where width is
+        /// tight). Nil otherwise.
+        public func countdown(asOf now: Date, window: TimeInterval = 3600) -> (title: String, target: Date, isNow: Bool)? {
             guard let focusTitle else { return nil }
             if let start = focusStart, let end = focusEnd, start <= now, now < end {
                 return (focusTitle, end, true)
             }
-            if let start = focusStart, start > now, start.timeIntervalSince(now) <= 3600 {
+            if let start = focusStart, start > now, start.timeIntervalSince(now) <= window {
                 return (focusTitle, start, false)
             }
             return nil

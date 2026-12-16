@@ -148,8 +148,8 @@ struct LockScreenDailyGoalView: View {
             ZStack {
                 DailyGoalRing(progress: state.progress, lineWidth: 6)
                 VStack(spacing: 0) {
-                    Image(systemName: "flame.fill")
-                        .font(.caption2)
+                    Image(systemName: state.isComplete ? "checkmark" : "flame.fill")
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.orange)
                     Text("\(state.streak)")
                         .font(.headline.weight(.bold))
@@ -157,10 +157,14 @@ struct LockScreenDailyGoalView: View {
                 }
             }
             .frame(width: 56, height: 56)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(state.completedDomains) of \(state.totalDomains) closed, \(state.streak)-day streak")
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Active status")
+                Text(isStale ? "Active status" : state.nudge)
                     .font(.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Text(isStale ? "Open app to update status" : (state.statusMessage
                      ?? "\(state.completedDomains) of \(state.totalDomains) tracks closed."))
                     .font(.subheadline)
@@ -168,7 +172,21 @@ struct LockScreenDailyGoalView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            if !isStale, let countdown = state.countdown(asOf: Date(), window: 12 * 3600) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(timerInterval: Date()...countdown.target, countsDown: true)
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(countdown.isNow ? .green : .orange)
+                        .frame(maxWidth: 84, alignment: .trailing)
+                    Text(countdown.isNow ? "left" : "to start")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
         .padding()
         .widgetURL(URL(string: "personaloptimization://dojo"))

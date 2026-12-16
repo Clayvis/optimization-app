@@ -312,6 +312,9 @@ final class DailyGoalLiveActivityControllerTests: XCTestCase {
         XCTAssertEqual(underWay?.target, now.addingTimeInterval(50 * 60))
         XCTAssertEqual(underWay?.isNow, true)
         XCTAssertNil(state(startIn: 90).countdown(asOf: now))
+        // The Lock Screen has room for a longer countdown.
+        XCTAssertEqual(state(startIn: 90).countdown(asOf: now, window: 12 * 3600)?.target,
+                       now.addingTimeInterval(90 * 60))
         XCTAssertNil(State(completedDomains: 0, totalDomains: 4, streak: 0).countdown(asOf: now))
     }
 
