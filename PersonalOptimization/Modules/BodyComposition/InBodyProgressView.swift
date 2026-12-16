@@ -327,6 +327,9 @@ private struct InBodyScanEditor: View {
                     optional("Left leg lean (lb)", $draft.leftLegLb, .leftLeg)
                 }
             }
+            // The number pad has no return key, and on the iPhone Duo the bar with
+            // Save hides while the keyboard is up: scrolling the form closes it.
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(scan != nil ? "Edit scan" : reading != nil ? "Check scan" : "Add scan")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

@@ -44,22 +44,15 @@ struct NutritionDayView: View {
                         mealAction = NutritionMealAction(kind: .copy, slot: nil)
                     }.accessibilityIdentifier("nutrition.copyYesterday")
                 }
+                // Titled buttons: the bar shows the arrows, and when the bar runs
+                // out of room (the iPhone Duo) its More menu lists them by name.
+                // Image-only labels left those menu items without a title.
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        shift(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .accessibilityLabel("Previous day")
+                    Button("Previous day", systemImage: "chevron.left") { shift(by: -1) }
                     Button("Today") { date = Date() }
                         .disabled(isToday)
-                    Button {
-                        shift(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .disabled(isToday)
-                    .accessibilityLabel("Next day")
+                    Button("Next day", systemImage: "chevron.right") { shift(by: 1) }
+                        .disabled(isToday)
                 }
             }
             .safeAreaInset(edge: .top) {
