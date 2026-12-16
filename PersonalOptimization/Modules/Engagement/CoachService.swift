@@ -442,92 +442,6 @@ final class CoachService {
         return prescription
     }
 
-    /// Generates 0-1 ScheduleSuggestion rows based on detected patterns. Returns the
-    /// rows persisted this call. Skips API call entirely when no patterns clear the
-    /// confidence threshold (saves cost on quiet weeks).
-    func suggestScheduleOptimizations(profile: UserProfile? = nil,
-                                      lookbackDays: Int = 30) async throws -> [ScheduleSuggestion] {
-        let resolvedProfile = profile ?? ensureProfile()
-        let range = DateRange.lastNDays(lookbackDays, asOf: now(), timezone: timezone)
-        let trends = TrendAnalyticsService(
-            modelContext: modelContext,
-            timezone: timezone,
-            // MARK: try? justified - bundled resource; nil falls back to defaults.
-            hydrationTargets: try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
-        )
-        let patterns = trends.patternsDetected(over: range, minConfidence: 0.5)
-        guard !patterns.isEmpty else {
-            logger.info("Schedule suggestions skipped — no patterns above threshold")
-            return []
-        }
-
-        let context = gatherFullContext(profile: resolvedProfile, historicalRange: range)
-        let patternsBlock = patterns.prefix(3).map {
-            "- [\($0.patternType.rawValue) conf=\(String(format: "%.2f", $0.confidence))] \($0.summary)"
-        }.joined(separator: "\n")
-
-        // M4.1: feed rejected-proposal memory into the prompt so the same
-        // bad suggestion never re-surfaces. CoachMemoryService auto-prunes
-        // expired rows on read; empty list yields an empty rejection block.
-        let memoryService = CoachMemoryService(modelContext: modelContext)
-        let rejected = memoryService.active(asOf: now())
-            .filter { $0.key.hasPrefix("rejected_suggestion_") }
-            .prefix(8)
-            .map { "- \($0.value)" }
-            .joined(separator: "\n")
-        let rejectedBlock: String
-        if rejected.isEmpty {
-            rejectedBlock = ""
-        } else {
-            rejectedBlock = "\n\n=== Previously rejected (do not repeat) ===\n\(rejected)"
-        }
-
-        let userPrompt = """
-        \(context.summaryForPrompt)
-
-        === Detected patterns ===
-        \(patternsBlock)\(rejectedBlock)
-        """
-
-        let systemPrompt = CoachPrompts.system(
-            for: .suggestSchedule,
-            style: resolvedProfile.motivationStyle,
-            customStylePrompt: resolvedProfile.customStylePrompt
-        )
-        let response: ClaudeAPIClient.Response
-        do {
-            response = try await api.complete(
-                model: resolvedProfile.anthropicModel,
-                systemPrompt: systemPrompt,
-                userPrompt: userPrompt,
-                maxTokens: CoachPrompts.defaultMaxTokens(for: .suggestSchedule)
-            )
-        } catch ClaudeAPIError.missingAPIKey {
-            throw CoachServiceError.missingAPIKey
-        } catch {
-            throw CoachServiceError.generationFailed(error)
-        }
-
-        let parsed = parseSuggestion(jsonText: response.text)
-        guard let parsed else {
-            logger.warning("Schedule suggestion parse failed; skipping persistence")
-            return []
-        }
-        let rationaleData = patterns.prefix(3).map { "\($0.patternType.rawValue):\(String(format: "%.2f", $0.confidence))" }.joined(separator: ",")
-        let suggestion = ScheduleSuggestion(
-            generatedAt: now(),
-            summary: parsed.summary,
-            detail: parsed.detail,
-            changeType: parsed.changeType,
-            changePayload: parsed.changePayloadJSON,
-            rationaleData: rationaleData
-        )
-        modelContext.insert(suggestion)
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
-        logger.info("Schedule suggestion persisted change=\(parsed.changeType.rawValue, privacy: .public) tokens=\(response.totalTokens, privacy: .public)")
-        return [suggestion]
-    }
-
     /// Generates a WeeklyProgram for the upcoming week. Idempotent per
     /// `weekStartDate` (`programWeekStart`: next Monday on a Sunday, this
     /// week's Monday otherwise).
@@ -577,17 +491,6 @@ final class CoachService {
     /// the prescribed-workout card.
     func todaysPrescription() -> PrescribedWorkout? {
         existingPrescription(for: jstCalendar().startOfDay(for: now()))
-    }
-
-    /// Pending schedule suggestions (status == .pending), newest first.
-    func pendingScheduleSuggestions(limit: Int = 5) -> [ScheduleSuggestion] {
-        var descriptor = FetchDescriptor<ScheduleSuggestion>(
-            sortBy: [SortDescriptor(\.generatedAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = limit * 4
-        let pendingRaw = ScheduleSuggestionStatus.pending.rawValue
-        let all = modelContext.fetchOrEmpty(descriptor)
-        return Array(all.filter { $0.statusRaw == pendingRaw }.prefix(limit))
     }
 
     /// The weekly program for the week `programWeekStart` names, if any.
@@ -662,13 +565,6 @@ final class CoachService {
 
     // MARK: - JSON parsing (Coach v2 outputs)
 
-    private struct ParsedSuggestion {
-        var summary: String
-        var detail: String
-        var changeType: ScheduleSuggestionChangeType
-        var changePayloadJSON: String
-    }
-
     private struct ParsedWeeklyProgram {
         var narrative: String
         var programJSON: String
@@ -728,39 +624,6 @@ final class CoachService {
     private static func cleanReason(_ text: String) -> String {
         text.replacingOccurrences(of: " \u{2014} ", with: ", ").replacingOccurrences(of: "\u{2014}", with: ", ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func parseSuggestion(jsonText: String) -> ParsedSuggestion? {
-        let cleaned = stripCodeFences(jsonText)
-        guard let data = cleaned.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
-              let summary = obj["summary"] as? String,
-              let detail = obj["detail"] as? String,
-              let typeRaw = obj["changeType"] as? String else {
-            return nil
-        }
-        let changeType: ScheduleSuggestionChangeType = {
-            switch typeRaw {
-            case "shift_block": return .shiftBlock
-            case "add_block":   return .addBlock
-            case "remove_block": return .removeBlock
-            case "merge":        return .mergeBlocks
-            case "split":        return .splitBlock
-            default:             return .shiftBlock
-            }
-        }()
-        var payloadJSON = "{}"
-        if let payload = obj["changePayload"],
-           let payloadData = try? JSONSerialization.data(withJSONObject: payload),  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
-           let payloadString = String(data: payloadData, encoding: .utf8) {
-            payloadJSON = payloadString
-        }
-        return ParsedSuggestion(
-            summary: summary,
-            detail: detail,
-            changeType: changeType,
-            changePayloadJSON: payloadJSON
-        )
     }
 
     private func parseWeeklyProgram(jsonText: String) -> ParsedWeeklyProgram {

@@ -65,7 +65,7 @@ enum HabitReminderInstaller {
             Logger.app.error("Reminders skipped, schedule config unavailable: \(error.localizedDescription, privacy: .public)")
             return
         }
-        let fasting = FastingService(modelContext: context, timezone: timezone, defaults: config.fastingDefaults)
+        let fasting = FastingService(modelContext: context, timezone: timezone)
         let hydration = HydrationService.forUser(modelContext: context)
 
         var cal = Calendar(identifier: .gregorian)

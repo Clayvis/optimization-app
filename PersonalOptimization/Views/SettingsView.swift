@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var iCloudAccountStatus: CKAccountStatus = .couldNotDetermine
     @State private var exportData: Data?
     @State private var exportFeedback: String?
+    @State private var showingResetSheet = false
     @State private var bodySyncFeedback: String?
     @State private var notificationFeedback: String?
     @State private var requestingNotifications = false
@@ -63,6 +64,9 @@ struct SettingsView: View {
             APIKeyEntrySheet { _ in
                 refreshAPIKeyStatus()
             }
+        }
+        .sheet(isPresented: $showingResetSheet) {
+            ResetAppSheet()
         }
     }
 
@@ -195,6 +199,13 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Button(role: .destructive) {
+                showingResetSheet = true
+            } label: {
+                Label("Reset app and start fresh", systemImage: "arrow.counterclockwise")
+            }
+            .accessibilityIdentifier("settings.reset")
         } header: {
             Text("Data")
         } footer: {
@@ -238,7 +249,10 @@ struct SettingsView: View {
         let mostRecentSync = logs.compactMap(\.healthKitSyncedAt).max()
         lastSyncDate = mostRecentSync
 
-        // iCloud account status — cheap call to CKContainer.
+        // iCloud account status — cheap call to CKContainer. UI tests run an
+        // unsigned build with an in-memory store and no iCloud entitlement, and
+        // CKContainer traps when its container isn't entitled, so they skip it.
+        guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
         let container = CKContainer(identifier: BuildConfig.cloudKitContainer)
         // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
         if let status = try? await container.accountStatus() {
@@ -555,11 +569,14 @@ struct SettingsView: View {
                         Label("Remove API key", systemImage: "trash")
                     }
                 }
+                #if DEBUG
+                // Developer screen: debug builds only, so TestFlight and App Store builds leave it out.
                 NavigationLink {
                     DiagnosticsView()
                 } label: {
                     Label("Diagnostics", systemImage: "stethoscope")
                 }
+                #endif
             }
 
             Section {
@@ -631,22 +648,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Partnership") {
-                NavigationLink {
-                    PartnerSettingsView()
-                } label: {
-                    Label("Partner mode (Preview)", systemImage: "person.2.fill")
-                }
-            }
-
             graceModeSection(profile: profile)
-
-            Section("Rollout") {
-                Picker("Phase", selection: $profile.rolloutPhase) {
-                    Text("Weeks 1-2 (training-day fast)").tag(1)
-                    Text("Weeks 3+ (16:8 daily)").tag(2)
-                }
-            }
         }
     }
 
@@ -702,6 +704,68 @@ struct SettingsView: View {
             Text("Streak grace")
         } footer: {
             Text("Sick day covers today. Travel mode covers the next \(travelDays) days. Streaks are preserved through ledger entries; nothing fakes a workout.")
+        }
+    }
+}
+
+/// Confirmation for Settings > Data > Reset. Typing RESET is required because
+/// the erase cannot be undone from inside the app.
+struct ResetAppSheet: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmation = ""
+    @State private var errorText: String?
+    @State private var working = false
+
+    private var confirmed: Bool {
+        confirmation.trimmingCharacters(in: .whitespaces).uppercased() == "RESET"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("This erases your profile, schedule, logs, workouts, streaks and coach history on this iPhone, your watch and iCloud, then takes you to setup.")
+                    Text("Your API key and your Apple Health data stay. A backup is saved first in Files > On My iPhone > PersonalOptimization > Backups.")
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    TextField("Type RESET to confirm", text: $confirmation)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { if confirmed && !working { reset() } }
+                        .accessibilityIdentifier("reset.confirmation")
+                } footer: {
+                    if let errorText {
+                        Text(errorText).foregroundStyle(.red)
+                    }
+                }
+                Section {
+                    Button("Erase everything and start over", role: .destructive) { reset() }
+                        .disabled(!confirmed || working)
+                        .accessibilityIdentifier("reset.confirm")
+                }
+            }
+            .navigationTitle("Reset app")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func reset() {
+        working = true
+        defer { working = false }
+        do {
+            _ = try DataResetService.resetEverything(modelContext: modelContext)
+            DataResetService.clearSystemState()
+            dismiss()
+        } catch {
+            errorText = "Nothing was erased: \(error.localizedDescription)"
         }
     }
 }

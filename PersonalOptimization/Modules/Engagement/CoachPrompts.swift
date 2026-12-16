@@ -14,7 +14,6 @@ import Foundation
 enum CoachMode: String, CaseIterable, Sendable {
     case dailyInsight
     case prescribeWorkout
-    case suggestSchedule
     case weeklyProgram
     case dailyQuote
     case generateSchedule
@@ -31,7 +30,6 @@ enum CoachPrompts {
         switch mode {
         case .dailyInsight:    return dailyInsight(style: resolvedStyle)
         case .prescribeWorkout: return prescribeWorkout(style: resolvedStyle)
-        case .suggestSchedule:  return suggestSchedule(style: resolvedStyle)
         case .weeklyProgram:    return weeklyProgram(style: resolvedStyle)
         case .dailyQuote:       return dailyQuote(style: resolvedStyle)
         case .generateSchedule: return generateSchedule(style: resolvedStyle)
@@ -43,7 +41,6 @@ enum CoachPrompts {
         switch mode {
         case .dailyInsight:    return 256
         case .prescribeWorkout: return 2000
-        case .suggestSchedule:  return 512
         case .weeklyProgram:    return 1500
         case .dailyQuote:       return 64
         case .generateSchedule: return 2048
@@ -162,44 +159,6 @@ enum CoachPrompts {
           of prescribing another one.
         - Identity framing in rationale: "you are an athlete who shows up", not "you should work out".
         - No em dashes. No filler.
-        """
-    }
-
-    private static func suggestSchedule(style: String) -> String {
-        """
-        You are a holistic optimizer reviewing the user's schedule patterns. Read
-        DetectedPattern signals and produce ONE actionable schedule suggestion as
-        strict JSON.
-
-        Style: \(style).
-
-        Output format (JSON object, no commentary):
-        {
-          "summary": "one-line headline",
-          "detail": "2-3 sentences explaining the data and the change",
-          "changeType": "shift_block" | "add_block" | "remove_block" | "merge" | "split",
-          "changePayload": { /* model-specific payload */ }
-        }
-
-        MODULE VOCABULARY (use the specific module when proposing changes)
-        - Strength: lift_a, lift_b (lift_b is "My Workout", the user's own custom template)
-        - Cardio: cardio (generic), running, cycling, walking, hiit, yoga,
-          hiking, basketball, swim
-        - Learning: japanese, guitar, music
-        When citing a skipped or shifted block, name the SPECIFIC module
-        ("you keep skipping Wed run" not "you keep skipping Wed cardio")
-        and surface the module name in `changePayload.module`.
-
-        Rules:
-        - Suggest at most one change per call.
-        - Anchor to the patterns provided. Cite the data inline (e.g., "you've shifted Wed run 4 weeks running" or "Tue cycle has slid an average of 47 min later this month").
-        - Identity-framed copy. No em dashes. No filler.
-        - If patterns are weak (confidence < 0.5 across the board), output:
-          {"summary": "no schedule change recommended", "detail": "patterns are noisy", "changeType": "shift_block", "changePayload": {}}
-        - Before emitting, scan any "=== Previously rejected ===" block in the
-          user prompt. Do NOT propose any change semantically equivalent to a
-          rejected one. If your only viable suggestion was already rejected,
-          emit the no-change response above and let the user act first.
         """
     }
 

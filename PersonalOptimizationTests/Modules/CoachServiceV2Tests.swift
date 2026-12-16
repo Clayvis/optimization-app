@@ -41,11 +41,10 @@ final class CoachServiceV2Tests: XCTestCase {
     func test_coachPrompts_differBetweenModes() {
         let insight = CoachPrompts.system(for: .dailyInsight, style: "balanced")
         let prescribe = CoachPrompts.system(for: .prescribeWorkout, style: "balanced")
-        let suggest = CoachPrompts.system(for: .suggestSchedule, style: "balanced")
         let weekly = CoachPrompts.system(for: .weeklyProgram, style: "balanced")
         XCTAssertNotEqual(insight, prescribe)
-        XCTAssertNotEqual(prescribe, suggest)
-        XCTAssertNotEqual(suggest, weekly)
+        XCTAssertNotEqual(prescribe, weekly)
+        XCTAssertNotEqual(insight, weekly)
     }
 
     func test_coachPrompts_customStyle_embedsUserText() {
@@ -266,38 +265,6 @@ final class CoachServiceV2Tests: XCTestCase {
         XCTAssertEqual(p.workoutType, .basketball)
     }
 
-    // MARK: - suggestScheduleOptimizations
-
-    func test_suggestScheduleOptimizations_skipsAPIWhenNoPatterns() async throws {
-        let api = PrescribeStubAPI(text: "{}")
-        let service = CoachService(modelContext: context, api: api)
-        let suggestions = try await service.suggestScheduleOptimizations()
-        XCTAssertTrue(suggestions.isEmpty)
-        XCTAssertEqual(api.callCount, 0)
-    }
-
-    func test_suggestScheduleOptimizations_persistsParsedRow() async throws {
-        // Seed enough volume-decline data to clear the threshold.
-        let cal = Calendar(identifier: .gregorian)
-        let today = cal.startOfDay(for: Date())
-        for i in -13...0 {
-            let day = cal.date(byAdding: .day, value: i, to: today)!
-            let lift = LiftSession(date: day, template: "Lift A")
-            lift.totalVolumeLbs = (i < -6) ? 1500 : 200
-            context.insert(lift)
-        }
-        try context.save()
-
-        let api = PrescribeStubAPI(text: """
-        {"summary":"Shift Wed lift to Thu","detail":"Pattern shows you've been moving it","changeType":"shift_block","changePayload":{"from":3,"to":4}}
-        """)
-        let service = CoachService(modelContext: context, api: api)
-        let suggestions = try await service.suggestScheduleOptimizations()
-        XCTAssertEqual(suggestions.count, 1)
-        XCTAssertEqual(suggestions.first?.changeType, .shiftBlock)
-        XCTAssertEqual(suggestions.first?.status, .pending)
-    }
-
     // MARK: - generateWeeklyProgrammingPass
 
     func test_generateWeeklyProgrammingPass_createsActiveProgram() async throws {
@@ -331,20 +298,6 @@ final class CoachServiceV2Tests: XCTestCase {
         _ = try await service.prescribeTodaysWorkout()
         let cached = service.todaysPrescription()
         XCTAssertEqual(cached?.workoutType, .swim)
-    }
-
-    func test_pendingScheduleSuggestions_filtersByStatus() {
-        let pending = ScheduleSuggestion(generatedAt: Date(), summary: "p", detail: "d", changeType: .shiftBlock)
-        let dismissed = ScheduleSuggestion(generatedAt: Date(), summary: "d", detail: "d", changeType: .shiftBlock)
-        dismissed.status = .dismissed
-        context.insert(pending)
-        context.insert(dismissed)
-        try? context.save()
-
-        let service = CoachService(modelContext: context, api: PrescribeStubAPI())
-        let result = service.pendingScheduleSuggestions()
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result.first?.summary, "p")
     }
 
     // MARK: - Helpers

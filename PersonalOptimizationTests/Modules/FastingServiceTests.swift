@@ -11,31 +11,17 @@ final class FastingServiceTests: XCTestCase {
     private var profile: UserProfile!
     private let jst = TimeZone(identifier: "Asia/Tokyo")!
 
-    private static let fixtureDefaults: FastingDefaults = {
-        let json = """
-        {
-          "weeks_1_2": {
-            "trainingDays": { "start": "21:00", "end": "09:00" },
-            "trainingDayNumbers": [1, 2, 4, 5],
-            "otherDays": { "start": "22:00", "end": "10:00" }
-          },
-          "weeks_3_plus": {
-            "all": { "start": "22:00", "end": "10:00" }
-          }
-        }
-        """.data(using: .utf8)!
-        return try! JSONDecoder().decode(FastingDefaults.self, from: json)
-    }()
-
     override func setUp() async throws {
         try await super.setUp()
         container = try InMemoryContainer.make()
         context = container.mainContext
         profile = UserProfile(name: "Test", dob: Date(timeIntervalSince1970: 764985600), sex: "male")
-        profile.rolloutPhase = 1
+        // 21:00 to 09:00 the next morning, set in Settings > Fasting window.
+        profile.fastWindowStartHour = 21
+        profile.fastWindowEndHour = 9
         context.insert(profile)
         try context.save()
-        service = FastingService(modelContext: context, timezone: jst, defaults: Self.fixtureDefaults)
+        service = FastingService(modelContext: context, timezone: jst)
     }
 
     override func tearDown() async throws {
@@ -48,11 +34,11 @@ final class FastingServiceTests: XCTestCase {
 
     // MARK: - windowStartingOnDay
 
-    func test_windowStartingOnDay_phase1_trainingDay_returnsTrainingWindow() {
+    func test_windowStartingOnDay_usesTheProfileHours_endingNextMorning() {
         // Monday 2026-05-04 12:00 JST
         let monday = jstDate(2026, 5, 4, 12, 0)
         let window = service.windowStartingOnDay(of: monday, profile: profile)
-        XCTAssertEqual(window.label, "training")
+        XCTAssertEqual(window.label, "daily")
         XCTAssertEqual(jstHourMinute(window.start), HM(h: 21, m: 0))
         XCTAssertEqual(jstHourMinute(window.end), HM(h: 9, m: 0))
         // End must be on the day AFTER start.
@@ -60,38 +46,48 @@ final class FastingServiceTests: XCTestCase {
         XCTAssertEqual(cal.dateComponents(in: jst, from: window.end).day, 5)
     }
 
-    func test_windowStartingOnDay_phase1_otherDay_returnsOtherWindow() {
-        // Wednesday (3) is non-training.
+    func test_windowStartingOnDay_isTheSameEveryDayOfTheWeek() {
+        // Wednesday was a non-training day under the old Weeks 1-2 rollout.
         let wednesday = jstDate(2026, 5, 6, 12, 0)
         let window = service.windowStartingOnDay(of: wednesday, profile: profile)
-        XCTAssertEqual(window.label, "other")
+        XCTAssertEqual(jstHourMinute(window.start), HM(h: 21, m: 0))
+        XCTAssertEqual(jstHourMinute(window.end), HM(h: 9, m: 0))
+    }
+
+    func test_windowStartingOnDay_followsChangedHours() {
+        profile.fastWindowStartHour = 22
+        profile.fastWindowEndHour = 10
+        let monday = jstDate(2026, 5, 4, 12, 0)
+        let window = service.windowStartingOnDay(of: monday, profile: profile)
         XCTAssertEqual(jstHourMinute(window.start), HM(h: 22, m: 0))
         XCTAssertEqual(jstHourMinute(window.end), HM(h: 10, m: 0))
     }
 
-    func test_windowStartingOnDay_phase2_alwaysAllWindow() {
-        profile.rolloutPhase = 2
-        let monday = jstDate(2026, 5, 4, 12, 0)
+    func test_windowStartingOnDay_laterEndHourEndsTheSameDay() {
+        profile.fastWindowStartHour = 8
+        profile.fastWindowEndHour = 20
+        let monday = jstDate(2026, 5, 4, 6, 0)
         let window = service.windowStartingOnDay(of: monday, profile: profile)
-        XCTAssertEqual(window.label, "all")
-        XCTAssertEqual(jstHourMinute(window.start), HM(h: 22, m: 0))
-        XCTAssertEqual(jstHourMinute(window.end), HM(h: 10, m: 0))
+        XCTAssertEqual(jstHourMinute(window.start), HM(h: 8, m: 0))
+        XCTAssertEqual(jstHourMinute(window.end), HM(h: 20, m: 0))
+        let cal = Calendar(identifier: .gregorian)
+        XCTAssertEqual(cal.dateComponents(in: jst, from: window.end).day, 4)
     }
 
     // MARK: - currentWindow & state
 
     func test_state_insideTrainingWindow_returnsFasting() {
-        // Mon 22:00 JST is inside Mon 21:00-Tue 09:00 training fast.
+        // Mon 22:00 JST is inside Mon 21:00-Tue 09:00 fast.
         let date = jstDate(2026, 5, 4, 22, 0)
         XCTAssertEqual(service.state(at: date, profile: profile), .fasting)
-        XCTAssertEqual(service.currentWindow(at: date, profile: profile)?.label, "training")
+        XCTAssertEqual(service.currentWindow(at: date, profile: profile)?.label, "daily")
     }
 
     func test_state_acrossMidnight_stillFasting() {
-        // Tue 02:00 JST — within Mon-night training fast.
+        // Tue 02:00 JST — within Mon-night fast.
         let date = jstDate(2026, 5, 5, 2, 0)
         XCTAssertEqual(service.state(at: date, profile: profile), .fasting)
-        XCTAssertEqual(service.currentWindow(at: date, profile: profile)?.label, "training")
+        XCTAssertEqual(service.currentWindow(at: date, profile: profile)?.label, "daily")
     }
 
     func test_state_atFastStart_isFasting() {
@@ -100,13 +96,13 @@ final class FastingServiceTests: XCTestCase {
     }
 
     func test_state_atFastEnd_isFasting() {
-        // Tue 09:00 — last second of Mon training fast (inclusive end).
+        // Tue 09:00 — last second of Mon fast (inclusive end).
         let date = jstDate(2026, 5, 5, 9, 0)
         XCTAssertEqual(service.state(at: date, profile: profile), .fasting)
     }
 
     func test_state_outsideAllWindows_isEating() {
-        // Wed 12:00 — between Tue fast (ended 09:00 Wed via Tue training window) and Wed 22:00 fast.
+        // Wed 12:00 — between Tue fast (ended 09:00 Wed via Tue window) and Wed 21:00 fast.
         let date = jstDate(2026, 5, 6, 12, 0)
         XCTAssertEqual(service.state(at: date, profile: profile), .eating)
         XCTAssertNil(service.currentWindow(at: date, profile: profile))
@@ -120,7 +116,7 @@ final class FastingServiceTests: XCTestCase {
     }
 
     func test_elapsedFasting_returnsCorrectInterval_whenFasting() {
-        // Mon 23:00 = 2 hours into Mon 21:00 training fast.
+        // Mon 23:00 = 2 hours into Mon 21:00 fast.
         let date = jstDate(2026, 5, 4, 23, 0)
         XCTAssertEqual(service.elapsedFasting(at: date, profile: profile), 7200, accuracy: 1)
     }
@@ -140,21 +136,21 @@ final class FastingServiceTests: XCTestCase {
     // MARK: - nextWindow
 
     func test_nextWindow_returnsTodayWindow_whenBeforeStart() {
-        // Mon 12:00, training day. Next fast starts Mon 21:00.
+        // Mon 12:00. Next fast starts Mon 21:00.
         let date = jstDate(2026, 5, 4, 12, 0)
         let next = service.nextWindow(after: date, profile: profile)
         XCTAssertEqual(jstHourMinute(next.start), HM(h: 21, m: 0))
-        XCTAssertEqual(next.label, "training")
+        XCTAssertEqual(next.label, "daily")
     }
 
     func test_nextWindow_returnsTomorrowWindow_whenAfterStart() {
         // Mon 22:00, already inside tonight's fast. Next window is Tue's.
         let date = jstDate(2026, 5, 4, 22, 0)
         let next = service.nextWindow(after: date, profile: profile)
-        // Tuesday is also a training day so window is 21:00 the next eve.
+        // Every day uses the same 21:00 start.
         let cal = Calendar(identifier: .gregorian)
         XCTAssertEqual(cal.dateComponents(in: jst, from: next.start).day, 5)
-        XCTAssertEqual(next.label, "training")
+        XCTAssertEqual(next.label, "daily")
     }
 
     // MARK: - logEarlyBreak

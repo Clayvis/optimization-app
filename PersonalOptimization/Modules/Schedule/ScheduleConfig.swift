@@ -92,11 +92,4 @@ enum ScheduleConfigLoader {
         mainActorCache = config
         return config
     }
-
-    /// Invalidates the cached config. Tests use this in setUp() to force a
-    /// re-parse so they can swap the bundle.
-    @MainActor
-    static func resetCache() {
-        mainActorCache = nil
-    }
 }

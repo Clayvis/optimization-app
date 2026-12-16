@@ -198,27 +198,6 @@ final class ScheduleAIServiceTests: XCTestCase {
         XCTAssertEqual(profile.anchorEventsCSV, "after_dinner")
     }
 
-    // MARK: - Rejection key dedup
-
-    func test_rejectionKey_sameShapeProducesSameKey() {
-        let key1 = ScheduleSuggestionInbox.rejectionKey(
-            changeType: "shiftBlock",
-            payload: #"{"from":"wed","to":"sat"}"#
-        )
-        let key2 = ScheduleSuggestionInbox.rejectionKey(
-            changeType: "shiftBlock",
-            payload: #"{"from":"wed","to":"sat"}"#
-        )
-        XCTAssertEqual(key1, key2)
-        XCTAssertTrue(key1.hasPrefix("rejected_suggestion_"))
-    }
-
-    func test_rejectionKey_differentPayloadProducesDifferentKey() {
-        let key1 = ScheduleSuggestionInbox.rejectionKey(changeType: "shiftBlock", payload: "a")
-        let key2 = ScheduleSuggestionInbox.rejectionKey(changeType: "shiftBlock", payload: "b")
-        XCTAssertNotEqual(key1, key2)
-    }
-
     // MARK: - Helpers
 
     private var minimalValidPayload: String {

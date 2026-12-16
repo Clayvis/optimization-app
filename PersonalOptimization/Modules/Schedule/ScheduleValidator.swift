@@ -114,35 +114,6 @@ enum ScheduleValidator {
             dailyMinuteCap: 360,
             learningTypeModules: ["japanese", "guitar", "music"]
         )
-
-        /// Factory for V11 callers (planner, seed path) that have the live
-        /// profile anchors available. Wraps `.default` and overlays the
-        /// anchor-aware fields. Keeps the existing default in place so
-        /// callers that don't pass anchors still validate the same way.
-        static func fromProfile(wakeHHMM: String,
-                                bedtimeHHMM: String,
-                                kidDropoffHHMM: String,
-                                kidPickupHHMM: String,
-                                trainingWindowStartHour: Int = 0,
-                                trainingWindowEndHour: Int = 24) -> Constraints {
-            let base = Constraints.default
-            return Constraints(
-                sleepWindowStartHour: base.sleepWindowStartHour,
-                sleepWindowEndHour: base.sleepWindowEndHour,
-                weeklyLiftMax: base.weeklyLiftMax,
-                knownModules: base.knownModules,
-                knownAnchors: base.knownAnchors,
-                trainingWindowStartHour: trainingWindowStartHour,
-                trainingWindowEndHour: trainingWindowEndHour,
-                trainingTypeModules: base.trainingTypeModules,
-                wakeHHMM: wakeHHMM,
-                bedtimeHHMM: bedtimeHHMM,
-                kidDropoffHHMM: kidDropoffHHMM,
-                kidPickupHHMM: kidPickupHHMM,
-                dailyMinuteCap: base.dailyMinuteCap,
-                learningTypeModules: base.learningTypeModules
-            )
-        }
     }
 
     // MARK: - Input block shape

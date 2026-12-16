@@ -99,14 +99,10 @@ targets:
         NSCameraUsageDescription: Scans food barcodes and photographs InBody result sheets. Only a barcode's number is sent to the food database; images stay on your iPhone and aren't saved.
         NSUserNotificationUsageDescription: Sends reminders for hydration, fast transitions, and scheduled blocks.
         NSSupportsLiveActivities: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         BGTaskSchedulerPermittedIdentifiers:
           - $(TEAM_BUNDLE_PREFIX).archiveRollup
-        NSUserActivityTypes:
-          - $(TEAM_BUNDLE_PREFIX).activity.lift
-          - $(TEAM_BUNDLE_PREFIX).activity.basketball
-          - $(TEAM_BUNDLE_PREFIX).activity.swim
-          - $(TEAM_BUNDLE_PREFIX).activity.custom
-          - $(TEAM_BUNDLE_PREFIX).activity.learning
         UIBackgroundModes:
           - processing
           - fetch
@@ -202,7 +198,6 @@ targets:
       - path: PersonalOptimization/Services/AppNotifications.swift
       - path: PersonalOptimization/Services/UserCalendar.swift
       - path: PersonalOptimization/Services/DailyLogStore.swift
-      - path: PersonalOptimization/Services/HandoffService.swift
       - path: PersonalOptimization/Services/PersistenceBootstrap.swift
       - path: PersonalOptimization/AppIntents
         name: SharedAppIntents

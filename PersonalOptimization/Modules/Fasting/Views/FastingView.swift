@@ -7,7 +7,6 @@ struct FastingView: View {
     @State private var service: FastingService?
     @State private var showingBreakSheet = false
     @State private var showingManualEndSheet = false
-    @State private var loadError: String?
     @State private var actionFeedback: String?
 
     var body: some View {
@@ -24,9 +23,7 @@ struct FastingView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = loadError {
-            ContentUnavailableView("Fasting unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
-        } else if let service, let profile = profiles.first {
+        if let service, let profile = profiles.first {
             mainContent(service: service, profile: profile)
         } else {
             ProgressView()
@@ -214,12 +211,7 @@ struct FastingView: View {
     }
 
     private func loadService() async {
-        do {
-            let config = try ScheduleConfigLoader.loadCached()
-            service = FastingService(modelContext: modelContext, defaults: config.fastingDefaults)
-        } catch {
-            loadError = error.localizedDescription
-        }
+        service = FastingService(modelContext: modelContext)
     }
 
     private func format(date: Date) -> String {

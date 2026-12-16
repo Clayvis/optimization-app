@@ -4,12 +4,6 @@ import SwiftData
 enum BlockType: String, Codable, CaseIterable, Sendable {
     case transit, training, study, learning, admin, recovery, family, other
 
-    /// Family blocks represent intentionally protected time (kid drop-off,
-    /// family dinner, weekends). NotificationService treats them like quiet
-    /// hours, and the master metric doesn't fault the user for "missing" a
-    /// scheduled domain during a family block.
-    var isFamilyTime: Bool { self == .family }
-
     var displayName: String {
         switch self {
         case .transit:   return "Transit"

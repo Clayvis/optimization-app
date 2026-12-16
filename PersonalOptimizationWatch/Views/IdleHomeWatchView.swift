@@ -312,7 +312,7 @@ struct IdleHomeWatchView: View {
         do {
             let config = try ScheduleConfigLoader.load()
             hydrationService = HydrationService(modelContext: modelContext, targets: config.hydrationTargetsOz)
-            fastingService = FastingService(modelContext: modelContext, defaults: config.fastingDefaults)
+            fastingService = FastingService(modelContext: modelContext)
         } catch {
             // Stay quiet on the watch — surface bad config in iOS Diagnostics, not on the wrist.
         }
