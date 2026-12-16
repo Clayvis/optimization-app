@@ -519,8 +519,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test granola")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "The scanned food is logged on today's page")
-        for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+        // The day's list creates rows only near the viewport, so the entry may
+        // exist only after a scroll (seen on the iPhone Duo in CI).
+        _ = row.waitForExistence(timeout: 10)
+        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(row.exists, "The scanned food is logged on today's page. Screen now:\n\(app.debugDescription)")
         row.tap()
         let credit = app.staticTexts["nutrition.edit.attribution"]
         XCTAssertTrue(credit.waitForExistence(timeout: 10), "The entry detail credits Open Food Facts")
