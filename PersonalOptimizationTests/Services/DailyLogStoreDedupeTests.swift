@@ -245,4 +245,30 @@ final class DailyLogStoreDedupeTests: XCTestCase {
         XCTAssertEqual(kept.metadata(DailyLogStore.restDayKey, as: Bool.self), false)
         XCTAssertEqual(kept.metadataBlob, blobBefore)
     }
+
+    /// "Train today" on a gate rest day moves to the kept row like a Rest
+    /// day, unless the kept row rests the day.
+    func test_dedupe_keepsTheLosingRowsTrainTodayChoice() throws {
+        let cal = calendar()
+        let theDay = day(2026, 5, 4)
+        for keptRests in [false, true] {
+            let container = try InMemoryContainer.make()
+            let context = container.mainContext
+            let kept = DailyLog(date: theDay, calendar: cal)
+            kept.setMetadata(DailyLogStore.rowIDKey, value: "A-watch")
+            if keptRests { kept.setMetadata(DailyLogStore.restDayKey, value: true) }
+            let lost = DailyLog(date: theDay, calendar: cal)
+            lost.setMetadata(DailyLogStore.rowIDKey, value: "B-phone")
+            lost.setMetadata(DailyLogStore.trainAnywayKey, value: true)
+            context.insert(lost)
+            context.insert(kept)
+            try context.save()
+
+            try DailyLogStore(modelContext: context, calendar: cal).dedupe(resolvingRowsWithoutID: false)
+
+            XCTAssertNil(kept.supersededAt)
+            XCTAssertEqual(kept.metadata(DailyLogStore.trainAnywayKey, as: Bool.self), keptRests ? nil : true,
+                           "keptRests \(keptRests)")
+        }
+    }
 }

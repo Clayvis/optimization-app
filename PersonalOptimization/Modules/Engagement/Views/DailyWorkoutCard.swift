@@ -27,6 +27,8 @@ struct DailyWorkoutCard: View {
     @AppStorage("dailyWorkout.activityName") private var activityName = "Walking"
     @State private var errorMessage: String?
     @State private var recovery: RecoveryRecommendation = .normal
+    /// Why the gate chose today's verdict, shown beside "Train today".
+    @State private var recoveryReason = ""
     /// False until today's verdict has been read, so the plan request does
     /// not start with the placeholder verdict and restart when the real one
     /// arrives.
@@ -54,10 +56,10 @@ struct DailyWorkoutCard: View {
 
     private var calendar: Calendar { UserCalendar.current(modelContext: modelContext) }
     private var todayLog: DailyLog? { logs.first }
-    private var resting: Bool {
-        (todayLog?.metadata("dailyWorkout.restDay", as: Bool.self) ?? false)
-            || (profiles.first?.sickDayActiveUntil ?? .distantPast) >= now
-    }
+    private var resting: Bool { choseRest || sick }
+    /// The user's own "I need a rest day" for today.
+    private var choseRest: Bool { todayLog?.metadata(DailyLogStore.restDayKey, as: Bool.self) ?? false }
+    private var sick: Bool { (profiles.first?.sickDayActiveUntil ?? .distantPast) >= now }
     private var recommendedRest: Bool { resting || recovery == .rest }
     private var selectedGoalMinutes: Int {
         max(1, profiles.first?.metadata("dailyWorkout.goalMinutes", as: Int.self) ?? goalMinutes)
@@ -103,7 +105,10 @@ struct DailyWorkoutCard: View {
 
     var body: some View {
         let snapshot = progress
-        let coach = DailyWorkoutCoach.make(progress: snapshot, resting: recommendedRest,
+        // A workout already done today wins over a rest verdict: the card
+        // credits it instead of telling the user to rest.
+        let showRest = recommendedRest && !snapshot.trainedToday
+        let coach = DailyWorkoutCoach.make(progress: snapshot, resting: showRest,
                                            easing: recovery == .downgrade, calendar: calendar)
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             HStack(alignment: .top, spacing: Theme.Space.m) {
@@ -116,7 +121,7 @@ struct DailyWorkoutCard: View {
                 }
                 Spacer(minLength: 0)
                 if profiles.first?.mascotEnabled == true && !dynamicTypeSize.isAccessibilitySize {
-                    AnimatedMascotView(state: recommendedRest ? .recovering : CharacterStateService.shared.currentState,
+                    AnimatedMascotView(state: showRest ? .recovering : CharacterStateService.shared.currentState,
                                        variant: profiles.first?.mascotVariant ?? "ninja_male", size: 64)
                         .accessibilityHidden(true)
                 }
@@ -145,13 +150,27 @@ struct DailyWorkoutCard: View {
             if let errorMessage {
                 ErrorBanner(message: errorMessage) { self.errorMessage = nil }
             }
-            if recommendedRest {
+            if showRest {
                 Label("Rest day. Your workout rings can wait.", systemImage: "leaf.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.matcha)
-                if recovery != .rest && (profiles.first?.sickDayActiveUntil ?? .distantPast) < now {
+                if !sick && choseRest {
                     Button("Change today's plan") { saveRestDay(false) }
                         .accessibilityIdentifier("today.resumePlan")
+                } else if !sick && recovery == .rest {
+                    // The gate chose rest from Health data. Say why, and let
+                    // the user train anyway; the day then eases off.
+                    if !recoveryReason.isEmpty {
+                        Text(recoveryReason)
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("today.restReason")
+                    }
+                    Button("Train today") { trainToday() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("today.trainAnyway")
                 }
             } else if snapshot.trainedToday {
                 Label("Daily win earned · +50 XP", systemImage: "checkmark.seal.fill")
@@ -194,15 +213,7 @@ struct DailyWorkoutCard: View {
             do { try CustomActivityService(modelContext: modelContext).seedDefaultsIfNeeded() }
             catch { errorMessage = "Couldn't load activities. \(error.localizedDescription)" }
         }
-        .task(id: now) {
-            if let profile = profiles.first {
-                let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext, timezone: calendar.timeZone,
-                                                           asOf: now)
-                    .evaluateDetailed(profile: profile, asOf: now)
-                recovery = detail.hasData ? detail.recommendation : .normal
-            }
-            recoveryEvaluated = true
-        }
+        .task(id: now) { evaluateRecovery() }
         // The id is captured with the task. SwiftUI runs the tasks above
         // before the next render, so this one can start under an id that is
         // already stale (the "pending" placeholder on first appearance, or
@@ -369,9 +380,10 @@ struct DailyWorkoutCard: View {
             ring(progress: snapshot.trainedToday ? 1 : 0, tint: Theme.matcha, inset: 14)
             ring(progress: snapshot.weeklyProgress, tint: Theme.ai, inset: 28)
             VStack(spacing: 0) {
-                Image(systemName: recommendedRest ? "leaf.fill" : "bolt.fill")
-                    .foregroundStyle(recommendedRest ? Theme.matcha : Theme.kin)
-                Text(recommendedRest ? "REST" : "TODAY").font(.system(size: 8, weight: .bold))
+                let rest = recommendedRest && !snapshot.trainedToday
+                Image(systemName: rest ? "leaf.fill" : "bolt.fill")
+                    .foregroundStyle(rest ? Theme.matcha : Theme.kin)
+                Text(rest ? "REST" : "TODAY").font(.system(size: 8, weight: .bold))
             }
         }
         .accessibilityHidden(true)
@@ -453,10 +465,48 @@ struct DailyWorkoutCard: View {
         DateInterval(start: start, duration: TimeInterval(max(0, minutes)) * 60)
     }
 
+    /// Reads today's recovery verdict. Runs on appear, at midnight, and
+    /// after "Train today" (which changes the verdict).
+    private func evaluateRecovery() {
+        if let profile = profiles.first {
+            let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext, timezone: calendar.timeZone,
+                                                       asOf: now)
+                .evaluateDetailed(profile: profile, asOf: now)
+            recovery = detail.hasData ? detail.recommendation : .normal
+            recoveryReason = detail.hasData ? detail.reason : ""
+        }
+        recoveryEvaluated = true
+    }
+
+    /// "Train today" on a day the gate rested: the gate then eases the day
+    /// off instead, so today's plan is rebuilt as a lighter workout. Counted
+    /// as a recovery override so repeats can be pointed out.
+    private func trainToday() {
+        let log = DailyLogStore.forUser(modelContext: modelContext).upsert(for: now)
+        let previous = log.metadataBlob
+        log.setMetadata(DailyLogStore.restDayKey, value: false)
+        log.setMetadata(DailyLogStore.trainAnywayKey, value: true)
+        do {
+            try modelContext.save()
+        } catch {
+            log.metadataBlob = previous
+            errorMessage = "Couldn't save your plan. Please try again."
+            return
+        }
+        errorMessage = nil
+        if let profile = profiles.first {
+            RecoveryGate(modelContext: modelContext, timezone: calendar.timeZone).recordOverride(profile: profile, at: now)
+        }
+        evaluateRecovery()
+        NotificationCenter.default.post(name: .userStateChanged, object: nil)
+    }
+
     private func saveRestDay(_ resting: Bool) {
         let log = DailyLogStore.forUser(modelContext: modelContext).upsert(for: now)
         let previous = log.metadataBlob
-        log.setMetadata("dailyWorkout.restDay", value: resting)
+        log.setMetadata(DailyLogStore.restDayKey, value: resting)
+        // Choosing rest takes back an earlier "Train today".
+        if resting { log.setMetadata(DailyLogStore.trainAnywayKey, value: false) }
         do {
             try modelContext.save()
             errorMessage = nil

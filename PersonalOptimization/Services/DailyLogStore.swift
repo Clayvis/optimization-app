@@ -172,6 +172,10 @@ final class DailyLogStore {
     /// Metadata key for the user's Rest day choice (DailyWorkoutCard), the
     /// only metadata a merge carries (see `mergeMetadata`).
     static let restDayKey = "dailyWorkout.restDay"
+    /// Metadata key for the user's "Train today" choice on a day the
+    /// RecoveryGate called for rest (DailyWorkoutCard). The gate then eases
+    /// the day off instead of resting it. A merge carries it like Rest day.
+    static let trainAnywayKey = "dailyWorkout.trainAnyway"
 
     /// Field-by-field merge favoring non-nil values, summing counters, and
     /// taking the max of streak-like measurements. Covers all DailyLog
@@ -235,10 +239,18 @@ final class DailyLogStore {
     /// day. Each device dedupes on its own and CloudKit keeps the last
     /// export of the whole blob, so a rewrite here can undo a Rest day
     /// change the user makes on the other device before this one exports it.
+    /// The "Train today" choice moves the same way, unless the kept row
+    /// already answers it or rests the day.
     static func mergeMetadata(source: DailyLog, into target: DailyLog) {
-        guard source.metadata(restDayKey, as: Bool.self) == true,
-              target.metadata(restDayKey, as: Bool.self) == nil else { return }
-        target.setMetadata(restDayKey, value: true)
+        if source.metadata(restDayKey, as: Bool.self) == true,
+           target.metadata(restDayKey, as: Bool.self) == nil {
+            target.setMetadata(restDayKey, value: true)
+        }
+        if source.metadata(trainAnywayKey, as: Bool.self) == true,
+           target.metadata(trainAnywayKey, as: Bool.self) == nil,
+           target.metadata(restDayKey, as: Bool.self) != true {
+            target.setMetadata(trainAnywayKey, value: true)
+        }
     }
 
     /// Resets every measurement field on a superseded duplicate to its zero
