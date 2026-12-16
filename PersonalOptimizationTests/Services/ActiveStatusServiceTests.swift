@@ -24,6 +24,9 @@ final class ActiveStatusServiceTests: XCTestCase {
                                                   moveKcal: 312.4, asOf: at(10, 15), calendar: calendar)
         XCTAssertEqual(content.message, "Now: Lift A · Japanese 10/30 min · Guitar 0/20 min · Move 312 kcal")
         XCTAssertEqual(content.freshUntil, at(11, 0))
+        XCTAssertEqual(content.focusTitle, "Lift A")
+        XCTAssertEqual(content.focusStart, at(10, 0))
+        XCTAssertEqual(content.focusEnd, at(11, 0))
     }
 
     func test_betweenBlocksShowsNextAndTurnsStaleWhenItStarts() {
@@ -31,6 +34,9 @@ final class ActiveStatusServiceTests: XCTestCase {
                                                   moveKcal: nil, asOf: at(12, 0), calendar: calendar)
         XCTAssertEqual(content.message, "Next: Guitar at 16:00 · Japanese 0/30 min · Guitar 0/20 min")
         XCTAssertEqual(content.freshUntil, at(16, 0))
+        XCTAssertEqual(content.focusTitle, "Guitar")
+        XCTAssertEqual(content.focusStart, at(16, 0))
+        XCTAssertEqual(content.focusEnd, at(16, 20))
     }
 
     func test_practiceTargetsFollowTheUsersOwnSchedule() {
@@ -53,5 +59,6 @@ final class ActiveStatusServiceTests: XCTestCase {
                                                   moveKcal: nil, asOf: at(9, 0), calendar: calendar)
         XCTAssertNil(content.message)
         XCTAssertNil(content.freshUntil)
+        XCTAssertNil(content.focusTitle)
     }
 }

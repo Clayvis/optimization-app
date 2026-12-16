@@ -14,36 +14,127 @@ struct DailyGoalLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Protocol", systemImage: "flame.fill")
-                        .foregroundStyle(.orange)
-                        .font(.caption.weight(.bold))
+                    ZStack {
+                        DailyGoalRing(progress: context.state.progress, lineWidth: 4)
+                        VStack(spacing: 0) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.orange)
+                            Text("\(context.state.streak)")
+                                .font(.caption.weight(.bold))
+                                .monospacedDigit()
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                    .accessibilityLabel("\(context.state.streak)-day streak")
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(context.state.completedDomains)/\(context.state.totalDomains)")
-                        .font(.caption.weight(.bold))
-                        .monospacedDigit()
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text("\(context.state.completedDomains)/\(context.state.totalDomains)")
+                            .font(.headline.weight(.bold))
+                            .monospacedDigit()
+                        Text("closed")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.isStale ? "Open app to update status" : (context.state.statusMessage ?? "\(context.state.streak)-day streak"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                    IslandFocusLine(state: context.state, isStale: context.isStale)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ProgressView(value: context.state.progress)
-                        .tint(.orange)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(context.state.nudge)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        ProgressView(value: context.state.progress)
+                            .tint(.orange)
+                    }
                 }
             } compactLeading: {
-                Image(systemName: "flame.fill")
-                    .foregroundStyle(.orange)
+                ZStack {
+                    DailyGoalRing(progress: context.state.progress, lineWidth: 2.5)
+                    Image(systemName: context.state.isComplete ? "checkmark" : "flame.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.orange)
+                }
+                .frame(width: 20, height: 20)
             } compactTrailing: {
-                Text("\(context.state.completedDomains)/\(context.state.totalDomains)")
-                    .font(.caption2.weight(.bold))
-                    .monospacedDigit()
+                IslandCompactTrailing(state: context.state, isStale: context.isStale)
             } minimal: {
                 DailyGoalRing(progress: context.state.progress, lineWidth: 3)
                     .frame(width: 18, height: 18)
             }
+        }
+    }
+}
+
+/// Compact trailing slot: a live countdown when a block is under way or
+/// starts within the hour, otherwise what is left to close.
+struct IslandCompactTrailing: View {
+    let state: DailyGoalActivityAttributes.State
+    var isStale = false
+
+    var body: some View {
+        if !isStale, let countdown = state.countdown(asOf: Date()) {
+            Text(timerInterval: Date()...countdown.target, countsDown: true)
+                .font(.caption2.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(countdown.isNow ? .green : .orange)
+                .frame(maxWidth: 44)
+                .accessibilityLabel(countdown.isNow ? "\(countdown.title) under way"
+                                                    : "\(countdown.title) starts soon")
+        } else {
+            Text(state.compactLabel)
+                .font(.caption2.weight(.bold))
+                .lineLimit(1)
+                .frame(maxWidth: 52)
+        }
+    }
+}
+
+/// Expanded center: the block under way or next, with a live countdown.
+struct IslandFocusLine: View {
+    let state: DailyGoalActivityAttributes.State
+    var isStale = false
+
+    var body: some View {
+        if isStale {
+            Text("Open app to update status")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else if let title = state.focusTitle, let start = state.focusStart {
+            let now = Date()
+            if let end = state.focusEnd, start <= now, now < end {
+                HStack(spacing: 4) {
+                    Text("Now: \(title)")
+                        .lineLimit(1)
+                    Text(timerInterval: now...end, countsDown: true)
+                        .monospacedDigit()
+                        .foregroundStyle(.green)
+                        .frame(maxWidth: 56)
+                }
+                .font(.caption2)
+            } else if start > now {
+                HStack(spacing: 4) {
+                    Text("Next: \(title) in")
+                        .lineLimit(1)
+                    Text(start, style: .relative)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+                .font(.caption2)
+            } else {
+                Text(state.statusMessage ?? "\(state.streak)-day streak")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        } else {
+            Text(state.statusMessage ?? "\(state.streak)-day streak")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
     }
 }
@@ -57,8 +148,8 @@ struct LockScreenDailyGoalView: View {
             ZStack {
                 DailyGoalRing(progress: state.progress, lineWidth: 6)
                 VStack(spacing: 0) {
-                    Image(systemName: "flame.fill")
-                        .font(.caption2)
+                    Image(systemName: state.isComplete ? "checkmark" : "flame.fill")
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.orange)
                     Text("\(state.streak)")
                         .font(.headline.weight(.bold))
@@ -66,10 +157,14 @@ struct LockScreenDailyGoalView: View {
                 }
             }
             .frame(width: 56, height: 56)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(state.completedDomains) of \(state.totalDomains) closed, \(state.streak)-day streak")
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Active status")
+                Text(isStale ? "Active status" : state.nudge)
                     .font(.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Text(isStale ? "Open app to update status" : (state.statusMessage
                      ?? "\(state.completedDomains) of \(state.totalDomains) tracks closed."))
                     .font(.subheadline)
@@ -77,7 +172,21 @@ struct LockScreenDailyGoalView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            if !isStale, let countdown = state.countdown(asOf: Date(), window: 12 * 3600) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(timerInterval: Date()...countdown.target, countsDown: true)
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(countdown.isNow ? .green : .orange)
+                        .frame(maxWidth: 84, alignment: .trailing)
+                    Text(countdown.isNow ? "left" : "to start")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
         .padding()
         .widgetURL(URL(string: "personaloptimization://dojo"))

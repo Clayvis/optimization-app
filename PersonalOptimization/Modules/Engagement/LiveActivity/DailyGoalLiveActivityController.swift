@@ -75,6 +75,10 @@ final class DailyGoalLiveActivityController {
         startIfNeeded: Bool,
         statusMessage: String? = nil,
         freshUntil: Date? = nil,
+        openTracks: [String] = [],
+        focusTitle: String? = nil,
+        focusStart: Date? = nil,
+        focusEnd: Date? = nil,
         asOf: Date = Date(),
         calendar: Calendar = DailyGoalLiveActivityController.deviceCalendar()
     ) async {
@@ -84,6 +88,8 @@ final class DailyGoalLiveActivityController {
             await self?.performRefresh(completedDomains: completedDomains, totalDomains: totalDomains,
                                        streak: streak, startIfNeeded: startIfNeeded,
                                        statusMessage: statusMessage, freshUntil: freshUntil,
+                                       openTracks: openTracks, focusTitle: focusTitle,
+                                       focusStart: focusStart, focusEnd: focusEnd,
                                        asOf: asOf, calendar: calendar)
         }
         queueTail = job
@@ -131,6 +137,10 @@ final class DailyGoalLiveActivityController {
         startIfNeeded: Bool,
         statusMessage: String?,
         freshUntil: Date?,
+        openTracks: [String],
+        focusTitle: String?,
+        focusStart: Date?,
+        focusEnd: Date?,
         asOf: Date,
         calendar: Calendar
     ) async {
@@ -140,7 +150,9 @@ final class DailyGoalLiveActivityController {
         let state = DailyGoalActivityAttributes.State(
             completedDomains: completedDomains,
             totalDomains: totalDomains,
-            streak: streak, statusMessage: statusMessage, updatedAt: asOf
+            streak: streak, statusMessage: statusMessage, updatedAt: asOf,
+            openTracks: openTracks, focusTitle: focusTitle,
+            focusStart: focusStart, focusEnd: focusEnd
         )
 
         // In-memory rollover (process survived past midnight).

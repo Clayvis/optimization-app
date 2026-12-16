@@ -10,6 +10,9 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
     let streak: Int
     let completedDomains: Int
     let totalDomains: Int
+    /// Short names of today's tracks still open, in display order, so the
+    /// Dynamic Island can say what is left instead of only how many.
+    var openTracks: [String] = []
 
     var progress: Double {
         totalDomains > 0 ? Double(completedDomains) / Double(totalDomains) : 0
@@ -51,14 +54,16 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
 
         var completed = 0
         var total = 0
+        var open: [String] = []
         let fastingScheduled = FastingPlan.read(from: profile).enabled
-        for (scheduled, done) in [(workoutScheduled, workoutDone), (fastingScheduled, fastingDone), (true, hydrationDone), (true, learningDone)] {
-            if scheduled {
-                total += 1
-                if done { completed += 1 }
-            }
+        let tracks = [("Train", workoutScheduled, workoutDone), ("Fast", fastingScheduled, fastingDone),
+                      ("Water", true, hydrationDone), ("Learn", true, learningDone)]
+        for (name, scheduled, done) in tracks where scheduled {
+            total += 1
+            if done { completed += 1 } else { open.append(name) }
         }
-        return ProtocolGoalSnapshot(streak: streak, completedDomains: completed, totalDomains: total)
+        return ProtocolGoalSnapshot(streak: streak, completedDomains: completed, totalDomains: total,
+                                    openTracks: open)
     }
 
     // @MainActor because loadCached() caches in a main-actor static; the only

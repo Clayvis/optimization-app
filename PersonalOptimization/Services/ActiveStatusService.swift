@@ -14,6 +14,10 @@ struct StatusBlock: Equatable, Sendable {
 struct ActiveStatusContent: Equatable, Sendable {
     let message: String?
     let freshUntil: Date?
+    /// The block under way, else the next one, for the island's countdown.
+    var focusTitle: String? = nil
+    var focusStart: Date? = nil
+    var focusEnd: Date? = nil
 }
 
 /// The Lock Screen / Dynamic Island status that replaces habit reminders.
@@ -46,6 +50,8 @@ enum ActiveStatusService {
             completedDomains: snapshot.completedDomains, totalDomains: snapshot.totalDomains,
             streak: snapshot.streak, startIfNeeded: startIfNeeded,
             statusMessage: content.message, freshUntil: content.freshUntil,
+            openTracks: snapshot.openTracks, focusTitle: content.focusTitle,
+            focusStart: content.focusStart, focusEnd: content.focusEnd,
             asOf: asOf, calendar: calendar)
     }
 
@@ -72,12 +78,15 @@ enum ActiveStatusService {
 
         var parts: [String] = []
         var freshUntil: Date?
+        var focus: (title: String, start: Date?, end: Date?)?
         if let current = timed.first(where: { now >= $0.start && now < $0.end }) {
             parts.append("Now: \(current.block.activity)")
             freshUntil = moment(current.end)
+            focus = (current.block.activity, moment(current.start), moment(current.end))
         } else if let next = timed.first(where: { $0.start > now }) {
             parts.append("Next: \(next.block.activity) at \(next.block.startTime)")
             freshUntil = moment(next.start)
+            focus = (next.block.activity, moment(next.start), moment(next.end))
         }
 
         var modules: [LearningModule] = []
@@ -96,6 +105,7 @@ enum ActiveStatusService {
             parts.append("Move \(Int(kcal.rounded())) kcal")
         }
         return ActiveStatusContent(message: parts.isEmpty ? nil : parts.joined(separator: " · "),
-                                   freshUntil: freshUntil)
+                                   freshUntil: freshUntil, focusTitle: focus?.title,
+                                   focusStart: focus?.start, focusEnd: focus?.end)
     }
 }

@@ -17,13 +17,26 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
         public let streak: Int
         public var statusMessage: String?
         public var updatedAt: Date?
+        // Optional so an activity started by an older build still decodes.
+        /// Short names of the tracks still open today ("Train", "Water").
+        public var openTracks: [String]?
+        /// The schedule block happening now, else the next one.
+        public var focusTitle: String?
+        public var focusStart: Date?
+        public var focusEnd: Date?
 
-        public init(completedDomains: Int, totalDomains: Int, streak: Int, statusMessage: String? = nil, updatedAt: Date? = nil) {
+        public init(completedDomains: Int, totalDomains: Int, streak: Int, statusMessage: String? = nil,
+                    updatedAt: Date? = nil, openTracks: [String]? = nil, focusTitle: String? = nil,
+                    focusStart: Date? = nil, focusEnd: Date? = nil) {
             self.statusMessage = statusMessage
             self.updatedAt = updatedAt
             self.completedDomains = completedDomains
             self.totalDomains = totalDomains
             self.streak = streak
+            self.openTracks = openTracks
+            self.focusTitle = focusTitle
+            self.focusStart = focusStart
+            self.focusEnd = focusEnd
         }
 
         /// 0...1 completion fraction, guarded against a zero denominator.
@@ -33,6 +46,47 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
 
         public var isComplete: Bool {
             totalDomains > 0 && completedDomains >= totalDomains
+        }
+
+        public var remaining: Int { max(0, totalDomains - completedDomains) }
+
+        /// One line that says what is left and why it matters, for the
+        /// expanded Dynamic Island. Names the open track when only one is left.
+        public var nudge: String {
+            guard totalDomains > 0 else { return "Nothing to close today" }
+            if isComplete {
+                return streak > 0 ? "All closed. \(streak)-day streak" : "All closed today. Nice work"
+            }
+            let lastOne = remaining == 1 ? openTracks?.first : nil
+            if streak > 0 {
+                if let lastOne { return "Just \(lastOne) left to keep your \(streak)-day streak" }
+                return "\(remaining) to go to keep your \(streak)-day streak"
+            }
+            if let lastOne { return "Just \(lastOne) left to close the day" }
+            if completedDomains == 0 { return "Close one track to get rolling" }
+            return "\(completedDomains) down, \(remaining) to go"
+        }
+
+        /// A few characters for the compact Dynamic Island when no block is
+        /// close: the last open track by name, else how many are left.
+        public var compactLabel: String {
+            if isComplete { return "Done" }
+            if remaining == 1, let lastOne = openTracks?.first { return lastOne }
+            return "\(remaining) left"
+        }
+
+        /// The block worth counting down to: one under way, or one starting
+        /// within `window` (an hour in the compact island, where width is
+        /// tight). Nil otherwise.
+        public func countdown(asOf now: Date, window: TimeInterval = 3600) -> (title: String, target: Date, isNow: Bool)? {
+            guard let focusTitle else { return nil }
+            if let start = focusStart, let end = focusEnd, start <= now, now < end {
+                return (focusTitle, end, true)
+            }
+            if let start = focusStart, start > now, start.timeIntervalSince(now) <= window {
+                return (focusTitle, start, false)
+            }
+            return nil
         }
     }
 
