@@ -67,6 +67,36 @@ final class HydrationServiceTests: XCTestCase {
         XCTAssertEqual(service.dayType(for: jstDate(2026, 5, 10, 12, 0)), .rest)
     }
 
+    /// The user's own call on a day beats the schedule: Train today turns a
+    /// scheduled rest day into a training day, and I need a rest day rests a
+    /// scheduled training day. The other days keep the schedule.
+    func test_dayType_followsTheUsersChoiceForThatDay() throws {
+        let sunday = jstDate(2026, 5, 10, 12, 0)
+        let monday = jstDate(2026, 5, 4, 12, 0)
+        let tuesday = jstDate(2026, 5, 5, 12, 0)
+
+        try service.setDayChoice(.train, for: sunday)
+        try service.setDayChoice(.rest, for: monday)
+        try service.setDayChoice(.train, for: tuesday)
+
+        XCTAssertEqual(service.dayType(for: sunday), .lift)
+        XCTAssertEqual(service.dayChoice(for: sunday), .train)
+        XCTAssertEqual(service.dayType(for: monday), .rest)
+        XCTAssertEqual(service.dayTypeRange(for: monday), 110...130)
+        XCTAssertEqual(service.dayType(for: tuesday), .basketball, "Training keeps the scheduled kind")
+        XCTAssertEqual(service.scheduledDayType(for: monday), .lift)
+        XCTAssertEqual(service.dayType(for: jstDate(2026, 5, 8, 12, 0)), .lift, "Other days keep the schedule")
+
+        try service.setDayChoice(.train, for: monday)
+        XCTAssertEqual(service.dayType(for: monday), .lift, "Each choice replaces the other")
+    }
+
+    func test_dayLabel_namesTheUsersChoice() {
+        XCTAssertEqual(HydrationView.dayLabel(.lift, choice: .train), "TRAINING DAY")
+        XCTAssertEqual(HydrationView.dayLabel(.lift, choice: .rest), "REST DAY")
+        XCTAssertEqual(HydrationView.dayLabel(.rest), "REST DAY")
+    }
+
     // MARK: - targetRange
 
     func test_targetRange_lift_140to160() {
