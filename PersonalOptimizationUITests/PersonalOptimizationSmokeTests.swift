@@ -705,11 +705,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "Field exists")
         for _ in 0..<10 where !field.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.45))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.33)),
-                       withVelocity: .slow,
-                       thenHoldForDuration: 0.4)
+            dragForm(from: 0.45, to: 0.33, besides: field, in: app)
         }
         XCTAssertTrue(field.isHittable, "Field scrolled into view")
         for _ in 0..<3 {
@@ -734,16 +730,42 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             return keyboard.exists && element.frame.midY > keyboard.frame.minY - 8
         }
         // Short-circuit order matters: frame and isHittable need an existing element.
-        for _ in 0..<10 where !element.waitForExistence(timeout: 1) || !element.isHittable || covered() {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.45))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.25)),
-                       withVelocity: .slow,
-                       thenHoldForDuration: 0.4)
+        // A plain exists check: a failed waitForExistence also captures three
+        // full UI snapshots for its debug description, and those piled up until
+        // a snapshot timed out on the Duo.
+        _ = element.waitForExistence(timeout: 2)
+        for _ in 0..<10 where !element.exists || !element.isHittable || covered() {
+            let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            dragForm(from: 0.45, to: 0.25, besides: element.exists ? element : focused, in: app)
         }
         XCTAssertTrue(element.exists, "Control exists")
         XCTAssertTrue(element.isHittable && !covered(), "Control is clear of the keyboard")
         element.tap()
+    }
+
+    /// One slow drag up the form, from `from` to `to` of the window's height,
+    /// ending with a hold so no momentum remains. It starts just left of
+    /// `anchor` (a field or control in the form, on the label side or in the
+    /// row margin, never inside a text field), so it lands in the form even
+    /// when the form is a sheet centered on the Duo's wide inner display. A
+    /// fixed spot near the window's left edge fell outside such a sheet and
+    /// scrolled nothing. Without an anchor it uses that left-edge spot.
+    private func dragForm(from: CGFloat, to: CGFloat, besides anchor: XCUIElement, in app: XCUIApplication) {
+        let window = app.frame
+        var x = window.width * 0.12
+        if anchor.exists {
+            let frame = anchor.frame
+            // At least 24 points in, clear of the screen-edge back gesture.
+            if frame.minX.isFinite, frame.minX - 12 - window.minX >= 24 {
+                x = frame.minX - 12 - window.minX
+            }
+        }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: x, dy: window.height * from))
+            .press(forDuration: 0.05,
+                   thenDragTo: origin.withOffset(CGVector(dx: x, dy: window.height * to)),
+                   withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
     }
 }
 
