@@ -90,14 +90,16 @@ struct TodayView: View {
                         .adaptiveColumn(.trailing, order: nutritionLeads ? 0 : 2)
                     DailyWorkoutCard(now: now)
                         .adaptiveColumn(.leading, order: 1)
-                    healthSection
+                    WatchReadingsCard(now: now)
                         .adaptiveColumn(.trailing, order: 3)
+                    healthSection
+                        .adaptiveColumn(.trailing, order: 4)
                     planSection
-                        .adaptiveColumn(.leading, order: 4)
+                        .adaptiveColumn(.leading, order: 5)
                     insightsSection
-                        .adaptiveColumn(.trailing, order: 5)
-                    graceBannerView
                         .adaptiveColumn(.trailing, order: 6)
+                    graceBannerView
+                        .adaptiveColumn(.trailing, order: 7)
                 }
                 .padding(.horizontal, Theme.Space.l)
                 .padding(.vertical, Theme.Space.s)

@@ -122,6 +122,160 @@ struct RecoveryCard: View {
     }
 }
 
+// MARK: - Watch readings
+
+/// One day's Apple Watch readings, copied out of its DailyLog so the
+/// comparison below is plain values.
+struct WatchDay: Equatable, Sendable {
+    var hrv: Double?
+    var restingHR: Int?
+    var sleepHours: Double?
+    var respiratoryRate: Double?
+    var oxygenPercent: Double?
+    var wristTemperatureC: Double?
+    var steps: Int?
+    var daylightMinutes: Int?
+
+    init(hrv: Double? = nil, restingHR: Int? = nil, sleepHours: Double? = nil,
+         respiratoryRate: Double? = nil, oxygenPercent: Double? = nil,
+         wristTemperatureC: Double? = nil, steps: Int? = nil, daylightMinutes: Int? = nil) {
+        self.hrv = hrv
+        self.restingHR = restingHR
+        self.sleepHours = sleepHours
+        self.respiratoryRate = respiratoryRate
+        self.oxygenPercent = oxygenPercent
+        self.wristTemperatureC = wristTemperatureC
+        self.steps = steps
+        self.daylightMinutes = daylightMinutes
+    }
+
+    init(log: DailyLog) {
+        self.init(hrv: log.hrvRmssd, restingHR: log.restingHR, sleepHours: log.sleepHours,
+                  respiratoryRate: log.respiratoryRate, oxygenPercent: log.oxygenSaturationPercent,
+                  wristTemperatureC: log.wristTemperatureCelsius, steps: log.stepCount,
+                  daylightMinutes: log.timeInDaylightMinutes)
+    }
+}
+
+/// One tile: today's value and, when there is one, the 7-day average.
+struct WatchReading: Identifiable, Equatable, Sendable {
+    var id: String { label }
+    let label: String
+    let value: String
+    let comparison: String?
+}
+
+enum WatchReadings {
+    /// Today's readings in a fixed order, each beside the average of the
+    /// earlier days that have one. A reading missing today is left out.
+    /// Wrist temperature shows only as a change from the average, the way
+    /// Health shows it.
+    static func make(today: WatchDay, history: [WatchDay]) -> [WatchReading] {
+        var readings: [WatchReading] = []
+        func add(_ label: String, _ value: Double?, _ past: [Double], _ format: (Double) -> String) {
+            guard let value else { return }
+            readings.append(WatchReading(label: label, value: format(value),
+                                         comparison: mean(past).map { "7-day avg \(format($0))" }))
+        }
+        add("HRV", today.hrv, history.compactMap(\.hrv)) { "\(Int($0.rounded())) ms" }
+        add("Resting heart rate", today.restingHR.map(Double.init), history.compactMap(\.restingHR).map(Double.init)) {
+            "\(Int($0.rounded())) bpm"
+        }
+        add("Sleep", today.sleepHours, history.compactMap(\.sleepHours), sleepText)
+        add("Respiratory rate", today.respiratoryRate, history.compactMap(\.respiratoryRate)) {
+            String(format: "%.1f br/min", $0)
+        }
+        add("Blood oxygen", today.oxygenPercent, history.compactMap(\.oxygenPercent)) { "\(Int($0.rounded()))%" }
+        if let temp = today.wristTemperatureC, let average = mean(history.compactMap(\.wristTemperatureC)) {
+            let changeF = (temp - average) * 9 / 5
+            readings.append(WatchReading(label: "Wrist temperature",
+                                         value: String(format: "%+.1f°F", changeF),
+                                         comparison: "vs your 7-day avg"))
+        }
+        add("Steps", today.steps.map(Double.init), history.compactMap(\.steps).map(Double.init)) {
+            Int($0.rounded()).formatted()
+        }
+        add("Daylight", today.daylightMinutes.map(Double.init), history.compactMap(\.daylightMinutes).map(Double.init)) {
+            "\(Int($0.rounded())) min"
+        }
+        return readings
+    }
+
+    static func sleepText(_ hours: Double) -> String {
+        let minutes = Int((hours * 60).rounded())
+        return "\(minutes / 60)h \(minutes % 60)m"
+    }
+
+    private static func mean(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+    }
+}
+
+/// Today's Apple Watch readings beside their 7-day averages, on Today, so
+/// they don't need Health to read. Renders nothing until Health has synced
+/// at least one of them for today.
+@MainActor
+struct WatchReadingsCard: View {
+    @Query private var logs: [DailyLog]
+    let now: Date
+
+    init(now: Date) {
+        self.now = now
+        let day = Calendar.current.startOfDay(for: now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? now
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: day) ?? day
+        _logs = Query(filter: #Predicate<DailyLog> { $0.date >= weekAgo && $0.date < tomorrow && $0.supersededAt == nil },
+                      sort: \DailyLog.date)
+    }
+
+    private var readings: [WatchReading] {
+        let calendar = Calendar.current
+        let today = logs.last { calendar.isDate($0.date, inSameDayAs: now) }
+        guard let today else { return [] }
+        let history = logs.filter { !calendar.isDate($0.date, inSameDayAs: now) }.map(WatchDay.init(log:))
+        return WatchReadings.make(today: WatchDay(log: today), history: history)
+    }
+
+    var body: some View {
+        let items = readings
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                SectionEyebrow(title: "FROM YOUR WATCH", tint: Theme.kurenai)
+                Text("Today, next to your last 7 days.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading),
+                                    GridItem(.flexible(), alignment: .topLeading)],
+                          alignment: .leading, spacing: Theme.Space.m) {
+                    ForEach(items) { tile($0) }
+                }
+            }
+            .padding(Theme.Space.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dojoCardSurface()
+            .accessibilityIdentifier("today.watchReadings")
+        }
+    }
+
+    private func tile(_ reading: WatchReading) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(reading.label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+            Text(reading.value)
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+            if let comparison = reading.comparison {
+                Text(comparison)
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 #Preview {
     // swiftlint:disable force_try
     let container = try! ModelContainer(

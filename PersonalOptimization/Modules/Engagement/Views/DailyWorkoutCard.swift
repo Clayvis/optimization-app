@@ -150,10 +150,20 @@ struct DailyWorkoutCard: View {
             if let errorMessage {
                 ErrorBanner(message: errorMessage) { self.errorMessage = nil }
             }
+            if !snapshot.trainedToday && !sick && snapshot.movementMinutes >= snapshot.goalMinutes {
+                countMovement(snapshot)
+            }
             if showRest {
-                Label("Rest day. Your workout rings can wait.", systemImage: "leaf.fill")
+                // Health may already show plenty of exercise on a day the gate
+                // calls for rest; say so instead of "rest" alone.
+                let movedEnough = !choseRest && !sick && snapshot.movementMinutes >= snapshot.goalMinutes
+                Label(movedEnough
+                      ? "You've moved \(snapshot.movementMinutes) min today. Go easy for the rest of the day."
+                      : "Rest day. Your workout rings can wait.",
+                      systemImage: "leaf.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.matcha)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !sick {
                     // A rest the user chose, or one the gate chose from
                     // Health data (say why). Either way the user can train;
@@ -185,13 +195,22 @@ struct DailyWorkoutCard: View {
 
             DisclosureGroup("How your progress works") {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    Text("Exercise uses Apple Health exercise minutes or your saved session time, whichever is higher. Workout closes after a recorded session. Week counts distinct workout days, Monday to Sunday.")
+                    Text("Exercise uses Apple Health exercise minutes or your saved session time, whichever is higher. Workout closes after a recorded session, from this app or a workout saved to Health. Exercise minutes alone don't count as a workout until you count them on this card. Week counts distinct workout days, Monday to Sunday.")
                     Text("Earn 50 XP per workout day and a new level every 250 XP. Rest and missed days never remove XP. Health workouts receive credit when they sync; you don't need to log them again.")
-                    Picker("Weekly workout days", selection: Binding(
-                        get: { selectedWeeklyGoal }, set: { saveGoalPreference("dailyWorkout.weeklyGoal", value: $0) }
-                    )) {
-                        ForEach(1...7, id: \.self) { Text("\($0) days").tag($0) }
+                    // The picker's own label hides in a menu, so the row names it.
+                    HStack {
+                        Text("Weekly goal")
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer(minLength: Theme.Space.s)
+                        Picker("Weekly goal", selection: Binding(
+                            get: { selectedWeeklyGoal }, set: { saveGoalPreference("dailyWorkout.weeklyGoal", value: $0) }
+                        )) {
+                            ForEach(1...7, id: \.self) { Text(Self.daysText($0)).tag($0) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("today.weeklyGoal")
                     }
+                    Text("How many workout days a week you're aiming for. The Week ring fills when you reach it.")
                 }
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
@@ -220,6 +239,11 @@ struct DailyWorkoutCard: View {
         // yesterday's verdict at midnight). It then returns at once, and the
         // restart under the current id makes the only coach request.
         .task(id: planTaskID) { [id = planTaskID] in await ensurePlan(id: id, snapshot: snapshot) }
+    }
+
+    /// "1 day", "3 days".
+    nonisolated static func daysText(_ count: Int) -> String {
+        count == 1 ? "1 day" : "\(count) days"
     }
 
     // MARK: - Today's plan
@@ -411,8 +435,8 @@ struct DailyWorkoutCard: View {
                 Text("Health updated \(synced, style: .relative) ago")
                     .font(.caption2).foregroundStyle(.secondary)
             }
-            legend("Workout", value: snapshot.trainedToday ? "Done today" : "One session", tint: Theme.matcha)
-            legend("Week", value: "\(snapshot.daysThisWeek)/\(snapshot.weeklyGoal) days", tint: Theme.ai)
+            legend("Workout", value: snapshot.trainedToday ? "Done today" : "None recorded yet", tint: Theme.matcha)
+            legend("Week", value: "\(snapshot.daysThisWeek) of \(Self.daysText(snapshot.weeklyGoal))", tint: Theme.ai)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -499,6 +523,44 @@ struct DailyWorkoutCard: View {
             RecoveryGate(modelContext: modelContext, timezone: calendar.timeZone).recordOverride(profile: profile, at: now)
         }
         evaluateRecovery()
+        NotificationCenter.default.post(name: .userStateChanged, object: nil)
+    }
+
+    /// A watch can log plenty of exercise minutes with no workout saved, for
+    /// example when its workout detection goes unanswered. Those minutes fill
+    /// only the Exercise ring, so this offers to count the day as a workout.
+    private func countMovement(_ snapshot: DailyWorkoutProgress) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Button("Count today's \(snapshot.movementMinutes) min as a workout", systemImage: "figure.run") {
+                countMovementAsWorkout()
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("today.countMovement")
+            Text("Your watch logged exercise but no workout. This adds today to your week.")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Credits today as a workout day from Health exercise minutes. Nothing
+    /// goes to Health, which already holds those minutes.
+    private func countMovementAsWorkout() {
+        guard !progress.trainedToday else { return }
+        let day = calendar.startOfDay(for: now)
+        do {
+            try modelContext.transaction {
+                modelContext.insert(WorkoutEvent(date: day, completed: true, source: .custom))
+                modelContext.insert(CompletionHistory(domain: .workout, timestamp: now))
+            }
+        } catch {
+            modelContext.rollback()
+            errorMessage = "Couldn't count your workout. Please try again."
+            return
+        }
+        errorMessage = nil
+        NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
         NotificationCenter.default.post(name: .userStateChanged, object: nil)
     }
 
