@@ -112,7 +112,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<4 where !finish.isHittable { app.swipeUp() }
         finish.tap()
         XCTAssertTrue(app.staticTexts["Daily win earned · +50 XP"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["today.resumePlan"].exists, "Starting a workout must not also select rest")
+        XCTAssertFalse(app.buttons["today.trainAnyway"].exists, "Starting a workout must not also select rest")
         tab("Dojo", in: app).tap()
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Daily win")
@@ -182,13 +182,18 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(rest.waitForExistence(timeout: 15))
         for _ in 0..<4 where !rest.isHittable { app.swipeUp() }
         rest.tap()
-        XCTAssertTrue(app.buttons["today.resumePlan"].waitForExistence(timeout: 10))
+        let train = app.buttons["today.trainAnyway"]
+        XCTAssertTrue(train.waitForExistence(timeout: 10), "A rest day offers Train today")
         XCTAssertFalse(app.buttons["customActivity.finish"].exists)
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
         tab("Dojo", in: app).tap()
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Recovery day")
+        tab("Today", in: app).tap()
+        for _ in 0..<4 where !(train.exists && train.isHittable) { app.swipeUp() }
+        train.tap()
+        XCTAssertTrue(rest.waitForExistence(timeout: 10), "Train today turns the rest day back into a training day")
     }
 
     func testMascotPreviewsDoNotChangeLiveStateOrEarnWorkoutCredit() {

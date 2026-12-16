@@ -154,13 +154,11 @@ struct DailyWorkoutCard: View {
                 Label("Rest day. Your workout rings can wait.", systemImage: "leaf.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.matcha)
-                if !sick && choseRest {
-                    Button("Change today's plan") { saveRestDay(false) }
-                        .accessibilityIdentifier("today.resumePlan")
-                } else if !sick && recovery == .rest {
-                    // The gate chose rest from Health data. Say why, and let
-                    // the user train anyway; the day then eases off.
-                    if !recoveryReason.isEmpty {
+                if !sick {
+                    // A rest the user chose, or one the gate chose from
+                    // Health data (say why). Either way the user can train;
+                    // a gate rest day then eases off.
+                    if !choseRest && recovery == .rest && !recoveryReason.isEmpty {
                         Text(recoveryReason)
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
@@ -214,6 +212,8 @@ struct DailyWorkoutCard: View {
             catch { errorMessage = "Couldn't load activities. \(error.localizedDescription)" }
         }
         .task(id: now) { evaluateRecovery() }
+        // A choice made on another tab (Hydration) changes the gate's verdict.
+        .onChange(of: DailyLogStore.dayChoice(todayLog)) { evaluateRecovery() }
         // The id is captured with the task. SwiftUI runs the tasks above
         // before the next render, so this one can start under an id that is
         // already stale (the "pending" placeholder on first appearance, or
@@ -367,7 +367,7 @@ struct DailyWorkoutCard: View {
             } else {
                 NavigationLink("Choose a workout") { TrainingHubView(embedded: true) }
             }
-            Button("I need a rest day") { saveRestDay(true) }
+            Button("I need a rest day") { saveRestDay() }
                 .font(.subheadline)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("today.restDay")
@@ -478,14 +478,15 @@ struct DailyWorkoutCard: View {
         recoveryEvaluated = true
     }
 
-    /// "Train today" on a day the gate rested: the gate then eases the day
-    /// off instead, so today's plan is rebuilt as a lighter workout. Counted
-    /// as a recovery override so repeats can be pointed out.
+    /// "Train today" on a rest day, the user's or the gate's. A gate rest
+    /// day then eases off instead, so today's plan is rebuilt as a lighter
+    /// workout, and that is counted as a recovery override so repeats can be
+    /// pointed out.
     private func trainToday() {
+        let overridesGate = recovery == .rest
         let log = DailyLogStore.forUser(modelContext: modelContext).upsert(for: now)
         let previous = log.metadataBlob
-        log.setMetadata(DailyLogStore.restDayKey, value: false)
-        log.setMetadata(DailyLogStore.trainAnywayKey, value: true)
+        DailyLogStore.setDayChoice(.train, on: log)
         do {
             try modelContext.save()
         } catch {
@@ -494,19 +495,18 @@ struct DailyWorkoutCard: View {
             return
         }
         errorMessage = nil
-        if let profile = profiles.first {
+        if overridesGate, let profile = profiles.first {
             RecoveryGate(modelContext: modelContext, timezone: calendar.timeZone).recordOverride(profile: profile, at: now)
         }
         evaluateRecovery()
         NotificationCenter.default.post(name: .userStateChanged, object: nil)
     }
 
-    private func saveRestDay(_ resting: Bool) {
+    /// "I need a rest day": rests today and takes back an earlier "Train today".
+    private func saveRestDay() {
         let log = DailyLogStore.forUser(modelContext: modelContext).upsert(for: now)
         let previous = log.metadataBlob
-        log.setMetadata(DailyLogStore.restDayKey, value: resting)
-        // Choosing rest takes back an earlier "Train today".
-        if resting { log.setMetadata(DailyLogStore.trainAnywayKey, value: false) }
+        DailyLogStore.setDayChoice(.rest, on: log)
         do {
             try modelContext.save()
             errorMessage = nil

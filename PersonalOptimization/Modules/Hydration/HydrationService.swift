@@ -39,9 +39,40 @@ final class HydrationService {
                                 targets: targets)
     }
 
-    /// Resolves the day-type for `date`. Priority: basketball > swim > lift > rest.
-    /// Falls back to .rest if no explicit appliesTo match.
+    /// The day-type for `date`: the user's own choice for that day first
+    /// ("I need a rest day" rests it, "Train today" turns a scheduled rest
+    /// day into a training day), else the schedule.
     func dayType(for date: Date) -> DayType {
+        let scheduled = scheduledDayType(for: date)
+        switch DailyLogStore.dayChoice(existingLog(for: date)) {
+        case .rest?: return .rest
+        case .train?: return scheduled == .rest ? .lift : scheduled
+        case nil: return scheduled
+        }
+    }
+
+    /// The user's choice saved for the day of `date`, if any.
+    func dayChoice(for date: Date) -> DailyLogStore.DayChoice? {
+        DailyLogStore.dayChoice(existingLog(for: date))
+    }
+
+    /// Saves the user's rest-or-train choice for the day of `date`.
+    /// - Throws: SwiftData save errors (the change is rolled back).
+    func setDayChoice(_ choice: DailyLogStore.DayChoice, for date: Date) throws {
+        let log = upsertDailyLog(for: date)
+        let previous = log.metadataBlob
+        DailyLogStore.setDayChoice(choice, on: log)
+        do {
+            try modelContext.save()
+        } catch {
+            log.metadataBlob = previous
+            throw error
+        }
+    }
+
+    /// The weekday's type from the schedule. Priority: basketball > swim >
+    /// lift > rest. Falls back to .rest if no explicit appliesTo match.
+    func scheduledDayType(for date: Date) -> DayType {
         let weekday = isoWeekday(for: date)
         if targets.basketball.appliesTo.contains(weekday) { return .basketball }
         if targets.swim.appliesTo.contains(weekday) { return .swim }

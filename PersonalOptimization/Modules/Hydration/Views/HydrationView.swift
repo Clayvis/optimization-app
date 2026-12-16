@@ -80,6 +80,7 @@ struct HydrationView: View {
     private func mainContent(service: HydrationService) -> some View {
         let now = Date()
         let dayType = service.dayType(for: now)
+        let choice = service.dayChoice(for: now)
         let trainingOz = service.trainingAdjustmentOz(for: now)
         let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
         let trainingNote = HydrationRules.trainingNote(
@@ -96,8 +97,8 @@ struct HydrationView: View {
                     ErrorBanner(message: actionError) { self.actionError = nil }
                 }
 
-                progressCard(intake: intake, target: target, dayType: dayType, trainingNote: trainingNote,
-                             electrolytes: electrolytes)
+                progressCard(service: service, intake: intake, target: target, dayType: dayType, choice: choice,
+                             trainingNote: trainingNote, electrolytes: electrolytes)
 
                 paceCard(intake: intake, target: target, now: now)
 
@@ -116,13 +117,24 @@ struct HydrationView: View {
     }
 
     @ViewBuilder
-    private func progressCard(intake: Double, target: ClosedRange<Double>, dayType: DayType,
+    private func progressCard(service: HydrationService, intake: Double, target: ClosedRange<Double>,
+                              dayType: DayType, choice: DailyLogStore.DayChoice?,
                               trainingNote: String?, electrolytes: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(Self.dayLabel(dayType))
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("hydration.dayType")
+            // The day type is the user's to change: rest a scheduled
+            // training day, or train on a scheduled rest day.
+            Menu {
+                Button("Training day", systemImage: "figure.strengthtraining.traditional") {
+                    saveDayChoice(.train, service: service)
+                }
+                Button("Rest day", systemImage: "leaf") { saveDayChoice(.rest, service: service) }
+            } label: {
+                Label(Self.dayLabel(dayType, choice: choice), systemImage: "chevron.up.chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Today is \(Self.dayLabel(dayType, choice: choice).lowercased()). Change")
+            .accessibilityIdentifier("hydration.dayType")
 
             HStack(alignment: .lastTextBaseline) {
                 Text("\(Int(intake))")
@@ -382,9 +394,26 @@ struct HydrationView: View {
         }
     }
 
-    /// The header over today's total: the day type from the user's own
-    /// schedule (HydrationTargetsOz.followingSchedule).
-    static func dayLabel(_ type: DayType) -> String {
+    /// Saves today's rest-or-train choice; Today's workout card follows it.
+    private func saveDayChoice(_ choice: DailyLogStore.DayChoice, service: HydrationService) {
+        do {
+            try service.setDayChoice(choice, for: Date())
+            actionError = nil
+            refreshTrigger += 1
+            NotificationCenter.default.post(name: .userStateChanged, object: nil)
+        } catch {
+            actionError = "Couldn't save today's choice. \(error.localizedDescription)"
+        }
+    }
+
+    /// The header over today's total: the user's own choice for today, else
+    /// the day type from their schedule (HydrationTargetsOz.followingSchedule).
+    static func dayLabel(_ type: DayType, choice: DailyLogStore.DayChoice? = nil) -> String {
+        switch choice {
+        case .rest?: return "REST DAY"
+        case .train?: return "TRAINING DAY"
+        case nil: break
+        }
         switch type {
         case .rest: return "REST DAY"
         case .lift: return "TRAINING ON YOUR SCHEDULE"

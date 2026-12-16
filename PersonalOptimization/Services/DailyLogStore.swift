@@ -172,10 +172,28 @@ final class DailyLogStore {
     /// Metadata key for the user's Rest day choice (DailyWorkoutCard), the
     /// only metadata a merge carries (see `mergeMetadata`).
     static let restDayKey = "dailyWorkout.restDay"
-    /// Metadata key for the user's "Train today" choice on a day the
-    /// RecoveryGate called for rest (DailyWorkoutCard). The gate then eases
-    /// the day off instead of resting it. A merge carries it like Rest day.
+    /// Metadata key for the user's "Train today" choice (DailyWorkoutCard,
+    /// Hydration). A rest verdict from the RecoveryGate then eases the day
+    /// off instead of resting it, and a scheduled rest day counts as a
+    /// training day for hydration. A merge carries it like Rest day.
     static let trainAnywayKey = "dailyWorkout.trainAnyway"
+
+    /// The user's own call on a day: rest it or train it. Nil leaves the day
+    /// to the schedule and the RecoveryGate.
+    enum DayChoice: Equatable, Sendable { case rest, train }
+
+    /// The choice saved on `log`, if any. Rest wins if both are set.
+    static func dayChoice(_ log: DailyLog?) -> DayChoice? {
+        if log?.metadata(restDayKey, as: Bool.self) == true { return .rest }
+        if log?.metadata(trainAnywayKey, as: Bool.self) == true { return .train }
+        return nil
+    }
+
+    /// Writes `choice` on `log` (not saved). Each choice clears the other.
+    static func setDayChoice(_ choice: DayChoice, on log: DailyLog) {
+        log.setMetadata(restDayKey, value: choice == .rest)
+        log.setMetadata(trainAnywayKey, value: choice == .train)
+    }
 
     /// Field-by-field merge favoring non-nil values, summing counters, and
     /// taking the max of streak-like measurements. Covers all DailyLog
