@@ -26,7 +26,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(app.navigationBars["The Dojo"].waitForExistence(timeout: 10))
         openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
@@ -41,7 +41,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
@@ -68,7 +68,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
         app.launch()
         XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
         // The form creates rows only near the viewport; Save sits near the end.
@@ -87,7 +87,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testQuickWaterLogShowsConfirmation() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Water", in: app).tap()
+        tapTab("Water", in: app)
         let quickLog = app.buttons["hydration.quick.8"]
         XCTAssertTrue(quickLog.waitForExistence(timeout: 15))
         quickLog.tap()
@@ -104,16 +104,16 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         start.tap()
         let finish = app.buttons["customActivity.finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10), "The Today action starts the timer directly")
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Training", "The mascot stays live after leaving Today")
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         for _ in 0..<4 where !finish.isHittable { app.swipeUp() }
         finish.tap()
         XCTAssertTrue(app.staticTexts["Daily win earned · +50 XP"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["today.trainAnyway"].exists, "Starting a workout must not also select rest")
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Daily win")
     }
@@ -186,11 +186,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(train.waitForExistence(timeout: 10), "A rest day offers Train today")
         XCTAssertFalse(app.buttons["customActivity.finish"].exists)
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Recovery day")
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         for _ in 0..<4 where !(train.exists && train.isHittable) { app.swipeUp() }
         train.tap()
         XCTAssertTrue(rest.waitForExistence(timeout: 10), "Train today turns the rest day back into a training day")
@@ -199,7 +199,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testMascotPreviewsDoNotChangeLiveStateOrEarnWorkoutCredit() {
         continueAfterFailure = false
         let app = launchApp(mascot: true)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         let originalState = companion.label
@@ -216,7 +216,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         goBack(in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, originalState)
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         XCTAssertTrue(app.buttons["today.startWorkout"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
     }
@@ -275,14 +275,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         XCTAssertEqual(start.label, "Start 20-min walking")
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
     }
 
     func testInBodyManualScanPersistsAndShowsMuscleEstimate() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -320,7 +320,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-inbody-photo"]
         app.launch()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -344,7 +344,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func test_newWorkoutBuildsAsYouGoAndBecomesTheRepeatTile() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let newWorkout = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New workout")).firstMatch
         XCTAssertTrue(newWorkout.waitForExistence(timeout: 15))
         for _ in 0..<4 where !newWorkout.isHittable { app.swipeUp() }
@@ -481,7 +481,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-suggested-lift"]
         app.launch()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let review = app.buttons["Review"]
         XCTAssertTrue(review.waitForExistence(timeout: 15), "The suggestion card offers Review")
         for _ in 0..<3 where !review.isHittable { app.swipeUp() }
@@ -652,6 +652,15 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let predicate = tabSymbols[name].map { NSPredicate(format: "label == %@ AND identifier == %@", name, $0) }
             ?? NSPredicate(format: "label == %@", name)
         return app.buttons.matching(predicate).firstMatch
+    }
+
+    /// Taps a tab once it can take the tap. Right after launch, or after a push,
+    /// a slow runner can still be drawing the tab bar (or the Duo's top tabs),
+    /// and a bare tap() looks for the button only briefly before failing.
+    private func tapTab(_ name: String, in app: XCUIApplication) {
+        let button = tab(name, in: app)
+        XCTAssertTrue(waitUntilHittable(button, timeout: 20), "The \(name) tab is showing")
+        button.tap()
     }
 
     /// Taps a navigation bar button that a narrow bar may move into its "More"

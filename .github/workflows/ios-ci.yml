@@ -75,13 +75,35 @@ jobs:
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen generate
 
+      # Boot the simulator and wait until it has finished booting, so the tests
+      # start on a settled device, and mark the keyboard's one-time "Speed up
+      # your typing" tip as already shown. The tip covers the keyboard until
+      # dismissed, and the tests' check for it is one more UI query per field.
+      - name: Boot simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          name, runtime = sys.argv[1], "iOS-27-2"
+          for key, devices in json.load(sys.stdin)["devices"].items():
+              if key.endswith(runtime):
+                  for d in devices:
+                      if d["name"] == name:
+                          print(d["udid"]); sys.exit(0)
+          sys.exit("No available " + name + " on iOS 27.2")
+          ' "${{ matrix.device }}")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+
       - name: Build and run unit and UI smoke tests
         run: |
           set -o pipefail
           xcodebuild test \
             -project PersonalOptimization.xcodeproj \
             -scheme PersonalOptimization \
-            -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=27.2" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/PersonalOptimization.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
