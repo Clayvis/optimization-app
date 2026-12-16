@@ -51,7 +51,8 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
 
         var completed = 0
         var total = 0
-        for (scheduled, done) in [(workoutScheduled, workoutDone), (true, fastingDone), (true, hydrationDone), (true, learningDone)] {
+        let fastingScheduled = FastingPlan.read(from: profile).enabled
+        for (scheduled, done) in [(workoutScheduled, workoutDone), (fastingScheduled, fastingDone), (true, hydrationDone), (true, learningDone)] {
             if scheduled {
                 total += 1
                 if done { completed += 1 }
@@ -67,6 +68,7 @@ struct ProtocolGoalSnapshot: Sendable, Equatable {
         // try? justified - bundled resource; on failure ProtocolRules falls
         // back to the 64oz floor so the surface renders rather than breaking.
         let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+            .followingSchedule(modelContext: modelContext)
         // Raised by the day's recorded training, like every other surface.
         return ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: calendar,
                                                 modelContext: modelContext)

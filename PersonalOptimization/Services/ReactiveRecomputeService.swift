@@ -82,7 +82,7 @@ final class ReactiveRecomputeService {
         // Recompute every streak domain so a foreground log, or a late-arriving
         // HK workout / sleep / weight sample, updates the persistent counter the
         // UI reads from.
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
         let streakService = StreakService(
             modelContext: context,
             hydrationTargets: targets

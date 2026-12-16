@@ -25,6 +25,131 @@ enum FastingError: LocalizedError {
     }
 }
 
+/// The user's fasting plan: whether they fast, when the fast starts, how
+/// long it runs, and whether they ever train while fasted. Kept in profile
+/// metadata (synced with the profile, no schema change). A profile from
+/// before the plan existed reads its start and end hours from Settings'
+/// old fasting window, with fasting on and fasted training not asked yet.
+struct FastingPlan: Sendable, Equatable {
+    var enabled: Bool
+    /// Minutes after midnight the fast starts (half-hour steps).
+    var startMinute: Int
+    /// How long the fast runs, in minutes (1 to 23 hours).
+    var lengthMinutes: Int
+    /// Whether the user ever trains during the fast. Nil until asked.
+    var trainsFasted: Bool?
+
+    static let enabledKey = "fasting.enabled"
+    static let startMinuteKey = "fasting.startMinute"
+    static let lengthMinutesKey = "fasting.lengthMinutes"
+    static let trainsFastedKey = "fasting.trainsFasted"
+
+    /// The lengths offered as one tap, in hours (14:10, 16:8, 18:6, 20:4).
+    static let presetHours = [14, 16, 18, 20]
+    static let minLengthMinutes = 60
+    static let maxLengthMinutes = 23 * 60
+    static let defaultPlan = FastingPlan(enabled: true, startMinute: 20 * 60, lengthMinutes: 16 * 60, trainsFasted: false)
+
+    init(enabled: Bool, startMinute: Int, lengthMinutes: Int, trainsFasted: Bool?) {
+        self.enabled = enabled
+        self.startMinute = ((startMinute % 1440) + 1440) % 1440
+        self.lengthMinutes = min(max(lengthMinutes, Self.minLengthMinutes), Self.maxLengthMinutes)
+        self.trainsFasted = trainsFasted
+    }
+
+    /// Minutes after midnight the fast ends (the eating window opens).
+    var endMinute: Int { (startMinute + lengthMinutes) % 1440 }
+    var eatingMinutes: Int { 1440 - lengthMinutes }
+
+    /// "16:8" for a whole-hour plan, else "16.5 h".
+    var ratioText: String {
+        if lengthMinutes % 60 == 0 { return "\(lengthMinutes / 60):\(eatingMinutes / 60)" }
+        return String(format: "%.1f h", Double(lengthMinutes) / 60)
+    }
+
+    /// "16 hours" or "16.5 hours".
+    var lengthText: String {
+        lengthMinutes % 60 == 0 ? "\(lengthMinutes / 60) hours" : String(format: "%.1f hours", Double(lengthMinutes) / 60)
+    }
+
+    /// "10 PM to 2 PM, 16 hours", or that fasting is off.
+    var summary: String {
+        guard enabled else { return "Fasting is off" }
+        return "\(Self.clockText(startMinute)) to \(Self.clockText(endMinute)), \(lengthText)"
+    }
+
+    /// "Eating 2 PM to 10 PM".
+    var eatingWindowText: String {
+        "Eating \(Self.clockText(endMinute)) to \(Self.clockText(startMinute))"
+    }
+
+    /// True when the clock time `minute` (after midnight) falls in the fast.
+    func isFasting(atMinute minute: Int) -> Bool {
+        guard enabled else { return false }
+        let m = ((minute % 1440) + 1440) % 1440
+        let offset = (m - startMinute + 1440) % 1440
+        return offset < lengthMinutes
+    }
+
+    /// One line for the coach and the workout planner.
+    var coachLine: String {
+        guard enabled else { return "Fasting: the user does not fast." }
+        var line = "Fasting plan: \(Self.clockText(startMinute)) to \(Self.clockText(endMinute)) (\(ratioText)); "
+            + "\(eatingWindowText.lowercased())."
+        switch trainsFasted {
+        case false?: line += " The user does not train fasted: schedule and suggest training inside the eating window only."
+        case true?: line += " The user is fine training fasted."
+        case nil: line += " Fasted training not asked yet: prefer the eating window."
+        }
+        return line
+    }
+
+    /// "10 PM", "10:30 PM" (12-hour clock, the user's own).
+    static func clockText(_ minute: Int) -> String {
+        let m = ((minute % 1440) + 1440) % 1440
+        let hour24 = m / 60
+        let minutes = m % 60
+        let hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12
+        let suffix = hour24 < 12 ? "AM" : "PM"
+        return minutes == 0 ? "\(hour12) \(suffix)" : String(format: "%d:%02d %@", hour12, minutes, suffix)
+    }
+
+    /// The plan stored on `profile`, falling back to Settings' old hours.
+    static func read(from profile: UserProfile?) -> FastingPlan {
+        guard let profile else { return defaultPlan }
+        let legacyStart = min(max(profile.fastWindowStartHour, 0), 23)
+        let legacyEnd = min(max(profile.fastWindowEndHour, 0), 23)
+        var legacyLength = ((legacyEnd - legacyStart) + 24) % 24
+        if legacyLength == 0 { legacyLength = 16 }
+        return FastingPlan(
+            enabled: profile.metadata(enabledKey, as: Bool.self) ?? true,
+            startMinute: profile.metadata(startMinuteKey, as: Int.self) ?? legacyStart * 60,
+            lengthMinutes: profile.metadata(lengthMinutesKey, as: Int.self) ?? legacyLength * 60,
+            trainsFasted: profile.metadata(trainsFastedKey, as: Bool.self)
+        )
+    }
+
+    /// Stores the plan on `profile`, and keeps the old whole-hour fields in
+    /// step for anything that still reads them.
+    func write(to profile: UserProfile) {
+        profile.setMetadata(Self.enabledKey, value: enabled)
+        profile.setMetadata(Self.startMinuteKey, value: startMinute)
+        profile.setMetadata(Self.lengthMinutesKey, value: lengthMinutes)
+        profile.setMetadata(Self.trainsFastedKey, value: trainsFasted)
+        profile.fastWindowStartHour = startMinute / 60
+        profile.fastWindowEndHour = endMinute / 60
+    }
+}
+
+/// One finished day of fasting for the Fasting tab and the coach.
+struct FastRecord: Identifiable, Sendable, Equatable {
+    let start: Date
+    let end: Date
+    let brokeEarly: Bool
+    var id: Date { start }
+    var hours: Double { max(0, end.timeIntervalSince(start)) / 3600 }
+}
+
 @MainActor
 final class FastingService {
     private let modelContext: ModelContext
@@ -45,28 +170,25 @@ final class FastingService {
         return cal
     }
 
-    /// The scheduled fast that begins on the day of `date`, from the hours the
-    /// user sets in Settings > Fasting window. An end hour at or before the
-    /// start hour (22 to 10, say) ends the next morning; a later one ends the
-    /// same day. Replaced the May rollout's Weeks 1-2 training-day windows,
-    /// whose phase picker went in the Dec 2026 cleanup.
+    /// The scheduled fast that begins on the day of `date`, from the user's
+    /// fasting plan (FastingPlan): it starts at the plan's start time and runs
+    /// its length, so a 10 PM, 16-hour plan ends at 2 PM the next day.
+    /// Replaced the May rollout's Weeks 1-2 training-day windows, whose phase
+    /// picker went in the Dec 2026 cleanup. With fasting off this still
+    /// answers (callers that schedule things check `FastingPlan.enabled`).
     func windowStartingOnDay(of date: Date, profile: UserProfile) -> FastWindow {
-        let startHour = min(max(profile.fastWindowStartHour, 0), 23)
-        let endHour = min(max(profile.fastWindowEndHour, 0), 23)
-
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timezone
-
+        let plan = FastingPlan.read(from: profile)
+        let cal = userCalendar
         let dayStart = cal.startOfDay(for: date)
-        let startDateTime = applyTime(String(format: "%02d:00", startHour), to: dayStart, calendar: cal)
-        let endDay = endHour > startHour ? dayStart : (cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart)
-        let endDateTime = applyTime(String(format: "%02d:00", endHour), to: endDay, calendar: cal)
-
-        return FastWindow(start: startDateTime, end: endDateTime, label: "daily")
+        let start = cal.date(byAdding: .minute, value: plan.startMinute, to: dayStart) ?? dayStart
+        let end = cal.date(byAdding: .minute, value: plan.lengthMinutes, to: start) ?? start
+        return FastWindow(start: start, end: end, label: "daily")
     }
 
-    /// Returns the fast window currently in effect (containing `date`), if any.
+    /// Returns the fast window currently in effect (containing `date`), if
+    /// any. Nil whenever fasting is off.
     func currentWindow(at date: Date, profile: UserProfile) -> FastWindow? {
+        guard FastingPlan.read(from: profile).enabled else { return nil }
         let today = windowStartingOnDay(of: date, profile: profile)
         if (today.start...today.end).contains(date) {
             return today
@@ -221,6 +343,67 @@ final class FastingService {
         return log
     }
 
+    // MARK: - Finished fasts
+
+    /// Records the most recent scheduled fast that has ended as completed
+    /// (fastStart and fastEnd at the window's own times) when it was not
+    /// broken early or ended by hand. Before this, a fast that simply ran to
+    /// its end was never written down, so it earned no streak or credit.
+    /// Only the latest finished window counts: older days the app never saw
+    /// stay as they are. Returns true when it wrote something.
+    @discardableResult
+    func recordFinishedScheduledFast(asOf date: Date, profile: UserProfile) throws -> Bool {
+        guard FastingPlan.read(from: profile).enabled else { return false }
+        let cal = userCalendar
+        var window = windowStartingOnDay(of: date, profile: profile)
+        if window.end > date {
+            let yesterday = cal.date(byAdding: .day, value: -1, to: date) ?? date
+            window = windowStartingOnDay(of: yesterday, profile: profile)
+        }
+        guard window.end <= date else { return false }
+        if let log = currentDailyLog(for: window.start), log.fastStart != nil || log.fastEnd != nil {
+            return false
+        }
+        let log = upsertDailyLog(for: window.start)
+        log.fastStart = window.start
+        log.fastEnd = window.end
+        log.fastBrokeEarly = false
+        try modelContext.save()
+        CompletionHistoryWriter.record(domain: .fasting, at: window.end, modelContext: modelContext)
+        logger.info("Recorded finished scheduled fast ending \(window.end, privacy: .public)")
+        return true
+    }
+
+    /// Records the latest finished scheduled fast for the stored profile, on
+    /// the user's calendar, and tells the app when it wrote one so streaks
+    /// and the companion catch up. Best effort: a failed save is logged.
+    static func recordFinishedFast(modelContext: ModelContext, asOf date: Date = Date()) {
+        guard let profile = modelContext.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else { return }
+        let service = FastingService(modelContext: modelContext,
+                                     timezone: UserCalendar.timezone(modelContext: modelContext))
+        do {
+            if try service.recordFinishedScheduledFast(asOf: date, profile: profile) {
+                NotificationCenter.default.post(name: .userStateChanged, object: nil)
+            }
+        } catch {
+            Logger.app.error("Finished fast not recorded: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Finished fasts that start in the last `days` days through `date`,
+    /// newest first: every DailyLog with both a start and an end.
+    func recentFasts(days: Int = 7, asOf date: Date) -> [FastRecord] {
+        let cal = userCalendar
+        let since = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: date)) ?? date
+        let logs = modelContext.fetchOrEmpty(FetchDescriptor<DailyLog>(
+            predicate: #Predicate { $0.date >= since && $0.supersededAt == nil },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]))
+        return logs.compactMap { log in
+            guard let start = log.fastStart, let end = log.fastEnd, end > start else { return nil }
+            return FastRecord(start: start, end: end, brokeEarly: log.fastBrokeEarly)
+        }
+    }
+
     // MARK: - Helpers
 
     private func currentDailyLog(for date: Date) -> DailyLog? {
@@ -237,15 +420,5 @@ final class FastingService {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timezone
         return DailyLogStore(modelContext: modelContext, calendar: cal).upsert(for: date)
-    }
-
-    private func applyTime(_ hhmm: String, to dayStart: Date, calendar: Calendar) -> Date {
-        let parts = hhmm.split(separator: ":")
-        let hour = Int(parts.first ?? "0") ?? 0
-        let minute = parts.count >= 2 ? (Int(parts[1]) ?? 0) : 0
-        var components = DateComponents()
-        components.hour = hour
-        components.minute = minute
-        return calendar.date(byAdding: components, to: dayStart) ?? dayStart
     }
 }

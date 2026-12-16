@@ -157,6 +157,7 @@ final class CoachService {
             timezone: timezone,
             // MARK: try? justified - bundled resource; nil falls back to defaults.
             hydrationTargets: try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+                .followingSchedule(modelContext: modelContext)
         )
         let historical = trends.summaryForCoach(over: range)
 
@@ -205,6 +206,8 @@ final class CoachService {
         context.workoutTimeBudgetMinutes = planning.input.timeBudgetMinutes
         context.trainingHistoryBlock = planning.historyBlock
         context.exerciseVocabulary = planning.vocabulary
+        context.fastingPlanNote = FastingPlan.read(from: profile).coachLine
+        context.hydrationNote = HydrationService.forUser(modelContext: modelContext).coachSummary(asOf: now())
         return context
     }
 
@@ -744,14 +747,7 @@ final class CoachService {
         }
 
         let nowMin = (cal.component(.hour, from: asOf)) * 60 + cal.component(.minute, from: asOf)
-        let startMin = profile.fastWindowStartHour * 60
-        let endMin = profile.fastWindowEndHour * 60
-        let inFast: Bool = {
-            if startMin > endMin {
-                return nowMin >= startMin || nowMin < endMin
-            }
-            return nowMin >= startMin && nowMin < endMin
-        }()
+        let inFast = FastingPlan.read(from: profile).isFasting(atMinute: nowMin)
         let lastFastEnded: Double? = {
             guard let end = todayLog?.fastEnd else { return nil }
             return asOf.timeIntervalSince(end) / 3600
@@ -783,6 +779,7 @@ final class CoachService {
         // raised by today's recorded training), not a local copy of it.
         // MARK: try? justified - best-effort; nil falls back to the 64 oz floor inside ProtocolRules.
         let hydrationTargets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+            .followingSchedule(modelContext: modelContext)
         let hydrationTargetMin = ProtocolRules.hydrationTargetMin(for: asOf, targets: hydrationTargets, calendar: cal,
                                                                   modelContext: modelContext)
 

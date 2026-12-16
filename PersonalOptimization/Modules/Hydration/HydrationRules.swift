@@ -113,6 +113,21 @@ enum HydrationRules {
         return "+\(ounces) oz for today's training, covered by today's target"
     }
 
+    // MARK: - Pace
+
+    /// The waking window the day's target is spread over: 06:00 to 22:00.
+    static let paceStartMinute = 6 * 60
+    static let paceEndMinute = 22 * 60
+
+    /// How far through the waking window `date` is, 0 before 06:00 and 1
+    /// after 22:00. The target times this fraction is "where you should be".
+    static func paceFraction(at date: Date, calendar: Calendar) -> Double {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        let span = paceEndMinute - paceStartMinute
+        return Double(max(0, min(span, minutes - paceStartMinute))) / Double(span)
+    }
+
     // MARK: - Day totals
 
     /// Differences smaller than this are not worth a write (float sums).

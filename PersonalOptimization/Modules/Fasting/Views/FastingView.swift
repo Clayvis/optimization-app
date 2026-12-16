@@ -8,6 +8,8 @@ struct FastingView: View {
     @State private var showingBreakSheet = false
     @State private var showingManualEndSheet = false
     @State private var actionFeedback: String?
+    @State private var showingPlanSheet = false
+    @State private var refresh = 0
 
     var body: some View {
         NavigationStack {
@@ -43,27 +45,37 @@ struct FastingView: View {
             let window = service.activeFastWindow(at: now, profile: profile)
             let elapsed = service.elapsedFasting(at: now, profile: profile)
             let remaining = service.remainingInFast(at: now, profile: profile)
+            let plan = FastingPlan.read(from: profile)
+            let next: FastWindow? = plan.enabled ? service.nextWindow(after: now, profile: profile) : nil
 
             ScrollView {
                 VStack(spacing: 24) {
-                    fastingRing(state: state, elapsed: elapsed, remaining: remaining, window: window)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        labelRow("State", value: state == .fasting ? "Fasting" : "Eating")
-                        if let window {
-                            labelRow("Window", value: window.label.capitalized)
-                            labelRow("Started", value: format(date: window.start))
-                            if window.label != "manual" {
-                                labelRow("Ends", value: format(date: window.end))
-                            }
-                        } else {
-                            let next = service.nextWindow(after: now, profile: profile)
-                            labelRow("Next fast", value: "\(next.label.capitalized) at \(format(date: next.start))")
-                        }
+                    if plan.enabled || window != nil {
+                        fastingRing(state: state, elapsed: elapsed, remaining: remaining, window: window,
+                                    untilNext: next.map { max(0, $0.start.timeIntervalSince(now)) })
                     }
-                    .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .dojoCardSurface()
+
+                    planCard(plan: plan)
+
+                    if plan.enabled || window != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let window {
+                                labelRow("Started", value: format(date: window.start))
+                                if window.label == "manual" {
+                                    labelRow("Ends", value: "When you end it")
+                                } else {
+                                    labelRow("You can eat at", value: format(date: window.end))
+                                }
+                            } else if let next {
+                                labelRow("Eating now", value: "until \(format(date: next.start))")
+                                labelRow("Next fast ends", value: format(date: next.end))
+                            }
+                        }
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .dojoCardSurface()
+                        .accessibilityIdentifier("fasting.status")
+                    }
 
                     manualControls(service: service, profile: profile, state: state, window: window)
 
@@ -85,11 +97,18 @@ struct FastingView: View {
                         }
                         .buttonStyle(.bordered)
                     }
+
+                    historyCard(fasts: service.recentFasts(days: 7, asOf: now))
                 }
                 .padding()
+                .id(refresh)
             }
         }
         .readableWidth()
+        .sheet(isPresented: $showingPlanSheet) {
+            FastingPlanSheet(profile: profile) { refresh += 1 }
+                .presentationSizing(.form)
+        }
         .sheet(isPresented: $showingBreakSheet) {
             EarlyBreakSheet(service: service, profile: profile)
                 .presentationSizing(.form)
@@ -147,8 +166,105 @@ struct FastingView: View {
         }
     }
 
+    /// The plan in plain words, the eating window, the fasted-training
+    /// answer, and the way to change them.
+    private func planCard(plan: FastingPlan) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Your plan")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(plan.enabled ? "Edit" : "Set up") { showingPlanSheet = true }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("fasting.editPlan")
+            }
+            Text(plan.summary)
+                .font(.headline)
+                .accessibilityIdentifier("fasting.planSummary")
+            if plan.enabled {
+                Text("\(plan.ratioText) · \(plan.eatingWindowText)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(plan.trainsFasted == true
+                     ? "You train during your fast sometimes."
+                     : plan.trainsFasted == false
+                        ? "You don't train fasted, so workouts stay in your eating window."
+                        : "Tell me whether you ever train during your fast.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dojoCardSurface()
+    }
+
+    /// The last 7 days of finished fasts: when each ran, how long, and
+    /// whether it ended early, with the average length.
     @ViewBuilder
-    private func fastingRing(state: FastingState, elapsed: TimeInterval, remaining: TimeInterval?, window: FastWindow?) -> some View {
+    private func historyCard(fasts: [FastRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Last 7 days")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !fasts.isEmpty {
+                    let average = fasts.map(\.hours).reduce(0, +) / Double(fasts.count)
+                    Text("\(fasts.count) fast\(fasts.count == 1 ? "" : "s") · avg \(String(format: "%.1f", average)) h")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if fasts.isEmpty {
+                Text("Finished fasts show here, including ones you end early.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(fasts) { fast in
+                HStack {
+                    Text(dayFormatter.string(from: fast.start))
+                        .font(.subheadline)
+                        .frame(width: 44, alignment: .leading)
+                    Text("\(timeFormatter.string(from: fast.start)) to \(timeFormatter.string(from: fast.end))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if fast.brokeEarly {
+                        Text("Ended early")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
+                    Text(String(format: "%.1f h", fast.hours))
+                        .font(.subheadline.monospacedDigit().weight(.medium))
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dojoCardSurface()
+        .accessibilityIdentifier("fasting.history")
+    }
+
+    private var dayFormatter: DateFormatter {
+        let f = DateFormatter()
+        f.timeZone = TimeZone.current
+        f.dateFormat = "EEE"
+        return f
+    }
+
+    private var timeFormatter: DateFormatter {
+        let f = DateFormatter()
+        f.timeZone = TimeZone.current
+        f.dateFormat = "h:mm a"
+        return f
+    }
+
+    @ViewBuilder
+    private func fastingRing(state: FastingState, elapsed: TimeInterval, remaining: TimeInterval?, window: FastWindow?,
+                             untilNext: TimeInterval?) -> some View {
         let progress: Double = {
             // Manual fasts have no scheduled end; show a 16h reference ring so
             // the user gets a meaningful visual without divide-by-near-zero.
@@ -188,11 +304,18 @@ struct FastingView: View {
                     Text("remaining")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                } else if state == .eating, let untilNext {
+                    Text(formatDuration(untilNext))
+                        .font(.system(size: 36, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                    Text("until your fast starts")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 } else {
                     Text(formatDuration(elapsed))
                         .font(.system(size: 36, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                    Text("elapsed today")
+                    Text("fasted so far")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -211,13 +334,14 @@ struct FastingView: View {
     }
 
     private func loadService() async {
+        FastingService.recordFinishedFast(modelContext: modelContext)
         service = FastingService(modelContext: modelContext)
     }
 
     private func format(date: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = TimeZone.current
-        formatter.dateFormat = "EEE HH:mm"
+        formatter.dateFormat = "EEE h:mm a"
         return formatter.string(from: date)
     }
 

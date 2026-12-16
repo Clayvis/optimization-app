@@ -88,6 +88,7 @@ struct RootView: View {
         .onAppear { startCharacterService() }
         .task {
             if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
+            FastingService.recordFinishedFast(modelContext: modelContext)
             await NotificationService.shared.cancelHabitReminders()
             await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
             await HabitReminderInstaller.refresh(context: modelContext)
@@ -109,6 +110,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startCharacterService()
+                FastingService.recordFinishedFast(modelContext: modelContext)
                 Task {
                     await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
                     await HabitReminderInstaller.refresh(context: modelContext)

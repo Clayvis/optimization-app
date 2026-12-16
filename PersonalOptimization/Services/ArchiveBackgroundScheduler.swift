@@ -59,7 +59,7 @@ enum ArchiveBackgroundScheduler {
             context.insert(log)
             try? context.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
 
-            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
+            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
             let service = ActivityArchiveService(
                 modelContext: context,
                 hydrationTargets: targets
@@ -103,7 +103,7 @@ enum ArchiveBackgroundScheduler {
         }
         Task { @MainActor in
             let context = modelContainer.mainContext
-            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
+            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
             let service = ActivityArchiveService(
                 modelContext: context,
                 hydrationTargets: targets

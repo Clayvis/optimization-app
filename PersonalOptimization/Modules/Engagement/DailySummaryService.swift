@@ -131,7 +131,8 @@ final class DailySummaryService {
         domains.append(ProtocolDomainResult(
             domain: .fasting,
             label: "Fasting",
-            scheduled: true,
+            // Not part of the day when the user does not fast.
+            scheduled: FastingPlan.read(from: profile).enabled,
             completed: fastingDone || graceCovered,
             detail: fastingDone ? "Window closed" : "Open"
         ))

@@ -69,7 +69,7 @@ struct TodayView: View {
         // MARK: - try? justified because: ScheduleConfig is a bundled
         // resource; falling back to nil targets keeps DailySummaryService
         // working with its default hydration floor.
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: modelContext)  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
         return DailySummaryService(modelContext: modelContext, hydrationTargets: targets)
     }
 
@@ -508,7 +508,7 @@ struct TodayView: View {
             // MARK: - try? justified because: ScheduleConfig is a bundled
             // resource; falling back to nil targets keeps DailySummaryService
             // working with its default hydration floor.
-            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
+            let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: modelContext)  // MARK: try? justified - best-effort decode/fetch; nil result is acceptable.
             summaryService = DailySummaryService(modelContext: modelContext, hydrationTargets: targets)
         }
         if hkSyncService == nil {
@@ -739,7 +739,7 @@ struct TodayView: View {
     /// an honest FreezeApplication; confirm() then refreshes the mascot,
     /// counters, and this strip via .userStateChanged.
     private func protectProtocolStreak() {
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - best-effort decode; nil falls back to the default hydration floor.
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: modelContext)  // MARK: try? justified - best-effort decode; nil falls back to the default hydration floor.
         let streaks = StreakService(modelContext: modelContext, hydrationTargets: targets)
         if (try? streaks.applyFreeze(domain: .protocolAdherence)) != nil {  // MARK: try? justified - gated by the button; only throws noFreezesAvailable, logged inside the service.
             LogFeedbackCenter.shared.confirm(IdentityCopy.streakProtected)

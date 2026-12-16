@@ -228,6 +228,9 @@ final class ScheduleAIService {
             lines.append("anchorEvents: \(intake.anchorEvents.joined(separator: ", "))")
         }
         lines.append("motivationStyle: \(intake.motivationStyle)")
+        // The fasting plan, so training blocks land in the eating window when
+        // the user does not train fasted.
+        lines.append(FastingPlan.read(from: profile).coachLine)
 
         // Rejected-proposal memory (M4.1). Empty on first generation.
         let rejected = rejectedSummaries()

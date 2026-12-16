@@ -249,6 +249,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         weight.typeText("145")
         app.toolbars.buttons["Done"].tap()
         next.tap()
+        // Fasting step: Continue waits for the fasted-training answer.
+        let trainsFasted = app.segmentedControls["fasting.trainsFasted"]
+        XCTAssertTrue(trainsFasted.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !trainsFasted.isHittable { app.swipeUp() }
+        XCTAssertFalse(next.isEnabled)
+        trainsFasted.buttons["No"].tap()
+        capture("Quick profile, fasting", app: app)
+        next.tap()
         let minutes = app.segmentedControls["onboarding.minutes"]
         XCTAssertTrue(minutes.waitForExistence(timeout: 10))
         minutes.buttons["20 min"].tap()

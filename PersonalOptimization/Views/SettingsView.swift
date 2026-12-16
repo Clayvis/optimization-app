@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var exportData: Data?
     @State private var exportFeedback: String?
     @State private var showingResetSheet = false
+    @State private var showingFastingPlan = false
     @State private var bodySyncFeedback: String?
     @State private var notificationFeedback: String?
     @State private var requestingNotifications = false
@@ -435,9 +436,22 @@ struct SettingsView: View {
 
             remindersSection
 
-            Section("Fasting window") {
-                Stepper("Start hour: \(profile.fastWindowStartHour)", value: $profile.fastWindowStartHour, in: 0...23)
-                Stepper("End hour: \(profile.fastWindowEndHour)", value: $profile.fastWindowEndHour, in: 0...23)
+            Section("Fasting") {
+                let plan = FastingPlan.read(from: profile)
+                Button {
+                    showingFastingPlan = true
+                } label: {
+                    LabeledContent("Plan", value: plan.summary)
+                }
+                .accessibilityIdentifier("settings.fastingPlan")
+                .sheet(isPresented: $showingFastingPlan) {
+                    FastingPlanSheet(profile: profile)
+                        .presentationSizing(.form)
+                }
+                if plan.enabled {
+                    LabeledContent("Train fasted",
+                                   value: plan.trainsFasted.map { $0 ? "Yes" : "No" } ?? "Not answered")
+                }
             }
 
             Section("Hydration") {

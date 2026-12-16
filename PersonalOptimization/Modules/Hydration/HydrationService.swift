@@ -29,6 +29,7 @@ final class HydrationService {
         let targets: HydrationTargetsOz
         do {
             targets = try ScheduleConfigLoader.loadCached().hydrationTargetsOz
+                .followingSchedule(modelContext: modelContext)
         } catch {
             Logger.app.error("Hydration targets unavailable: \(error.localizedDescription, privacy: .public)")
             targets = .placeholder
@@ -174,6 +175,72 @@ final class HydrationService {
         try modelContext.save()
         reconcileAfterWrite(day: day)
         recomputeHydrationStreak(asOf: day)
+    }
+
+    // MARK: - History
+
+    /// One day of hydration: what was drunk, the day's minimum target (with
+    /// that day's recorded training), electrolyte drinks, and whether any of
+    /// it was logged around a workout.
+    struct DaySummary: Identifiable, Sendable, Equatable {
+        let day: Date
+        let intakeOz: Double
+        let targetMinOz: Double
+        let electrolyteDrinks: Int
+        let trained: Bool
+        var id: Date { day }
+        var met: Bool { intakeOz >= targetMinOz }
+    }
+
+    /// The last `count` days through the day containing `date`, newest first.
+    func recentDays(_ count: Int = 7, asOf date: Date) -> [DaySummary] {
+        let today = calendar.startOfDay(for: date)
+        return (0..<max(0, count)).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let log = existingLog(for: day)
+            let training = trainingAdjustmentOz(for: day)
+            return DaySummary(day: day,
+                              intakeOz: log?.waterOz ?? 0,
+                              targetMinOz: targetRange(for: day, trainingAdjustmentOz: training).lowerBound,
+                              electrolyteDrinks: log?.electrolyteSessions ?? 0,
+                              trained: training > 0)
+        }
+    }
+
+    /// Lines for the coach and the workout planner: today so far against the
+    /// target and the pace for the time of day, the last 7 finished days
+    /// (days on target, average, training days against rest days) and
+    /// electrolyte drinks. Empty when nothing was logged in the last 8 days.
+    func coachSummary(asOf date: Date) -> String {
+        let days = recentDays(8, asOf: date)
+        guard days.contains(where: { $0.intakeOz > 0 }) else { return "" }
+        let today = days[0]
+        let week = Array(days.dropFirst())
+        var lines: [String] = []
+        let pace = HydrationRules.paceFraction(at: date, calendar: calendar)
+        let expected = today.targetMinOz * pace
+        let paceText = today.intakeOz >= expected
+            ? "on pace"
+            : "\(Int((expected - today.intakeOz).rounded())) oz behind pace for this hour"
+        lines.append("Hydration today: \(Int(today.intakeOz)) of \(Int(today.targetMinOz)) oz minimum, \(paceText)"
+                     + (today.electrolyteDrinks > 0 ? ", \(today.electrolyteDrinks) electrolyte drink(s)." : "."))
+        let logged = week.filter { $0.intakeOz > 0 }
+        if !logged.isEmpty {
+            let met = week.filter(\.met).count
+            let average = logged.map(\.intakeOz).reduce(0, +) / Double(logged.count)
+            var line = "Hydration last 7 days: target met \(met)/7, average \(Int(average)) oz on \(logged.count) logged day(s)"
+            let trainedDays = logged.filter(\.trained)
+            let restDays = logged.filter { !$0.trained }
+            if !trainedDays.isEmpty, !restDays.isEmpty {
+                let t = trainedDays.map(\.intakeOz).reduce(0, +) / Double(trainedDays.count)
+                let r = restDays.map(\.intakeOz).reduce(0, +) / Double(restDays.count)
+                line += ", training days \(Int(t)) oz vs rest days \(Int(r)) oz"
+            }
+            let electrolytes = week.map(\.electrolyteDrinks).reduce(0, +)
+            line += ", \(electrolytes) electrolyte drink(s)."
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Reconciling the day total

@@ -56,6 +56,11 @@ struct CoachContextV2: Sendable {
     var trainingHistoryBlock: String = ""
     /// Exercise names the user logs, so the coach reuses their spelling.
     var exerciseVocabulary: [String] = []
+    /// The fasting plan and whether the user trains fasted (FastingPlan.coachLine).
+    var fastingPlanNote: String = ""
+    /// Today's water against the target and pace, plus the last 7 days
+    /// (HydrationService.coachSummary). Empty without recent logs.
+    var hydrationNote: String = ""
 
     var summaryForPrompt: String {
         var lines: [String] = []
@@ -72,6 +77,12 @@ struct CoachContextV2: Sendable {
         }
         if let minutes = workoutTimeBudgetMinutes {
             lines.append("Workout time budget: \(minutes) min (hard cap, warm-up included).")
+        }
+        if !fastingPlanNote.isEmpty {
+            lines.append(fastingPlanNote)
+        }
+        if !hydrationNote.isEmpty {
+            lines.append(hydrationNote)
         }
         lines.append("")
         lines.append("=== Historical context ===")

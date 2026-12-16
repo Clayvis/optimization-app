@@ -250,6 +250,115 @@ final class FastingServiceTests: XCTestCase {
         }
     }
 
+    // MARK: - FastingPlan
+
+    func test_plan_readsTheOldSettingsHours() {
+        let plan = FastingPlan.read(from: profile)
+        XCTAssertTrue(plan.enabled)
+        XCTAssertEqual(plan.startMinute, 21 * 60)
+        XCTAssertEqual(plan.lengthMinutes, 12 * 60)
+        XCTAssertNil(plan.trainsFasted)
+    }
+
+    func test_plan_textsForASixteenHourFast() {
+        let plan = FastingPlan(enabled: true, startMinute: 22 * 60, lengthMinutes: 16 * 60, trainsFasted: false)
+        XCTAssertEqual(plan.summary, "10 PM to 2 PM, 16 hours")
+        XCTAssertEqual(plan.ratioText, "16:8")
+        XCTAssertEqual(plan.eatingWindowText, "Eating 2 PM to 10 PM")
+        XCTAssertTrue(plan.coachLine.contains("does not train fasted"), plan.coachLine)
+    }
+
+    func test_plan_halfHoursAndClockText() {
+        let plan = FastingPlan(enabled: true, startMinute: 22 * 60 + 30, lengthMinutes: 16 * 60 + 30, trainsFasted: nil)
+        XCTAssertEqual(plan.ratioText, "16.5 h")
+        XCTAssertEqual(plan.lengthText, "16.5 hours")
+        XCTAssertEqual(FastingPlan.clockText(22 * 60 + 30), "10:30 PM")
+        XCTAssertEqual(FastingPlan.clockText(0), "12 AM")
+        XCTAssertEqual(FastingPlan.clockText(12 * 60), "12 PM")
+    }
+
+    func test_plan_offSaysSo() {
+        let plan = FastingPlan(enabled: false, startMinute: 20 * 60, lengthMinutes: 16 * 60, trainsFasted: nil)
+        XCTAssertEqual(plan.summary, "Fasting is off")
+        XCTAssertFalse(plan.isFasting(atMinute: 23 * 60))
+    }
+
+    func test_plan_isFasting_wrapsPastMidnight() {
+        let plan = FastingPlan(enabled: true, startMinute: 22 * 60, lengthMinutes: 16 * 60, trainsFasted: nil)
+        XCTAssertTrue(plan.isFasting(atMinute: 23 * 60))
+        XCTAssertTrue(plan.isFasting(atMinute: 0))
+        XCTAssertTrue(plan.isFasting(atMinute: 13 * 60 + 59))
+        XCTAssertFalse(plan.isFasting(atMinute: 14 * 60))
+        XCTAssertFalse(plan.isFasting(atMinute: 21 * 60 + 59))
+    }
+
+    func test_plan_normalizesOutOfRangeValues() {
+        XCTAssertEqual(FastingPlan(enabled: true, startMinute: -60, lengthMinutes: 10, trainsFasted: nil).startMinute, 23 * 60)
+        XCTAssertEqual(FastingPlan(enabled: true, startMinute: 0, lengthMinutes: 10, trainsFasted: nil).lengthMinutes, 60)
+        XCTAssertEqual(FastingPlan(enabled: true, startMinute: 0, lengthMinutes: 2000, trainsFasted: nil).lengthMinutes, 23 * 60)
+    }
+
+    func test_plan_writeThenRead_roundTripsAndKeepsOldHoursInStep() {
+        let plan = FastingPlan(enabled: true, startMinute: 22 * 60, lengthMinutes: 16 * 60, trainsFasted: false)
+        plan.write(to: profile)
+        XCTAssertEqual(FastingPlan.read(from: profile), plan)
+        XCTAssertEqual(profile.fastWindowStartHour, 22)
+        XCTAssertEqual(profile.fastWindowEndHour, 14)
+    }
+
+    // MARK: - Windows from the plan
+
+    func test_window_followsThePlansStartAndLength() {
+        FastingPlan(enabled: true, startMinute: 22 * 60 + 30, lengthMinutes: 16 * 60, trainsFasted: false).write(to: profile)
+        let window = service.windowStartingOnDay(of: jstDate(2026, 5, 4, 12, 0), profile: profile)
+        XCTAssertEqual(jstHourMinute(window.start), HM(h: 22, m: 30))
+        XCTAssertEqual(jstHourMinute(window.end), HM(h: 14, m: 30))
+        XCTAssertEqual(window.end.timeIntervalSince(window.start), 16 * 3600)
+    }
+
+    func test_fastingOff_hasNoCurrentWindow() {
+        FastingPlan(enabled: false, startMinute: 21 * 60, lengthMinutes: 12 * 60, trainsFasted: nil).write(to: profile)
+        let mondayNight = jstDate(2026, 5, 4, 23, 0)
+        XCTAssertNil(service.currentWindow(at: mondayNight, profile: profile))
+        XCTAssertEqual(service.state(at: mondayNight, profile: profile), .eating)
+    }
+
+    // MARK: - Finished scheduled fasts
+
+    func test_recordFinishedScheduledFast_creditsTheLatestWindowOnce() throws {
+        // Mon 21:00 to Tue 09:00 has ended by Tue 10:00.
+        let tuesday = jstDate(2026, 5, 5, 10, 0)
+        XCTAssertTrue(try service.recordFinishedScheduledFast(asOf: tuesday, profile: profile))
+        XCTAssertFalse(try service.recordFinishedScheduledFast(asOf: tuesday, profile: profile))
+
+        let fasts = service.recentFasts(days: 7, asOf: tuesday)
+        XCTAssertEqual(fasts.count, 1)
+        let fast = try XCTUnwrap(fasts.first)
+        XCTAssertEqual(fast.hours, 12, accuracy: 0.001)
+        XCTAssertFalse(fast.brokeEarly)
+        XCTAssertEqual(jstHourMinute(fast.start), HM(h: 21, m: 0))
+    }
+
+    func test_recordFinishedScheduledFast_waitsForTheFastToEnd() throws {
+        let tuesdayMorning = jstDate(2026, 5, 5, 8, 0)
+        XCTAssertFalse(try service.recordFinishedScheduledFast(asOf: tuesdayMorning, profile: profile))
+        XCTAssertTrue(service.recentFasts(days: 7, asOf: tuesdayMorning).isEmpty)
+    }
+
+    func test_recordFinishedScheduledFast_keepsAnEarlyBreak() throws {
+        try service.logEarlyBreak(at: jstDate(2026, 5, 5, 7, 0), reason: "Breakfast", profile: profile)
+        let tuesday = jstDate(2026, 5, 5, 10, 0)
+        XCTAssertFalse(try service.recordFinishedScheduledFast(asOf: tuesday, profile: profile))
+        let fast = try XCTUnwrap(service.recentFasts(days: 7, asOf: tuesday).first)
+        XCTAssertTrue(fast.brokeEarly)
+        XCTAssertEqual(fast.hours, 10, accuracy: 0.001)
+    }
+
+    func test_recordFinishedScheduledFast_skipsWhenFastingIsOff() throws {
+        FastingPlan(enabled: false, startMinute: 21 * 60, lengthMinutes: 12 * 60, trainsFasted: nil).write(to: profile)
+        XCTAssertFalse(try service.recordFinishedScheduledFast(asOf: jstDate(2026, 5, 5, 10, 0), profile: profile))
+    }
+
     private struct HM: Equatable { let h: Int; let m: Int }
 
     private func jstHourMinute(_ date: Date) -> HM {

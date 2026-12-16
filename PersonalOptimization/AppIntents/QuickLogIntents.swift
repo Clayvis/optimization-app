@@ -33,7 +33,7 @@ struct LogHydrationIntent: AppIntent {
         do {
             let config = try ScheduleConfigLoader.loadCached()
             let service = HydrationService(modelContext: wrapper.mainContext,
-                                           targets: config.hydrationTargetsOz)
+                                           targets: config.hydrationTargetsOz.followingSchedule(modelContext: wrapper.mainContext))
             _ = try service.logBeverage(amountOz: amountOz, beverageType: beverage.toBeverageType())
             return .result(dialog: "Logged \(Int(amountOz)) ounces.")
         } catch {

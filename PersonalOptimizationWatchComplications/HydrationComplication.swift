@@ -52,7 +52,7 @@ struct HydrationTimelineProvider: TimelineProvider {
         )
         let log = (try? context.fetch(descriptor))?.first  // MARK: try? justified - complication renders the 0/64 placeholder on a failed fetch.
         let intake = log?.waterOz ?? 0
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor.
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor.
         // Raised by the day's recorded training, like the app's own screens.
         let target = ProtocolRules.hydrationTargetMin(for: date, targets: targets, calendar: cal,
                                                       modelContext: context)
