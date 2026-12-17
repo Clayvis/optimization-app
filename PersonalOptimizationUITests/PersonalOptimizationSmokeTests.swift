@@ -26,7 +26,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(app.navigationBars["The Dojo"].waitForExistence(timeout: 10))
         openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
@@ -41,7 +41,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
@@ -68,7 +68,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
         app.launch()
         XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
         // The form creates rows only near the viewport; Save sits near the end.
@@ -87,7 +87,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testQuickWaterLogShowsConfirmation() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Water", in: app).tap()
+        tapTab("Water", in: app)
         let quickLog = app.buttons["hydration.quick.8"]
         XCTAssertTrue(quickLog.waitForExistence(timeout: 15))
         quickLog.tap()
@@ -104,16 +104,16 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         start.tap()
         let finish = app.buttons["customActivity.finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10), "The Today action starts the timer directly")
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Training", "The mascot stays live after leaving Today")
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         for _ in 0..<4 where !finish.isHittable { app.swipeUp() }
         finish.tap()
         XCTAssertTrue(app.staticTexts["Daily win earned · +50 XP"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["today.trainAnyway"].exists, "Starting a workout must not also select rest")
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Daily win")
     }
@@ -186,11 +186,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(train.waitForExistence(timeout: 10), "A rest day offers Train today")
         XCTAssertFalse(app.buttons["customActivity.finish"].exists)
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Recovery day")
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         for _ in 0..<4 where !(train.exists && train.isHittable) { app.swipeUp() }
         train.tap()
         XCTAssertTrue(rest.waitForExistence(timeout: 10), "Train today turns the rest day back into a training day")
@@ -199,7 +199,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testMascotPreviewsDoNotChangeLiveStateOrEarnWorkoutCredit() {
         continueAfterFailure = false
         let app = launchApp(mascot: true)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         let companion = app.buttons["mascot.companion"]
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         let originalState = companion.label
@@ -216,7 +216,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         goBack(in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, originalState)
-        tab("Today", in: app).tap()
+        tapTab("Today", in: app)
         XCTAssertTrue(app.buttons["today.startWorkout"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Daily win earned · +50 XP"].exists)
     }
@@ -275,14 +275,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         XCTAssertEqual(start.label, "Start 20-min walking")
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
-        tab("Dojo", in: app).tap()
+        tapTab("Dojo", in: app)
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
     }
 
     func testInBodyManualScanPersistsAndShowsMuscleEstimate() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -320,7 +320,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-inbody-photo"]
         app.launch()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let entry = app.buttons["InBody Progress Coach"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()
@@ -344,7 +344,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func test_newWorkoutBuildsAsYouGoAndBecomesTheRepeatTile() {
         continueAfterFailure = false
         let app = launchApp()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let newWorkout = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New workout")).firstMatch
         XCTAssertTrue(newWorkout.waitForExistence(timeout: 15))
         for _ in 0..<4 where !newWorkout.isHittable { app.swipeUp() }
@@ -481,7 +481,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-suggested-lift"]
         app.launch()
-        tab("Train", in: app).tap()
+        tapTab("Train", in: app)
         let review = app.buttons["Review"]
         XCTAssertTrue(review.waitForExistence(timeout: 15), "The suggestion card offers Review")
         for _ in 0..<3 where !review.isHittable { app.swipeUp() }
@@ -522,7 +522,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 10), "Today's plan shows the suggestion")
         for _ in 0..<4 where !review.isHittable { app.swipeUp() }
         review.tap()
-        XCTAssertTrue(app.staticTexts["Goblet squat"].waitForExistence(timeout: 10), "Review opens the plan from Today")
+        // A tap that lands while the swipes above are still gliding only stops
+        // the scroll (seen once on the iPhone Duo in CI), so tap again while the
+        // plan has not opened and Review can still take the tap.
+        let exercise = app.staticTexts["Goblet squat"]
+        for _ in 0..<2 where !exercise.waitForExistence(timeout: 8) && review.exists && review.isHittable {
+            review.tap()
+        }
+        XCTAssertTrue(exercise.waitForExistence(timeout: 10), "Review opens the plan from Today")
         XCTAssertTrue(app.buttons["lift.startWorkout"].waitForExistence(timeout: 10))
     }
 
@@ -654,6 +661,15 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         return app.buttons.matching(predicate).firstMatch
     }
 
+    /// Taps a tab once it can take the tap. Right after launch, or after a push,
+    /// a slow runner can still be drawing the tab bar (or the Duo's top tabs),
+    /// and a bare tap() looks for the button only briefly before failing.
+    private func tapTab(_ name: String, in app: XCUIApplication) {
+        let button = tab(name, in: app)
+        XCTAssertTrue(waitUntilHittable(button, timeout: 20), "The \(name) tab is showing")
+        button.tap()
+    }
+
     /// Taps a navigation bar button that a narrow bar may move into its "More"
     /// overflow menu, as the Duo's inner display does with the day view's arrows
     /// once the top tab bar takes the middle of the bar.
@@ -696,11 +712,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "Field exists")
         for _ in 0..<10 where !field.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.45))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.33)),
-                       withVelocity: .slow,
-                       thenHoldForDuration: 0.4)
+            dragForm(from: 0.45, to: 0.33, besides: field, in: app)
         }
         XCTAssertTrue(field.isHittable, "Field scrolled into view")
         for _ in 0..<3 {
@@ -725,16 +737,42 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             return keyboard.exists && element.frame.midY > keyboard.frame.minY - 8
         }
         // Short-circuit order matters: frame and isHittable need an existing element.
-        for _ in 0..<10 where !element.waitForExistence(timeout: 1) || !element.isHittable || covered() {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.45))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.25)),
-                       withVelocity: .slow,
-                       thenHoldForDuration: 0.4)
+        // A plain exists check: a failed waitForExistence also captures three
+        // full UI snapshots for its debug description, and those piled up until
+        // a snapshot timed out on the Duo.
+        _ = element.waitForExistence(timeout: 2)
+        for _ in 0..<10 where !element.exists || !element.isHittable || covered() {
+            let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            dragForm(from: 0.45, to: 0.25, besides: element.exists ? element : focused, in: app)
         }
         XCTAssertTrue(element.exists, "Control exists")
         XCTAssertTrue(element.isHittable && !covered(), "Control is clear of the keyboard")
         element.tap()
+    }
+
+    /// One slow drag up the form, from `from` to `to` of the window's height,
+    /// ending with a hold so no momentum remains. It starts just left of
+    /// `anchor` (a field or control in the form, on the label side or in the
+    /// row margin, never inside a text field), so it lands in the form even
+    /// when the form is a sheet centered on the Duo's wide inner display. A
+    /// fixed spot near the window's left edge fell outside such a sheet and
+    /// scrolled nothing. Without an anchor it uses that left-edge spot.
+    private func dragForm(from: CGFloat, to: CGFloat, besides anchor: XCUIElement, in app: XCUIApplication) {
+        let window = app.frame
+        var x = window.width * 0.12
+        if anchor.exists {
+            let frame = anchor.frame
+            // At least 24 points in, clear of the screen-edge back gesture.
+            if frame.minX.isFinite, frame.minX - 12 - window.minX >= 24 {
+                x = frame.minX - 12 - window.minX
+            }
+        }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: x, dy: window.height * from))
+            .press(forDuration: 0.05,
+                   thenDragTo: origin.withOffset(CGVector(dx: x, dy: window.height * to)),
+                   withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
     }
 }
 

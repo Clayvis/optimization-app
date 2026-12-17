@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import SwiftData
 import os
 import UserNotifications
@@ -35,6 +38,25 @@ struct PersonalOptimizationApp: App {
             persistenceMode = .full
             persistenceDiagnostics = ""
             if PersonalOptimizationApp.isUITesting {
+                // UIKit animations off for UI tests: every XCUITest query waits for
+                // the app to go idle and then snapshots its accessibility tree, and
+                // on a slow CI simulator (the iPhone Duo's large inner display most
+                // of all) pushes, sheets and keyboard slides stretched those waits
+                // until queries timed out.
+                #if canImport(UIKit)
+                UIView.setAnimationsEnabled(false)
+                #endif
+                // No UI test reads the app's console. On a slow CI simulator those
+                // writes blocked the main thread (a spindump from a query that timed
+                // out on the iPhone Duo spent 40% of its samples in writev, under
+                // the accessibility calls XCTest was making), so UI tests send the
+                // console to /dev/null.
+                let devNull = open("/dev/null", O_WRONLY)
+                if devNull >= 0 {
+                    _ = dup2(devNull, STDOUT_FILENO)
+                    _ = dup2(devNull, STDERR_FILENO)
+                    _ = close(devNull)
+                }
                 WorkoutPresenceService.shared.end()
                 let profile = UserProfile(name: "UI Test")
                 profile.onboardingCompleted = !ProcessInfo.processInfo.arguments.contains("--ui-testing-onboarding")
