@@ -1,6 +1,7 @@
 import AppIntents
 import Foundation
 import SwiftData
+import os
 
 struct StartCurrentBlockWorkoutIntent: AppIntent {
     static let title: LocalizedStringResource = "Start workout for current block"
@@ -26,9 +27,12 @@ enum WorkoutIntentRouter {
     }
 }
 
-/// Holds a process-wide ModelContainer so AppIntents can invoke services without the
-/// full app environment. Lazily initialised and CloudKit-backed identically to the
-/// host apps.
+/// Gives App Intents the same ModelContainer the host app uses
+/// (`PersistenceBootstrap.shared()`, the App Group store). Before this the
+/// wrapper built its own configuration without a URL, so intents opened a
+/// second, CloudKit-mirrored default.store in the sandbox. Nil when the store
+/// only opened in recovery mode (in-memory), so intents report the failure
+/// instead of writing rows that would be lost.
 @MainActor
 final class ModelContainerWrapper {
     static let shared: ModelContainerWrapper? = ModelContainerWrapper()
@@ -36,21 +40,12 @@ final class ModelContainerWrapper {
     let container: ModelContainer
 
     private init?() {
-        let schema = AppSchema.schema()
-        let config = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            cloudKitDatabase: .private(BuildConfig.cloudKitContainer)
-        )
-        do {
-            self.container = try ModelContainer(
-                for: schema,
-                migrationPlan: AppSchema.migrationPlan,
-                configurations: [config]
-            )
-        } catch {
+        let bootstrap = PersistenceBootstrap.shared()
+        guard bootstrap.mode.isDurable else {
+            Logger.persistence.error("App Intents: the store opened in recovery mode, so intents will not write.")
             return nil
         }
+        self.container = bootstrap.container
     }
 
     var mainContext: ModelContext { container.mainContext }
