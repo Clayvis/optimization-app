@@ -22,10 +22,11 @@ final class HydrationService {
         self.now = now
     }
 
-    /// The service on the user's calendar with the bundled targets. A config
-    /// that cannot be read falls back to `HydrationTargetsOz.placeholder`
-    /// (logged), which only affects the target, never logging.
-    static func forUser(modelContext: ModelContext) -> HydrationService {
+    /// The service on the user's calendar (or `timezone` when given) with the
+    /// bundled targets. A config that cannot be read falls back to
+    /// `HydrationTargetsOz.placeholder` (logged), which only affects the
+    /// target, never logging.
+    static func forUser(modelContext: ModelContext, timezone: TimeZone? = nil) -> HydrationService {
         let targets: HydrationTargetsOz
         do {
             targets = try ScheduleConfigLoader.loadCached().hydrationTargetsOz
@@ -35,7 +36,7 @@ final class HydrationService {
             targets = .placeholder
         }
         return HydrationService(modelContext: modelContext,
-                                timezone: UserCalendar.timezone(modelContext: modelContext),
+                                timezone: timezone ?? UserCalendar.timezone(modelContext: modelContext),
                                 targets: targets)
     }
 
