@@ -12,6 +12,17 @@ struct LearningTimerView: View {
     @Query private var logs: [DailyLog]
     @Query private var streaks: [LearningStreak]
 
+    /// Live logs from yesterday on: today's log plus a day of slack for a
+    /// timer left running past midnight. History is kept forever, so an
+    /// unfiltered query would load every DailyLog ever written.
+    init(module: LearningModule, service: LearningService) {
+        self.module = module
+        self.service = service
+        let since = Calendar.current.date(byAdding: .day, value: -1,
+                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
+    }
+
     @State private var startedAt: Date?
     @State private var celebrationTrigger = 0
 
@@ -50,12 +61,14 @@ struct LearningTimerView: View {
     @ViewBuilder
     private var progressCard: some View {
         let target = module.defaultDailyTargetMinutes
+        // Read once per render, not on every 1 s tick of the live ring below.
+        let logged = loggedToday
 
         VStack(spacing: Theme.Space.l) {
             if let startedAt {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = max(0, context.date.timeIntervalSince(startedAt))
-                    ring(progress: (Double(loggedToday) + elapsed / 60) / Double(target)) {
+                    ring(progress: (Double(logged) + elapsed / 60) / Double(target)) {
                         VStack(spacing: 0) {
                             Text(formatDuration(elapsed))
                                 .font(Theme.numeral(34))
@@ -77,9 +90,9 @@ struct LearningTimerView: View {
                 .buttonStyle(BladeButtonStyle())
                 .accessibilityLabel("Stop session and log elapsed minutes")
             } else {
-                ring(progress: Double(loggedToday) / Double(target)) {
+                ring(progress: Double(logged) / Double(target)) {
                     VStack(spacing: 0) {
-                        Text("\(loggedToday)")
+                        Text("\(logged)")
                             .font(Theme.numeral(34))
                             .foregroundStyle(Theme.textPrimary)
                         Text("of \(target) min")
@@ -96,7 +109,7 @@ struct LearningTimerView: View {
                 .accessibilityLabel("Start a timed \(module.displayName) session")
             }
 
-            if loggedToday >= target {
+            if logged >= target {
                 StatChip(systemImage: "checkmark.seal.fill", text: "Target met", tint: Theme.matcha)
             }
         }

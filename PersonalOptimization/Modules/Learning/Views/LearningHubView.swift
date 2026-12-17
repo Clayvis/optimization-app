@@ -66,6 +66,15 @@ struct LearningHubView: View {
 private struct DailyPracticeHero: View {
     @Query private var logs: [DailyLog]
 
+    /// Live logs from yesterday on: today's log plus a day of slack for a
+    /// screen left open past midnight. History is kept forever, so an
+    /// unfiltered query would load every DailyLog ever written.
+    init() {
+        let since = Calendar.current.date(byAdding: .day, value: -1,
+                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
+    }
+
     var body: some View {
         let todayLog = todaysLog
         let perModule: [(module: LearningModule, minutes: Int)] = LearningModule.allCases.map {
@@ -131,6 +140,14 @@ private struct ModuleCard: View {
 
     @Query private var logs: [DailyLog]
     @Query private var streaks: [LearningStreak]
+
+    /// Same bounded log window as DailyPracticeHero.
+    init(module: LearningModule) {
+        self.module = module
+        let since = Calendar.current.date(byAdding: .day, value: -1,
+                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
+    }
 
     var body: some View {
         let today = Calendar.current.startOfDay(for: Date())
