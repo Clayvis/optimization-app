@@ -10,6 +10,12 @@ struct FastingView: View {
     @State private var actionFeedback: String?
     @State private var showingPlanSheet = false
     @State private var refresh = 0
+    /// What the screen shows apart from the ticking clock, read from
+    /// SwiftData once per change instead of on every 1 s tick.
+    @State private var snapshot: FastingSnapshot?
+    /// Bumped after a fast is started or ended, so the snapshot is reread
+    /// at once rather than at its next scheduled refresh.
+    @State private var snapshotRequest = 0
 
     var body: some View {
         NavigationStack {
@@ -39,81 +45,103 @@ struct FastingView: View {
 
     @ViewBuilder
     private func mainContent(service: FastingService, profile: UserProfile) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let now = context.date
-            let state = service.state(at: now, profile: profile)
-            let window = service.activeFastWindow(at: now, profile: profile)
-            let elapsed = service.elapsedFasting(at: now, profile: profile)
-            let remaining = service.remainingInFast(at: now, profile: profile)
-            let plan = FastingPlan.read(from: profile)
-            let next: FastWindow? = plan.enabled ? service.nextWindow(after: now, profile: profile) : nil
+        // The first render reads synchronously; the task below keeps it fresh.
+        let snap = snapshot ?? FastingSnapshot.make(service: service, profile: profile, at: Date())
+        let window = snap.window
+        let plan = snap.plan
+        let next = snap.next
 
-            ScrollView {
-                VStack(spacing: 24) {
-                    if plan.enabled || window != nil {
-                        fastingRing(state: state, elapsed: elapsed, remaining: remaining, window: window,
+        ScrollView {
+            VStack(spacing: 24) {
+                if plan.enabled || window != nil {
+                    // Only the ring ticks each second; it reads the snapshot's
+                    // fixed dates and runs no fetch.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let now = context.date
+                        fastingRing(state: snap.state,
+                                    elapsed: window.map { max(0, now.timeIntervalSince($0.start)) } ?? 0,
+                                    remaining: snap.remainingEnd.map { max(0, $0.timeIntervalSince(now)) },
+                                    window: window,
                                     untilNext: next.map { max(0, $0.start.timeIntervalSince(now)) })
                     }
-
-                    planCard(plan: plan)
-
-                    if plan.enabled || window != nil {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let window {
-                                labelRow("Started", value: format(date: window.start))
-                                if window.label == "manual" {
-                                    labelRow("Ends", value: "When you end it")
-                                } else {
-                                    labelRow("You can eat at", value: format(date: window.end))
-                                }
-                            } else if let next {
-                                labelRow("Eating now", value: "until \(format(date: next.start))")
-                                labelRow("Next fast ends", value: format(date: next.end))
-                            }
-                        }
-                        .padding()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .dojoCardSurface()
-                        .accessibilityIdentifier("fasting.status")
-                    }
-
-                    manualControls(service: service, profile: profile, state: state, window: window)
-
-                    if let actionFeedback {
-                        Text(actionFeedback)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    if state == .fasting, let window {
-                        Button {
-                            Task {
-                                _ = await FastingLiveActivityController.start(window: window)
-                            }
-                        } label: {
-                            Label("Pin to Lock Screen", systemImage: "lock.iphone")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    historyCard(fasts: service.recentFasts(days: 7, asOf: now))
                 }
-                .padding()
-                .id(refresh)
+
+                planCard(plan: plan)
+
+                if plan.enabled || window != nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let window {
+                            labelRow("Started", value: format(date: window.start))
+                            if window.label == "manual" {
+                                labelRow("Ends", value: "When you end it")
+                            } else {
+                                labelRow("You can eat at", value: format(date: window.end))
+                            }
+                        } else if let next {
+                            labelRow("Eating now", value: "until \(format(date: next.start))")
+                            labelRow("Next fast ends", value: format(date: next.end))
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dojoCardSurface()
+                    .accessibilityIdentifier("fasting.status")
+                }
+
+                manualControls(service: service, profile: profile, state: snap.state, window: window,
+                               manualOpen: snap.manualOpen)
+
+                if let actionFeedback {
+                    Text(actionFeedback)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if snap.state == .fasting, window != nil {
+                    Button {
+                        // Read at the tap: a manual fast's window end moves
+                        // with the clock.
+                        guard let current = service.activeFastWindow(at: Date(), profile: profile) else { return }
+                        Task {
+                            _ = await FastingLiveActivityController.start(window: current)
+                        }
+                    } label: {
+                        Label("Pin to Lock Screen", systemImage: "lock.iphone")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                historyCard(fasts: snap.recentFasts)
             }
+            .padding()
+            .id(refresh)
         }
         .readableWidth()
+        // Rereads the snapshot when asked, then again at the next moment the
+        // state can change on its own (a scheduled fast starting or ending),
+        // and at least once a minute for writes made elsewhere.
+        .task(id: SnapshotKey(refresh: refresh, request: snapshotRequest)) {
+            while !Task.isCancelled {
+                let fresh = FastingSnapshot.make(service: service, profile: profile, at: Date())
+                snapshot = fresh
+                do { try await Task.sleep(for: .seconds(max(1, fresh.validUntil.timeIntervalSinceNow))) }
+                catch { break }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in
+            snapshotRequest &+= 1
+        }
         .sheet(isPresented: $showingPlanSheet) {
             FastingPlanSheet(profile: profile) { refresh += 1 }
                 .presentationSizing(.form)
         }
-        .sheet(isPresented: $showingBreakSheet) {
+        .sheet(isPresented: $showingBreakSheet, onDismiss: { snapshotRequest &+= 1 }) {
             EarlyBreakSheet(service: service, profile: profile)
                 .presentationSizing(.form)
         }
-        .sheet(isPresented: $showingManualEndSheet) {
+        .sheet(isPresented: $showingManualEndSheet, onDismiss: { snapshotRequest &+= 1 }) {
             ManualEndSheet(service: service) { reason in
                 actionFeedback = "Fast ended \(reason.map { "(\($0))" } ?? "")"
             }
@@ -126,8 +154,8 @@ struct FastingView: View {
     private func manualControls(service: FastingService,
                                 profile: UserProfile,
                                 state: FastingState,
-                                window: FastWindow?) -> some View {
-        let manualOpen = service.hasManualFastInProgress(asOf: Date())
+                                window: FastWindow?,
+                                manualOpen: Bool) -> some View {
         let canStart = state == .eating && !manualOpen
         let canEnd = manualOpen || state == .fasting
 
@@ -137,6 +165,7 @@ struct FastingView: View {
                     do {
                         _ = try service.startManualFast(profile: profile)
                         actionFeedback = "Fast started."
+                        snapshotRequest &+= 1
                     } catch FastingError.alreadyFasting {
                         actionFeedback = "A fast is already in progress."
                     } catch {
@@ -350,6 +379,51 @@ struct FastingView: View {
         let m = (Int(seconds) % 3600) / 60
         let s = Int(seconds) % 60
         return String(format: "%d:%02d:%02d", h, m, s)
+    }
+}
+
+/// Task id for the snapshot refresh loop.
+private struct SnapshotKey: Hashable {
+    let refresh: Int
+    let request: Int
+}
+
+/// The fasting screen's state at one moment, from the same FastingService
+/// calls the screen used to make on every tick. Dates stay fixed until the
+/// next snapshot, so the 1 s clock derives elapsed and remaining time from
+/// them without touching SwiftData.
+private struct FastingSnapshot {
+    let state: FastingState
+    let window: FastWindow?
+    /// End of the scheduled fast in effect (`remainingInFast`); nil for a
+    /// manual fast or when no scheduled fast is in effect.
+    let remainingEnd: Date?
+    let plan: FastingPlan
+    let next: FastWindow?
+    let manualOpen: Bool
+    let recentFasts: [FastRecord]
+    /// When to read again: just past the next scheduled start or end, and
+    /// no later than a minute from now.
+    let validUntil: Date
+
+    @MainActor
+    static func make(service: FastingService, profile: UserProfile, at now: Date) -> FastingSnapshot {
+        let plan = FastingPlan.read(from: profile)
+        let window = service.activeFastWindow(at: now, profile: profile)
+        let remainingEnd = service.remainingInFast(at: now, profile: profile).map { now.addingTimeInterval($0) }
+        let next: FastWindow? = plan.enabled ? service.nextWindow(after: now, profile: profile) : nil
+        let scheduledEnd = window?.label == "manual" ? nil : window?.end
+        let boundaries = [scheduledEnd, remainingEnd, next?.start].compactMap { $0 }.filter { $0 > now }
+        let minuteLater = now.addingTimeInterval(60)
+        let validUntil = min(minuteLater, boundaries.min().map { $0.addingTimeInterval(1) } ?? minuteLater)
+        return FastingSnapshot(state: service.state(at: now, profile: profile),
+                               window: window,
+                               remainingEnd: remainingEnd,
+                               plan: plan,
+                               next: next,
+                               manualOpen: service.hasManualFastInProgress(asOf: now),
+                               recentFasts: service.recentFasts(days: 7, asOf: now),
+                               validUntil: validUntil)
     }
 }
 
