@@ -19,6 +19,73 @@ permissions:
   contents: read
 
 jobs:
+  # Xcode Cloud consumes the checked-in project, so build it exactly as
+  # committed (before XcodeGen could repair stale or missing file references).
+  # Device independent, so it runs once, in its own job beside the test matrix
+  # instead of in front of one leg's tests.
+  release:
+    name: Release build (checked-in project)
+    runs-on: xcode-27
+    # The Release build took about 8 minutes on Xcode 27.2.
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      # Same toolchain as the test matrix below.
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          command -v xcbeautify >/dev/null 2>&1 || brew install xcbeautify
+
+      # A placeholder stands in for the gitignored DEBUG-only key file, so if
+      # the checked-in project ever copies .dev-secrets/anthropic_key.txt into
+      # a Release build, the bundle check below catches it. Not a real key.
+      - name: Build checked-in Release configuration
+        run: |
+          set -o pipefail
+          mkdir -p .dev-secrets
+          printf 'ci-placeholder-not-a-key\n' > .dev-secrets/anthropic_key.txt
+          xcodebuild build \
+            -project PersonalOptimization.xcodeproj \
+            -scheme PersonalOptimization \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ReleaseDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee "$RUNNER_TEMP/release-xcodebuild.log" \
+            | xcbeautify --renderer github-actions
+
+      - name: Check the Release app ships no dev API key
+        run: |
+          PRODUCTS="$RUNNER_TEMP/ReleaseDerivedData/Build/Products"
+          if ! test -d "$PRODUCTS/Release-iphonesimulator/PersonalOptimization.app"; then
+            echo "::error::Release app bundle not found under $PRODUCTS, so the key check cannot run."
+            exit 1
+          fi
+          HITS=$(find "$PRODUCTS" -name 'anthropic_key*' -print)
+          if test -n "$HITS"; then
+            echo "$HITS"
+            echo '::error::The Release build bundles the DEBUG-only .dev-secrets/anthropic_key.txt.'
+            exit 1
+          fi
+          echo "No anthropic_key file in the Release products."
+
+      - name: Enforce zero-warning policy
+        if: always()
+        run: bash scripts/check_warnings.sh "$RUNNER_TEMP/release-xcodebuild.log"
+
+      - name: Upload Release build log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: PersonalOptimization-release-build-log
+          path: ${{ runner.temp }}/release-xcodebuild.log
+          if-no-files-found: warn
+          retention-days: 14
+
   test:
     name: Build and test (${{ matrix.device }})
     # Xcode 27 lives on its own image; macos-26 has no Xcode 27. Building with
@@ -27,13 +94,18 @@ jobs:
     runs-on: xcode-27
     # Xcode 27 runs took 31 to 44 minutes and one was cut off at 45, so leave room.
     timeout-minutes: 75
-    # The same tests on a regular iPhone and on the iPhone Duo, whose inner
-    # display is the first regular-width iPhone layout. The two run side by
-    # side; one failing doesn't stop the other.
+    # A regular iPhone and the iPhone Duo, whose inner display is the first
+    # regular-width iPhone layout. The two run side by side; one failing
+    # doesn't stop the other. Both legs build everything (so the warning gate
+    # sees a full build on each). The unit tests don't depend on the device,
+    # so only the iPhone 18 Pro leg runs them; the Duo leg runs the UI tests.
     strategy:
       fail-fast: false
       matrix:
         device: ['iPhone 18 Pro', 'iPhone Duo']
+        include:
+          - device: 'iPhone Duo'
+            skip_testing: '-skip-testing:PersonalOptimizationTests'
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -51,24 +123,6 @@ jobs:
         run: |
           bash scripts/check_schema_parity.sh
           bash scripts/check_assets.sh
-
-      # Xcode Cloud consumes the checked-in project. Build it before XcodeGen
-      # can repair stale or missing file references in CI.
-      - name: Build checked-in Release configuration
-        # Device independent, so it runs once.
-        if: matrix.device == 'iPhone 18 Pro'
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project PersonalOptimization.xcodeproj \
-            -scheme PersonalOptimization \
-            -configuration Release \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/ReleaseDerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            | tee "$RUNNER_TEMP/release-xcodebuild.log" \
-            | xcbeautify --renderer github-actions
 
       - name: Generate Xcode project
         run: |
@@ -107,18 +161,38 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
 
-      - name: Build and run unit and UI smoke tests
+      # Build every test target on both legs (build-for-testing ignores no
+      # target), then run the tests from that build. Coverage is off: nothing
+      # reads it, and instrumenting slows both the build and the run.
+      - name: Build for testing
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project PersonalOptimization.xcodeproj \
+            -scheme PersonalOptimization \
+            -destination "${{ steps.sim.outputs.destination }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -enableCodeCoverage NO \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee "$RUNNER_TEMP/xcodebuild.log" \
+            | xcbeautify --renderer github-actions
+
+      # Appends to the same log, so the warning gate also sees what the test
+      # run prints. On the Duo leg, matrix.skip_testing leaves out the unit
+      # test bundle; on the iPhone 18 Pro leg it is empty.
+      - name: Run unit and UI smoke tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
             -project PersonalOptimization.xcodeproj \
             -scheme PersonalOptimization \
             -destination "${{ steps.sim.outputs.destination }}" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/PersonalOptimization.xcresult" \
-            CODE_SIGNING_ALLOWED=NO \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            | tee "$RUNNER_TEMP/xcodebuild.log" \
+            -enableCodeCoverage NO \
+            ${{ matrix.skip_testing }} \
+            | tee -a "$RUNNER_TEMP/xcodebuild.log" \
             | xcbeautify --renderer github-actions
 
       # The log shows only a failed test's name. Print each failure's message,
@@ -251,28 +325,11 @@ jobs:
             fi
           done < "$RUNNER_TEMP/failed-ids.txt"
 
+      # The filter and its exceptions live in scripts/check_warnings.sh, which
+      # the pre-push hook uses too. The Release job checks its own log.
       - name: Enforce zero-warning policy
         if: always()
-        run: |
-          WARNINGS=""
-          # Both logs: the Release build is what Xcode Cloud archives.
-          # The App Intents notice is informational; Xcode 26 wrote "skipped. No
-          # AppIntents", Xcode 27 writes "skipped, no AppIntents", so match both.
-          # The iOS 27.2 simulator makes XCTest log "Invalid frame dimension" while the keyboard
-          # opens in the onboarding smoke test. It is a test-runner notice, not a build warning,
-          # and no app layout was found to cause it, so that one line for that one test is skipped.
-          for LOG in "$RUNNER_TEMP/xcodebuild.log" "$RUNNER_TEMP/release-xcodebuild.log"; do
-            if test -f "$LOG"; then
-              WARNINGS="$WARNINGS$(grep -E '(^|[[:space:]])warning:' "$LOG" \
-                | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' \
-                | grep -v -F 'testFirstLaunchQuickProfileSetsTodaysWorkoutGoal] : Invalid frame dimension (negative or non-finite).' || true)"
-            fi
-          done
-          if test -n "$WARNINGS"; then
-            echo "$WARNINGS"
-            echo '::error::Build produced warnings. This repository enforces a zero-warning policy.'
-            exit 1
-          fi
+        run: bash scripts/check_warnings.sh "$RUNNER_TEMP/xcodebuild.log"
 
       - name: Upload test result
         if: always()
@@ -282,6 +339,5 @@ jobs:
           path: |
             ${{ runner.temp }}/PersonalOptimization.xcresult
             ${{ runner.temp }}/xcodebuild.log
-            ${{ runner.temp }}/release-xcodebuild.log
           if-no-files-found: warn
           retention-days: 14

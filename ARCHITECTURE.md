@@ -85,9 +85,11 @@ IDs:
   `ComplicationStore` container and read the App-Group store with device-tz day
   boundaries.
 - **Live Activity extension** (`PersonalOptimizationLiveActivity`): the fasting
-  timer and the DailyGoal "goal as a shape" on the lock screen + Dynamic Island.
-- A future re-introduced iOS widget would render the same `ProtocolGoalSnapshot`
-  the complication uses, so the number can never drift.
+  timer, the workout, and the DailyGoal "goal as a shape" on the lock screen +
+  Dynamic Island. Its widget bundle also carries `MascotHomeWidget`, the iOS
+  Home Screen mascot widget, so it needs no bundle ID of its own.
+- Any further iOS widget would render the same `ProtocolGoalSnapshot` the
+  complication uses, so the number can never drift.
 
 ## Secrets
 
@@ -131,9 +133,10 @@ IDs:
 PersonalOptimization.xcodeproj
 ├── PersonalOptimization (iOS app target, deployment iOS 18.0)
 ├── PersonalOptimizationWatch (watchOS app target, deployment watchOS 11.0)
-├── PersonalOptimizationWidgets (widget extension, M6)
-├── PersonalOptimizationLiveActivity (Live Activity extension, M2)
-└── PersonalOptimizationTests (unit test target)
+├── PersonalOptimizationWatchComplications (watchOS WidgetKit extension)
+├── PersonalOptimizationLiveActivity (iOS WidgetKit extension: Live Activities + Home Screen mascot widget)
+├── PersonalOptimizationTests (unit test target)
+└── PersonalOptimizationUITests (UI test target)
 ```
 
 ## Code Organization
@@ -201,13 +204,18 @@ Adding any model requires writing a decision record.
 
 ## CI / Build
 
-- Xcode 16.0+ for development.
+- CI (`.github/workflows/ios-ci.yml`) builds and tests with Xcode 27.2: a
+  Release build of the checked-in project, and the test matrix on iPhone 18 Pro
+  (unit + UI tests) and iPhone Duo (UI tests).
 - `xcodebuild` from CLI for headless builds.
 - Build commands run by Claude Code:
-  - `xcodebuild -scheme PersonalOptimization -destination 'platform=iOS Simulator,name=iPhone 16 Pro' build`
-  - `xcodebuild test -scheme PersonalOptimizationTests -destination 'platform=iOS Simulator,name=iPhone 16 Pro'`
+  - `xcodebuild -scheme PersonalOptimization -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build`
+  - `xcodebuild test -scheme PersonalOptimization -only-testing:PersonalOptimizationTests -destination 'platform=iOS Simulator,name=iPhone 18 Pro'` (unit tests; there is no `PersonalOptimizationTests` scheme)
 - Watch builds: `-scheme PersonalOptimizationWatch -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 2 (49mm)'`
-- Widget builds: `-scheme PersonalOptimizationWidgets`
+- There is no separate widget scheme. The `PersonalOptimization` scheme builds
+  the Live Activity extension (an app dependency) and, through the watch app,
+  the Watch Complications extension. Shared schemes: `PersonalOptimization`
+  and `PersonalOptimizationWatch` (see `project.yml`).
 
 ## Apple Developer Account
 
