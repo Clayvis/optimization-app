@@ -28,7 +28,7 @@ Only the local guards: `check_schema_parity.sh`, `check_assets.sh`, `git diff --
 ## Known risks (for CI or device)
 
 - `#Predicate<BasketballSession> { $0.startTime == $0.endTime }` (column to column) in InProgressBanner: compiles, but SwiftData must translate it at run time.
-- `($0.brand ?? noBrand).localizedStandardContains(needle)` in `NutritionService.foods(matching:)`.
+- Fixed after CI: `($0.brand ?? noBrand).localizedStandardContains(needle)` threw "unimplemented SQL generation" (an Objective-C exception) in `NutritionService.foods(matching:)`. The brand match now reads only foods with a brand (`brand != nil`) and filters in memory; the name match stays in the store.
 - Fasting: values other than the ring refresh at the snapshot cadence; a fast started or ended on the watch shows within a minute (was within a second).
 - Hydration: `forUser` uses the user calendar time zone and placeholder targets on a config error (the old view showed an error screen instead).
 - `recentDays` collapses duplicate effort records across the whole window before splitting by day (StreakService already does this); differs from the per-day path only for a duplicate pair straddling midnight.

@@ -175,8 +175,9 @@ final class NutritionService {
     /// loaded: with no query, the first `limit` by that order are among the
     /// `limit` most recently used foods and the `limit` newest never-used
     /// ones (two bounded fetches); with a query, a case- and
-    /// diacritic-insensitive name or brand match, then the exact
-    /// lowercase-contains test below, so the result is the same as before.
+    /// diacritic-insensitive name match in the store plus the foods that have
+    /// a brand, then the exact lowercase-contains test below, so the result is
+    /// the same as before.
     func foods(matching query: String = "", limit: Int = 50) -> [FoodItem] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let candidates: [FoodItem]
@@ -189,13 +190,18 @@ final class NutritionService {
             unused.fetchLimit = max(1, limit)
             candidates = modelContext.fetchOrEmpty(used) + modelContext.fetchOrEmpty(unused)
         } else {
-            let noBrand = ""
-            let matches = modelContext.fetchOrEmpty(FetchDescriptor<FoodItem>(
-                predicate: #Predicate<FoodItem> {
-                    $0.name.localizedStandardContains(needle) || ($0.brand ?? noBrand).localizedStandardContains(needle)
-                }))
-            candidates = matches.filter { food in
-                food.name.lowercased().contains(needle) || (food.brand?.lowercased().contains(needle) ?? false)
+            // The name match runs in the store. The brand is optional, and
+            // SwiftData can't turn `(brand ?? "").localizedStandardContains`
+            // into SQL (it throws an Objective-C exception at fetch time), so
+            // the brand match reads only foods that have a brand.
+            let byName = modelContext.fetchOrEmpty(FetchDescriptor<FoodItem>(
+                predicate: #Predicate<FoodItem> { $0.name.localizedStandardContains(needle) }))
+            let branded = modelContext.fetchOrEmpty(FetchDescriptor<FoodItem>(
+                predicate: #Predicate<FoodItem> { $0.brand != nil }))
+            var seen = Set<PersistentIdentifier>()
+            candidates = (byName + branded).filter { food in
+                guard seen.insert(food.persistentModelID).inserted else { return false }
+                return food.name.lowercased().contains(needle) || (food.brand?.lowercased().contains(needle) ?? false)
             }
         }
         // Newest use first, falling back to creation; ties newest created first.
