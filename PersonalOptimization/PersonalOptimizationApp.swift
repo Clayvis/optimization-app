@@ -97,7 +97,7 @@ struct PersonalOptimizationApp: App {
                     suggestion.creativeTitle = "Leg focus"
                     container.mainContext.insert(suggestion)
                 }
-                try? container.mainContext.save()
+                container.mainContext.saveOrLog()
             }
             return
         }

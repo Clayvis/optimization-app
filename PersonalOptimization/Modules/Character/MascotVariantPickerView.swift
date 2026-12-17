@@ -113,7 +113,7 @@ struct MascotVariantPickerView: View {
             return
         }
         profile.mascotVariant = variant.rawValue
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         // PNG art is optional now that the vector fallback ships. Surface a
         // note (not a block) when the drop-in art isn't installed.
         if MascotVariantPreflight.missingAssets(for: variant) != nil {

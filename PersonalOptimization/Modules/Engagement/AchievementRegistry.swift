@@ -179,7 +179,7 @@ final class AchievementService {
 
     func markCelebrationShown(_ achievement: Achievement) {
         achievement.celebrationShown = true
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
     }
 
     /// Returns the unlocked subset for UI rendering (id → unlock date).

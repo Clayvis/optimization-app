@@ -148,11 +148,11 @@ final class CharacterStateService {
             logger.info("Character state \(self.currentState.rawValue, privacy: .public) -> \(resolved.state.rawValue, privacy: .public) reason=\(resolved.reason, privacy: .public)")
             let log = CharacterStateLog(timestamp: inputs.now, state: resolved.state, triggerReason: resolved.reason)
             ctx.insert(log)
-            // MARK: - try? justified because CharacterStateLog is non-critical
-            // analytic data. A save failure surfaces in os_log elsewhere; the
-            // in-memory `currentState` still updates so the UI reflects the
-            // change even if persistence transiently fails.
-            try? ctx.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+            // CharacterStateLog is non-critical analytic data. saveOrLog
+            // reports a failed save via Logger.persistence; the in-memory
+            // `currentState` still updates so the UI reflects the change
+            // even if persistence transiently fails.
+            ctx.saveOrLog()
             currentState = resolved.state
             triggerReason = resolved.reason
         }

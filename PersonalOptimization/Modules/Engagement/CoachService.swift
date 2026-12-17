@@ -485,7 +485,7 @@ final class CoachService {
         program.statusRaw = WeeklyProgramStatus.active.rawValue
         program.tokenUsage = response.totalTokens
         program.modelUsed = resolvedProfile.anthropicModel
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         logger.info("Weekly program generated weekStart=\(weekStart, privacy: .public) tokens=\(response.totalTokens, privacy: .public)")
         return program
     }
@@ -704,7 +704,7 @@ final class CoachService {
             existing.contextSummary = context.summaryForPrompt
             existing.tokenUsage = response.totalTokens
             existing.refreshCount += 1
-            try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+            modelContext.saveOrLog()
             logger.info("Coach insight refreshed; tokens=\(response.totalTokens, privacy: .public) refreshCount=\(existing.refreshCount, privacy: .public)")
             return existing
         }
@@ -717,7 +717,7 @@ final class CoachService {
             refreshCount: 0
         )
         modelContext.insert(insight)
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         logger.info("Coach insight generated; tokens=\(response.totalTokens, privacy: .public)")
         return insight
     }
@@ -824,7 +824,7 @@ final class CoachService {
         }
         let p = UserProfile()
         modelContext.insert(p)
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         return p
     }
 

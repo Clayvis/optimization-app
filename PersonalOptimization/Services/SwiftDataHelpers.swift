@@ -10,8 +10,9 @@ import os
 /// an empty result at the call site.
 ///
 /// These helpers encode that justification once. Callers replace
-/// `(try? ctx.fetch(d)) ?? []` with `ctx.fetchOrEmpty(d)` and
-/// `(try? ctx.fetch(d))?.first` with `ctx.fetchFirstOrNil(d)`. Every
+/// `(try? ctx.fetch(d)) ?? []` with `ctx.fetchOrEmpty(d)`,
+/// `(try? ctx.fetch(d))?.first` with `ctx.fetchFirstOrNil(d)` and
+/// `try? ctx.save()` with `ctx.saveOrLog()`. Every
 /// caught failure is logged with the call site so production diagnostics
 /// surface real persistence issues instead of swallowing them.
 extension ModelContext {
@@ -51,6 +52,23 @@ extension ModelContext {
         } catch {
             Logger.persistence.error("fetchCountOrZero failed at \(file, privacy: .public):\(line, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
             return 0
+        }
+    }
+
+    /// Fail-soft save. Returns true on success, false if `save()` throws.
+    /// Replaces `try? ctx.save()` at call sites where a failed save is not
+    /// actionable inline (the in-memory model state is already updated).
+    /// Failures are logged via `Logger.persistence` with the call site so
+    /// they are reported instead of silently dropped.
+    @discardableResult
+    func saveOrLog(file: String = #fileID,
+                   line: Int = #line) -> Bool {
+        do {
+            try save()
+            return true
+        } catch {
+            Logger.persistence.error("saveOrLog failed at \(file, privacy: .public):\(line, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }

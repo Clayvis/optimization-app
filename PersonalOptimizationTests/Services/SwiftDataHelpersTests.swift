@@ -2,7 +2,7 @@ import XCTest
 import SwiftData
 @testable import PersonalOptimization
 
-/// Covers the fail-soft fetch helpers added in Item 16. Logger output is
+/// Covers the fail-soft fetch and save helpers (fetch helpers added in Item 16). Logger output is
 /// not asserted here (os.Logger doesn't expose a programmatic readback);
 /// the happy-path coverage proves the helpers return the same results as
 /// `try? ctx.fetch(d)` would for the successful case.
@@ -54,5 +54,14 @@ final class SwiftDataHelpersTests: XCTestCase {
     func test_fetchCountOrZero_returnsZeroWhenEmpty() throws {
         let container = try InMemoryContainer.make()
         XCTAssertEqual(container.mainContext.fetchCountOrZero(FetchDescriptor<UserProfile>()), 0)
+    }
+
+    func test_saveOrLog_persistsAndReturnsTrue() throws {
+        let container = try InMemoryContainer.make()
+        let ctx = container.mainContext
+        ctx.insert(UserProfile(name: "Saved", dob: Date(timeIntervalSince1970: 0), sex: "male"))
+        XCTAssertTrue(ctx.saveOrLog())
+        XCTAssertFalse(ctx.hasChanges)
+        XCTAssertEqual(ctx.fetchCountOrZero(FetchDescriptor<UserProfile>()), 1)
     }
 }
