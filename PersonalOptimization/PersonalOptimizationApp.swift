@@ -218,11 +218,6 @@ struct PersonalOptimizationApp: App {
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
                 _ = try await NotificationService.shared.register()
-                // W1/W4: actually schedule the learning reminders. The installer
-                // previously had zero call sites, so learning reminders never
-                // fired. Stable per-behavior-per-day ids make this idempotent
-                // across launches.
-                await PersonalOptimizationApp.runLearningReminderInstall(container: container)
             } catch {
                 Logger.app.warning("Notification register failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -271,29 +266,6 @@ struct PersonalOptimizationApp: App {
         // subscribes for its own state; this covers the rollup that doesn't have
         // an in-memory observable surface.
         ReactiveRecomputeService.shared.start(modelContainer: container)
-    }
-
-    /// W1/W4: schedule the next 7 days of learning reminders. Previously the
-    /// installer had zero call sites, so learning reminders never fired. Stable
-    /// notification ids make this idempotent across launches; history-based
-    /// suppression cuts a redundant same-day nudge.
-    @MainActor
-    private static func runLearningReminderInstall(container: ModelContainer) async {
-        do {
-            let scheduleFile = try ScheduleSeed.loadDefaultScheduleFile()
-            let context = container.mainContext
-            let timezone = UserCalendar.timezone(modelContext: context)
-            let history = context.fetchOrEmpty(FetchDescriptor<CompletionHistory>())
-            _ = try await LearningReminderInstaller.scheduleNext7Days(
-                notification: NotificationService.shared,
-                scheduleFile: scheduleFile,
-                asOf: Date(),
-                timezone: timezone,
-                history: history
-            )
-        } catch {
-            Logger.app.warning("Learning reminder install failed: \(error.localizedDescription, privacy: .public)")
-        }
     }
 
     @Environment(\.scenePhase) private var scenePhase
