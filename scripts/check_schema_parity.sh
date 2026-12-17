@@ -40,7 +40,8 @@ echo "== Direct DailyLog construction outside sanctioned writers =="
 # Preview fixtures live at the bottom of several production source files. Stop
 # scanning a file once its first #Preview block starts so sample rows do not
 # masquerade as live writer paths.
-DLOFFENDERS=$(find PersonalOptimization PersonalOptimizationWatch -name '*.swift' -type f -print0 \
+DLOFFENDERS=$(find PersonalOptimization PersonalOptimizationWatch \
+  PersonalOptimizationWatchComplications PersonalOptimizationLiveActivity -name '*.swift' -type f -print0 \
   | while IFS= read -r -d '' file; do
       if [[ "$file" == *Tests* \
          || "$file" == *DailyLog.swift \
@@ -60,7 +61,8 @@ fi
 
 echo "== Asia/Tokyo references in production code =="
 TZLINES=$(grep -rn 'Asia/Tokyo' --include='*.swift' \
-  PersonalOptimization PersonalOptimizationWatch 2>/dev/null \
+  PersonalOptimization PersonalOptimizationWatch \
+  PersonalOptimizationWatchComplications PersonalOptimizationLiveActivity 2>/dev/null \
   | grep -v Tests \
   | awk -F: '{ rest = ""; for (i = 3; i <= NF; i++) rest = rest $i (i < NF ? ":" : ""); gsub(/^[ \t]+/, "", rest); if (rest !~ /^\/\//) print $0 }' || true)
 TZCOUNT=$(printf '%s\n' "$TZLINES" | grep -c . || true)
@@ -78,7 +80,8 @@ echo "== Polling Timer.scheduledTimer in production code =="
 # documentation comments mentioning Timer.scheduledTimer don't trip the
 # guard.
 TIMEROFFENDERS=$(grep -rn 'Timer.scheduledTimer' --include='*.swift' \
-  PersonalOptimization PersonalOptimizationWatch 2>/dev/null \
+  PersonalOptimization PersonalOptimizationWatch \
+  PersonalOptimizationWatchComplications PersonalOptimizationLiveActivity 2>/dev/null \
   | grep -v 'LiveWorkoutSessionService.swift' \
   | grep -v Tests \
   | awk -F: '{ rest = ""; for (i = 3; i <= NF; i++) rest = rest $i (i < NF ? ":" : ""); gsub(/^[ \t]+/, "", rest); if (rest !~ /^\/\//) print $0 }' || true)
