@@ -300,4 +300,89 @@ final class JSONExportImportTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Profile metadata
+
+    /// The fasting plan and InBody focus live in UserProfile.metadataBlob;
+    /// a backup used to drop them.
+    func test_roundtrip_preservesProfileMetadataBlob() throws {
+        let profile = UserProfile(name: "Metadata")
+        let plan = FastingPlan(enabled: true, startMinute: 21 * 60 + 30, lengthMinutes: 18 * 60, trainsFasted: true)
+        plan.write(to: profile)
+        profile.setMetadata("inbody.focus", value: ["mode": "recomp"])
+        context.insert(profile)
+        try context.save()
+        let blobBefore = try XCTUnwrap(profile.metadataBlob)
+
+        let exported = try JSONExportService.export(modelContext: context)
+        try JSONImportService.restore(data: exported, modelContext: context)
+
+        let restored = try XCTUnwrap(try context.fetch(FetchDescriptor<UserProfile>()).first)
+        XCTAssertEqual(restored.metadataBlob, blobBefore)
+        XCTAssertEqual(FastingPlan.read(from: restored), plan)
+        XCTAssertEqual(restored.metadata("inbody.focus", as: [String: String].self), ["mode": "recomp"])
+    }
+
+    func test_import_backupWithoutMetadataBlobStillRestores() throws {
+        let profile = UserProfile(name: "No blob")
+        profile.setMetadata("fasting.lengthMinutes", value: 18 * 60)
+        context.insert(profile)
+        try context.save()
+        let data = try JSONExportService.export(modelContext: context)
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var profileJSON = try XCTUnwrap(json["userProfile"] as? [String: Any])
+        XCTAssertNotNil(profileJSON["metadataBlob"], "Current exports carry the blob")
+        profileJSON.removeValue(forKey: "metadataBlob")
+        json["userProfile"] = profileJSON
+        let olderBackup = try JSONSerialization.data(withJSONObject: json)
+
+        try JSONImportService.restore(data: olderBackup, modelContext: context)
+        let restored = try XCTUnwrap(try context.fetch(FetchDescriptor<UserProfile>()).first)
+        XCTAssertEqual(restored.name, "No blob")
+        XCTAssertNil(restored.metadataBlob)
+    }
+
+    // MARK: - Export coverage
+
+    /// Every model in the current schema is either in the JSON export or
+    /// listed below as not exported yet. A new model fails this test until
+    /// someone decides. Models on the second list are lost by a restore, and
+    /// by DataResetService, whose pre-reset backup is this export.
+    func test_everySchemaModelIsExportedOrListedAsNotYetExported() {
+        let exported: [any PersistentModel.Type] = [
+            UserProfile.self, ScheduleBlock.self, DailyLog.self,
+            LiftSession.self, LiftExercise.self, LiftSet.self, // exercises and sets nest in LiftSessionDTO
+            BasketballSession.self, SwimSession.self, LabDraw.self, WearableEntry.self,
+            ProtocolEntry.self, PomodoroSession.self, AdminTask.self, LearningStreak.self,
+            CharacterStateLog.self, ActivityArchive.self, DetectedPattern.self,
+            PrescribedWorkout.self, ScheduleSuggestion.self, WeeklyProgram.self,
+            InBodyScan.self, SavedMeal.self, SavedMealItem.self, // items nest in SavedNutritionMealDTO
+            WorkoutEffortRecord.self
+        ]
+        // Not in the export yet (no DTO). Each needs a DTO, an import factory
+        // and a wipe decision before it can move to the list above.
+        let notYetExported: [any PersistentModel.Type] = [
+            StreakCounter.self, WorkoutEvent.self, CompletionHistory.self, FreezeApplication.self,
+            HealthKitWriteFailure.self, HydrationEntry.self, CoachInsight.self,
+            CustomActivityTemplate.self, CustomActivitySession.self,
+            ImplementationIntention.self, WeeklyReflection.self,
+            CoachMemory.self, LapseEvent.self, MilestoneUnlock.self,
+            Achievement.self, UserPersona.self, ScheduleGenerationRun.self,
+            TokenUsageEntry.self, BackgroundTaskLog.self,
+            FoodItem.self, FoodEntry.self, NutritionTargets.self
+        ]
+        let exportedIDs = Set(exported.map { ObjectIdentifier($0) })
+        let pendingIDs = Set(notYetExported.map { ObjectIdentifier($0) })
+        let schemaIDs = Set(AppSchema.current.models.map { ObjectIdentifier($0) })
+
+        XCTAssertTrue(exportedIDs.isDisjoint(with: pendingIDs), "A model is on both lists")
+        for model in AppSchema.current.models {
+            let id = ObjectIdentifier(model)
+            XCTAssertTrue(exportedIDs.contains(id) || pendingIDs.contains(id),
+                          "\(model) is neither exported nor listed in notYetExported")
+        }
+        for model in exported + notYetExported {
+            XCTAssertTrue(schemaIDs.contains(ObjectIdentifier(model)), "\(model) is not in the current schema")
+        }
+    }
 }

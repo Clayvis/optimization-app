@@ -58,6 +58,9 @@ struct UserProfileDTO: Codable {
     let equipmentAccess: String?
     let weeklyTrainingTargetSessions: Int?
     let restrictionsCSV: String?
+    /// UserProfile.metadataBlob (fasting plan, InBody focus and other keyed
+    /// settings). Optional, so backups from before it was exported still load.
+    let metadataBlob: Data?
 }
 
 struct ScheduleBlockDTO: Codable {
@@ -304,7 +307,8 @@ extension UserProfileDTO {
             secondaryGoalsCSV: m.secondaryGoalsCSV,
             equipmentAccess: m.equipmentAccess,
             weeklyTrainingTargetSessions: m.weeklyTrainingTargetSessions,
-            restrictionsCSV: m.restrictionsCSV
+            restrictionsCSV: m.restrictionsCSV,
+            metadataBlob: m.metadataBlob
         )
     }
 }
