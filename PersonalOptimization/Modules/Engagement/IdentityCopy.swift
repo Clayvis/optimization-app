@@ -15,37 +15,6 @@ enum IdentityCopy {
     static let learningLogged = "Practice in the bank."
     static let mealLogged = "Fueled on purpose."
 
-    // MARK: - Daily aggregate
-
-    static let dayCompleteAll = "Today belongs to the disciplined."
-    static let dayPartial = "You're building a record."
-
-    // MARK: - Notification copy (identity-framed)
-
-    enum Notification {
-        static let fastStartTitle = "Window opening"
-        static func fastStartBody(label: String) -> String {
-            "The \(label) fast window starts now. You've done this before."
-        }
-
-        static let fastEndTitle = "Window closed"
-        static func fastEndBody(label: String) -> String {
-            "The \(label) window is over. Eat with intention."
-        }
-
-        static let hydrationTitle = "Stay on it"
-        static func hydrationBody(progressOz: Double, targetMaxOz: Double) -> String {
-            "\(Int(progressOz)) of \(Int(targetMaxOz)) oz so far. Pick up the next bottle."
-        }
-
-        static func learningTitle(moduleName: String) -> String {
-            "\(moduleName) on deck"
-        }
-        static func learningBody(moduleName: String, targetMinutes: Int) -> String {
-            "\(targetMinutes) min of \(moduleName.lowercased()). You're someone who does this."
-        }
-    }
-
     // MARK: - Banners
 
     static let travelBanner = "Travel mode active. Streaks paused, not faked."
@@ -67,11 +36,6 @@ enum IdentityCopy {
     /// Shown when auto-grace spent a freeze on the user's behalf to protect a
     /// would-break streak. Identity-framed: mercy, never a faked completion.
     static let streakAutoProtected = "Grace day auto-applied. Your streak is safe. Mercy, not a faked log."
-
-    // MARK: - Mascot reasons (display-only, not load-bearing)
-
-    static let mascotProudStreak = "You hit a streak milestone."
-    static let mascotAchievementPR = "You set a new personal record."
 
     // MARK: - Durability handoff (design principle: identity outlasts the streak)
 

@@ -59,8 +59,8 @@ struct DiagnosticsView: View {
         .task { await computeMetrics() }
     }
 
-    /// Recomputes the 30-day instrumentation snapshot. Partner mode went in the
-    /// Dec 2026 cleanup, so the joint-streak indicator reads as unpaired.
+    /// Recomputes the 30-day instrumentation snapshot. Indicator 4 (joint
+    /// streak) went with partner mode in the Dec 2026 cleanup.
     private func computeMetrics() async {
         metrics = EngagementMetricsService(modelContext: modelContext).compute()
     }
@@ -101,12 +101,6 @@ struct DiagnosticsView: View {
                 metricRow(
                     "Grace days used",
                     graceText(m)
-                )
-
-                // 4. Joint-streak survival.
-                metricRow(
-                    "Joint streak",
-                    m.partnerPaired ? "joint \(m.jointStreak ?? 0) · solo \(m.soloStreak)" : "no partner paired"
                 )
 
                 // 5. Insight engagement.

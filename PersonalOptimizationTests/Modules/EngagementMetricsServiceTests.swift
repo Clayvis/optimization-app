@@ -192,28 +192,6 @@ final class EngagementMetricsServiceTests: XCTestCase {
         XCTAssertNil(m.graceBySource["freeze"], "Freeze rows on a sick day are not double-labeled.")
     }
 
-    // MARK: - Indicator 4: joint-streak survival
-
-    func test_jointStreak_isMinOfSelfAndPartner_whenPaired() throws {
-        let ctx = try makeContext()
-        let counter = StreakCounter(domain: .protocolAdherence)
-        counter.currentStreak = 5
-        ctx.insert(counter)
-        try ctx.save()
-
-        let m = service(ctx).compute(asOf: day(5), partnerCurrentStreak: 3)
-        XCTAssertTrue(m.partnerPaired)
-        XCTAssertEqual(m.soloStreak, 5)
-        XCTAssertEqual(m.jointStreak, 3)
-    }
-
-    func test_jointStreak_nilWhenNoPartner() throws {
-        let ctx = try makeContext()
-        let m = service(ctx).compute(asOf: day(5))
-        XCTAssertFalse(m.partnerPaired)
-        XCTAssertNil(m.jointStreak)
-    }
-
     // MARK: - Indicator 5: insight engagement
 
     func test_insightEngagement_ratesAndGate() throws {

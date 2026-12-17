@@ -2,75 +2,6 @@ import XCTest
 import UserNotifications
 @testable import PersonalOptimization
 
-final class NotificationSuppressionRulesTests: XCTestCase {
-    private let jst = TimeZone(identifier: "Asia/Tokyo")!
-
-    func test_suppress_duringSleepWindow_2300_returnsTrue() {
-        let date = jstDate(2026, 5, 4, 23, 0)
-        XCTAssertTrue(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_atSleepWindowStart_2200_returnsTrue() {
-        let date = jstDate(2026, 5, 4, 22, 0)
-        XCTAssertTrue(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_duringSleepWindow_0500_returnsTrue() {
-        let date = jstDate(2026, 5, 4, 5, 0)
-        XCTAssertTrue(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_atSleepWindowEnd_0700_returnsFalse() {
-        // 07:00 is OUTSIDE the [22:00, 07:00) sleep range.
-        let date = jstDate(2026, 5, 4, 7, 0)
-        XCTAssertFalse(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_afterHydrationCutoff_2100_returnsTrue() {
-        let date = jstDate(2026, 5, 4, 21, 0)
-        XCTAssertTrue(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_pre1000WithMorningIntake_returnsTrue() {
-        let date = jstDate(2026, 5, 4, 9, 0)
-        XCTAssertTrue(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 24
-        ))
-    }
-
-    func test_suppress_pre1000WithoutMorningIntake_returnsFalse() {
-        let date = jstDate(2026, 5, 4, 9, 0)
-        XCTAssertFalse(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    func test_suppress_midDay_noConditionsMatch_returnsFalse() {
-        let date = jstDate(2026, 5, 4, 14, 0)
-        XCTAssertFalse(NotificationSuppressionRules.shouldSuppressHydration(
-            at: date, timezone: jst, morningIntakeOz: 0
-        ))
-    }
-
-    private func jstDate(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
-        var c = DateComponents()
-        c.year = y; c.month = mo; c.day = d; c.hour = h; c.minute = mi
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = jst
-        return cal.date(from: c)!
-    }
-}
-
 // MARK: - Service tests with fake center
 
 final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Sendable {
@@ -150,16 +81,15 @@ final class NotificationServiceTests: XCTestCase {
         ])
     }
 
-    // Reminders the user turned on are scheduled even with the live status,
-    // and a refresh replaces them instead of stacking.
-    func test_replaceHabitRemindersAddsWithLiveStatusAndReplaces() async throws {
-        let live = NotificationService(center: fake, usesLiveStatus: true)
+    // Reminders the user turned on are scheduled, and a refresh replaces them
+    // instead of stacking.
+    func test_replaceHabitRemindersAddsAndReplaces() async throws {
         let first = HabitReminderPlan.Reminder(kind: .fastStart, fireDate: jstDate(2026, 5, 4, 20, 0),
                                                title: "t", body: "b", route: "fast")
         let second = HabitReminderPlan.Reminder(kind: .workoutReview, fireDate: jstDate(2026, 5, 5, 7, 30),
                                                 title: "t", body: "b", route: "today")
-        await live.replaceHabitReminders([first, second], timezone: jst)
-        await live.replaceHabitReminders([first], timezone: jst)
+        await service.replaceHabitReminders([first, second], timezone: jst)
+        await service.replaceHabitReminders([first], timezone: jst)
         let pending = await fake.pendingNotificationRequests()
         XCTAssertEqual(pending.map(\.identifier), ["reminder.fast.start.2026-05-04"])
         XCTAssertEqual(pending.first?.content.categoryIdentifier, NotificationIdentifier.reminderFastStartCategory)
@@ -170,7 +100,8 @@ final class NotificationServiceTests: XCTestCase {
     }
 
     func test_replaceHabitRemindersWithNothingClearsOnlyReminders() async throws {
-        _ = try await service.scheduleFastStart(at: jstDate(2026, 5, 4, 22, 0), label: "training", timezone: jst)
+        try await fake.add(Self.pendingRequest(id: "fast.start.2026-05-04",
+                                               category: NotificationIdentifier.fastStartCategory))
         let reminder = HabitReminderPlan.Reminder(kind: .fastEnd, fireDate: jstDate(2026, 5, 5, 12, 0),
                                                   title: "t", body: "b", route: "water")
         await service.replaceHabitReminders([reminder], timezone: jst)
@@ -189,81 +120,14 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(pending.count, 1)
     }
 
-    // Workout alerts go out right away, even with the live status on.
-    func test_postNowAddsAnImmediateWorkoutAlertWithLiveStatus() async {
-        let live = NotificationService(center: fake, usesLiveStatus: true)
+    // Workout alerts go out right away.
+    func test_postNowAddsAnImmediateWorkoutAlert() async {
         let nudge = WorkoutNudgePlan.Nudge(identifier: "nudge.workout.live.1", title: "t", body: "b", route: "train")
-        await live.postNow(nudge)
+        await service.postNow(nudge)
         XCTAssertEqual(fake.addedRequests.map(\.identifier), ["nudge.workout.live.1"])
         XCTAssertNil(fake.addedRequests.first?.trigger)
         XCTAssertEqual(fake.addedRequests.first?.content.categoryIdentifier, WorkoutNudgePlan.category)
         XCTAssertEqual(fake.addedRequests.first?.content.userInfo[NotificationIdentifier.routeKey] as? String, "train")
-    }
-
-    func test_scheduleHydrationReminder_duringSleep_returnsNil() async throws {
-        let date = jstDate(2026, 5, 4, 23, 0)
-        let id = try await service.scheduleHydrationReminder(
-            at: date, progressOz: 60, targetMaxOz: 130,
-            timezone: jst, morningIntakeOz: 0
-        )
-        XCTAssertNil(id)
-        XCTAssertTrue(fake.addedRequests.isEmpty)
-    }
-
-    func test_scheduleHydrationReminder_midDay_addsRequest() async throws {
-        let date = jstDate(2026, 5, 4, 14, 0)
-        let id = try await service.scheduleHydrationReminder(
-            at: date, progressOz: 60, targetMaxOz: 130,
-            timezone: jst, morningIntakeOz: 0
-        )
-        XCTAssertNotNil(id)
-        XCTAssertEqual(fake.addedRequests.count, 1)
-        XCTAssertEqual(fake.addedRequests.first?.content.categoryIdentifier, NotificationIdentifier.hydrationCategory)
-    }
-
-    func test_scheduleFastStart_addsRequest() async throws {
-        let date = jstDate(2026, 5, 4, 22, 0)
-        let id = try await service.scheduleFastStart(at: date, label: "training", timezone: jst)
-        XCTAssertTrue(id.hasPrefix("fast.start"))
-        XCTAssertEqual(fake.addedRequests.count, 1)
-        XCTAssertEqual(fake.addedRequests.first?.content.categoryIdentifier, NotificationIdentifier.fastStartCategory)
-    }
-
-    func test_scheduleFastEnd_addsRequest() async throws {
-        let date = jstDate(2026, 5, 5, 9, 0)
-        let id = try await service.scheduleFastEnd(at: date, label: "training", timezone: jst)
-        XCTAssertTrue(id.hasPrefix("fast.end"))
-        XCTAssertEqual(fake.addedRequests.count, 1)
-    }
-
-    // W3: re-scheduling the same behavior on the same local day replaces rather
-    // than stacks (cancel-before-schedule + stable id).
-    func test_scheduleFastStart_isIdempotentPerDay() async throws {
-        let morning = jstDate(2026, 5, 4, 21, 0)
-        let later = jstDate(2026, 5, 4, 21, 30)
-        let id1 = try await service.scheduleFastStart(at: morning, label: "training", timezone: jst)
-        let id2 = try await service.scheduleFastStart(at: later, label: "training", timezone: jst)
-        XCTAssertEqual(id1, id2, "Same behavior + local day must share a stable id.")
-        XCTAssertEqual(fake.addedRequests.count, 1, "Re-scheduling must replace, not stack.")
-    }
-
-    // W2: the calendar trigger fires at the user's wall-clock time, carrying the
-    // user's timezone rather than the device's.
-    func test_scheduleFastStart_triggerUsesUserTimezone() async throws {
-        let date = jstDate(2026, 5, 4, 22, 0)
-        _ = try await service.scheduleFastStart(at: date, label: "training", timezone: jst)
-        let trigger = fake.addedRequests.first?.trigger as? UNCalendarNotificationTrigger
-        XCTAssertEqual(trigger?.dateComponents.timeZone, jst)
-        XCTAssertEqual(trigger?.dateComponents.hour, 22)
-        XCTAssertEqual(trigger?.dateComponents.minute, 0)
-    }
-
-    func test_cancel_removesPendingRequests() async throws {
-        let date = jstDate(2026, 5, 4, 22, 0)
-        let id = try await service.scheduleFastStart(at: date, label: "training", timezone: jst)
-        XCTAssertEqual(fake.addedRequests.count, 1)
-        service.cancel(identifiers: [id])
-        XCTAssertEqual(fake.addedRequests.count, 0)
     }
 
     private func jstDate(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
@@ -273,18 +137,21 @@ final class NotificationServiceTests: XCTestCase {
         cal.timeZone = jst
         return cal.date(from: c)!
     }
-    func test_liveStatusSuppressesNewHabitReminderRequests() async throws {
-        let live = NotificationService(center: fake, usesLiveStatus: true)
-        _ = try await live.scheduleLearningReminder(at: Date(), moduleName: "Japanese", targetMinutes: 30, timezone: jst)
-        _ = try await live.scheduleFastStart(at: Date(), label: "Fast", timezone: jst)
-        let pending = await fake.pendingNotificationRequests()
-        XCTAssertTrue(pending.isEmpty)
+
+    /// A pending request left over from the old habit reminders. Built in a
+    /// nonisolated context and returned `sending`, like the service's own
+    /// requests, so handing it to the fake center does not trip Swift 6 region
+    /// isolation.
+    nonisolated private static func pendingRequest(id: String, category: String) -> sending UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = category
+        return UNNotificationRequest(identifier: id, content: content, trigger: nil)
     }
 
     func test_liveStatusUpgradeClearsOldHabitReminders() async throws {
-        _ = try await service.scheduleLearningReminder(at: Date(), moduleName: "Japanese", targetMinutes: 30, timezone: jst)
-        let live = NotificationService(center: fake, usesLiveStatus: true)
-        await live.cancelHabitReminders()
+        try await fake.add(Self.pendingRequest(id: "learning.Japanese.2026-05-04.0900",
+                                               category: NotificationIdentifier.learningCategory))
+        await service.cancelHabitReminders()
         let pending = await fake.pendingNotificationRequests()
         XCTAssertTrue(pending.isEmpty)
     }

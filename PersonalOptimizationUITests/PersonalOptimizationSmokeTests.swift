@@ -666,7 +666,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// and a bare tap() looks for the button only briefly before failing.
     private func tapTab(_ name: String, in app: XCUIApplication) {
         let button = tab(name, in: app)
-        XCTAssertTrue(waitUntilHittable(button, timeout: 20), "The \(name) tab is showing")
+        // The screen goes in the message (built only on failure): a missing
+        // tab has so far left no clue in the log about what covered it.
+        XCTAssertTrue(waitUntilHittable(button, timeout: 20),
+                      "The \(name) tab is showing. Screen now:\n\(app.debugDescription)")
         button.tap()
     }
 
