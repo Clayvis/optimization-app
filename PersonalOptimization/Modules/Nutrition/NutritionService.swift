@@ -170,16 +170,48 @@ final class NutritionService {
     /// The user's foods, most recently used first, then newest. Phase 1's
     /// "My foods" list; Phase 2 layers Recent / Frequent / Saved on top of
     /// the same `useCount` / `lastUsed` counters.
+    ///
+    /// The store narrows the rows first, so the whole food table is never
+    /// loaded: with no query, the first `limit` by that order are among the
+    /// `limit` most recently used foods and the `limit` newest never-used
+    /// ones (two bounded fetches); with a query, a case- and
+    /// diacritic-insensitive name or brand match, then the exact
+    /// lowercase-contains test below, so the result is the same as before.
     func foods(matching query: String = "", limit: Int = 50) -> [FoodItem] {
-        let all = modelContext.fetchOrEmpty(
-            FetchDescriptor<FoodItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        )
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let matches = needle.isEmpty ? all : all.filter { food in
-            food.name.lowercased().contains(needle) || (food.brand?.lowercased().contains(needle) ?? false)
+        let candidates: [FoodItem]
+        if needle.isEmpty {
+            var used = FetchDescriptor<FoodItem>(predicate: #Predicate<FoodItem> { $0.lastUsed != nil },
+                                                 sortBy: [SortDescriptor(\.lastUsed, order: .reverse)])
+            used.fetchLimit = max(1, limit)
+            var unused = FetchDescriptor<FoodItem>(predicate: #Predicate<FoodItem> { $0.lastUsed == nil },
+                                                   sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+            unused.fetchLimit = max(1, limit)
+            candidates = modelContext.fetchOrEmpty(used) + modelContext.fetchOrEmpty(unused)
+        } else {
+            let noBrand = ""
+            let matches = modelContext.fetchOrEmpty(FetchDescriptor<FoodItem>(
+                predicate: #Predicate<FoodItem> {
+                    $0.name.localizedStandardContains(needle) || ($0.brand ?? noBrand).localizedStandardContains(needle)
+                }))
+            candidates = matches.filter { food in
+                food.name.lowercased().contains(needle) || (food.brand?.lowercased().contains(needle) ?? false)
+            }
         }
-        let ordered = matches.sorted { ($0.lastUsed ?? $0.createdAt) > ($1.lastUsed ?? $1.createdAt) }
+        // Newest use first, falling back to creation; ties newest created first.
+        let ordered = candidates.sorted { lhs, rhs in
+            let left = lhs.lastUsed ?? lhs.createdAt
+            let right = rhs.lastUsed ?? rhs.createdAt
+            return left != right ? left > right : lhs.createdAt > rhs.createdAt
+        }
         return Array(ordered.prefix(limit))
+    }
+
+    /// True when at least one food is stored (one-row fetch).
+    func hasFoods() -> Bool {
+        var descriptor = FetchDescriptor<FoodItem>()
+        descriptor.fetchLimit = 1
+        return modelContext.fetchFirstOrNil(descriptor) != nil
     }
 
     // MARK: - Repeat meals
