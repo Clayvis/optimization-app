@@ -109,3 +109,60 @@ enum ActiveStatusService {
                                    focusStart: focus?.start, focusEnd: focus?.end)
     }
 }
+
+/// Coalesces Lock Screen and reminder refreshes. Launch, foreground, a
+/// confirmed log and a recompute can all ask within the same moment (a water
+/// log alone posts more than one notification), and each used to run its own
+/// refresh in its own Task, so Live Activity updates and pending reminder
+/// rewrites could interleave. Here one refresh runs at a time; a request that
+/// arrives while one is running marks the coordinator dirty, and exactly one
+/// more refresh runs afterwards. `startIfNeeded` from every request folded
+/// into that next run is OR-ed, so a foreground request is never lost to a
+/// concurrent log.
+@MainActor
+final class StatusRefreshCoordinator {
+    /// One refresh pass. Receives the model context of the latest request
+    /// and whether the Live Activity may be started.
+    typealias Refresh = @MainActor (_ context: ModelContext, _ startIfNeeded: Bool) async -> Void
+
+    /// The app's coordinator: the Lock Screen status first, then the habit
+    /// reminders, the order RootView has always used.
+    static let shared = StatusRefreshCoordinator { context, startIfNeeded in
+        await ActiveStatusService.refresh(context: context, startIfNeeded: startIfNeeded)
+        // A water log or a fast change rewrites the fast-end line.
+        await HabitReminderInstaller.refresh(context: context)
+    }
+
+    private let refresh: Refresh
+    private var isRunning = false
+    private var isDirty = false
+    private var pendingStart = false
+    private var pendingContext: ModelContext?
+
+    /// Test seam: inject the refresh pass.
+    init(refresh: @escaping Refresh) {
+        self.refresh = refresh
+    }
+
+    /// Runs a refresh now, or folds this request into the one queued behind
+    /// the refresh already running. Returns at once in the second case; the
+    /// caller that started the run awaits every pass it drains.
+    func request(context: ModelContext, startIfNeeded: Bool) async {
+        pendingContext = context
+        pendingStart = pendingStart || startIfNeeded
+        if isRunning {
+            isDirty = true
+            return
+        }
+        isRunning = true
+        defer { isRunning = false }
+        repeat {
+            isDirty = false
+            let start = pendingStart
+            pendingStart = false
+            guard let target = pendingContext else { return }
+            pendingContext = nil
+            await refresh(target, start)
+        } while isDirty
+    }
+}
