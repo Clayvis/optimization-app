@@ -61,10 +61,6 @@ final class NutritionService {
                          healthKit: healthKit)
     }
 
-    func startOfDay(_ date: Date) -> Date {
-        calendar.startOfDay(for: date)
-    }
-
     // MARK: - Targets
 
     /// The targets in force on `date`: the latest row effective at or before

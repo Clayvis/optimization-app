@@ -57,10 +57,6 @@ final class LearningService {
         return streak
     }
 
-    func currentStreak(module: LearningModule) -> LearningStreak {
-        upsertStreak(module: module)
-    }
-
     // MARK: - Helpers
 
     private func upsertDailyLog(for date: Date) -> DailyLog {

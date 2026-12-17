@@ -149,12 +149,6 @@ final class LearningServiceTests: XCTestCase {
         XCTAssertEqual(streak.longestStreak, 0)
     }
 
-    func test_currentStreak_returnsLearningStreakEntity() {
-        let streak = service.currentStreak(module: .guitar)
-        XCTAssertEqual(streak.module, "guitar")
-        XCTAssertEqual(streak.currentStreak, 0)
-    }
-
     private func jstDate(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
         var c = DateComponents()
         c.year = y; c.month = mo; c.day = d; c.hour = h; c.minute = mi
