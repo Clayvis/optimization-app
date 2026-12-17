@@ -3,11 +3,15 @@ import WidgetKit
 import SwiftUI
 
 struct WorkoutLiveActivity: Widget {
+    /// A tap opens the Train tab, where this activity is running.
+    static let openURL = URL(string: "personaloptimization://train")
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
             LockScreenWorkoutView(context: context)
                 .activityBackgroundTint(Color.black.opacity(0.4))
                 .activitySystemActionForegroundColor(.white)
+                .widgetURL(Self.openURL)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -35,6 +39,7 @@ struct WorkoutLiveActivity: Widget {
             } minimal: {
                 Image(systemName: "figure.run").foregroundStyle(.tint)
             }
+            .widgetURL(Self.openURL)
         }
     }
 }

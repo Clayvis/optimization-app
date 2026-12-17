@@ -318,6 +318,23 @@ final class DailyGoalLiveActivityControllerTests: XCTestCase {
         XCTAssertNil(State(completedDomains: 0, totalDomains: 4, streak: 0).countdown(asOf: now))
     }
 
+    func test_lockScreenTimerNamesTheBlockItCounts() {
+        typealias State = DailyGoalActivityAttributes.State
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let start = now.addingTimeInterval(-10 * 60)
+        let underWay = State(completedDomains: 0, totalDomains: 4, streak: 0, focusTitle: "Deep work",
+                             focusStart: start, focusEnd: start.addingTimeInterval(3600))
+            .countdown(asOf: now, window: 12 * 3600)
+        XCTAssertEqual(underWay.map { State.countdownLabel(title: $0.title, isNow: $0.isNow) }, "Deep work ends in")
+
+        let later = State(completedDomains: 0, totalDomains: 4, streak: 0, focusTitle: "Lift",
+                          focusStart: now.addingTimeInterval(80 * 60), focusEnd: now.addingTimeInterval(140 * 60))
+            .countdown(asOf: now, window: 12 * 3600)
+        XCTAssertEqual(later.map { State.countdownLabel(title: $0.title, isNow: $0.isNow) }, "Lift starts in")
+        XCTAssertGreaterThan(later?.target ?? .distantPast, now,
+                             "The timer's range starts at the same now the countdown was read with")
+    }
+
     func test_stateFromAnOlderBuildStillDecodes() throws {
         let old = #"{"completedDomains":1,"totalDomains":4,"streak":2}"#
         let state = try JSONDecoder().decode(DailyGoalActivityAttributes.State.self, from: Data(old.utf8))

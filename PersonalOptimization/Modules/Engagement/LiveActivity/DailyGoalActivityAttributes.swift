@@ -88,6 +88,13 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
             }
             return nil
         }
+
+        /// The words in front of the timer, so the Lock Screen says what it
+        /// counts: "Deep work ends in" while the block runs, "Lift starts in"
+        /// before it starts.
+        public static func countdownLabel(title: String, isNow: Bool) -> String {
+            isNow ? "\(title) ends in" : "\(title) starts in"
+        }
     }
 
     public init(dayStart: Date) {

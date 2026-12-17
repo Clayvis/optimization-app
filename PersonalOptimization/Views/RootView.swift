@@ -135,6 +135,7 @@ struct RootView: View {
 
     private func open(route: String?) {
         switch route {
+        case "today": selectedTab = .today
         case "fast": selectedTab = .fasting
         case "water": selectedTab = .hydration
         case "train": selectedTab = .training
