@@ -11,11 +11,11 @@ import SwiftUI
 /// rule that every motif is drawn in SwiftUI.
 ///
 /// Deliberately dependency-free: no UIKit, no Theme, no SwiftData. It takes
-/// the state as a raw string so the widget extension can render it without
-/// compiling the model layer.
+/// the state as a raw string so the Home Screen widget (MascotHomeWidget, in
+/// the Live Activity extension) can render it without compiling the model layer.
 struct MascotIllustration: View {
     /// Accent pigments per mascot variant. Self-contained (no Theme import)
-    /// so the widget and complication targets can compile this file alone.
+    /// so the Live Activity extension can compile this file alone.
     struct Palette: Sendable {
         let accent: Color
         let accentDeep: Color
