@@ -43,6 +43,9 @@ enum DataResetService {
         center.removeAllDeliveredNotifications()
         FastingLiveActivityController.dismissAllSync()
         WorkoutLiveActivityController.dismissAllSync()
+        // The daily goal card would otherwise keep showing the erased day's
+        // tracks and streak until its own day ran out.
+        Task { await DailyGoalLiveActivityController.endAll() }
         WidgetCenter.shared.reloadAllTimelines()
     }
 

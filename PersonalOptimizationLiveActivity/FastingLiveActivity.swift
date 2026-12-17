@@ -3,11 +3,15 @@ import WidgetKit
 import SwiftUI
 
 struct FastingLiveActivity: Widget {
+    /// A tap opens the Fast tab, where this activity is running.
+    static let openURL = URL(string: "personaloptimization://fast")
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FastingActivityAttributes.self) { context in
             LockScreenFastingView(context: context)
                 .activityBackgroundTint(Color.black.opacity(0.4))
                 .activitySystemActionForegroundColor(.white)
+                .widgetURL(Self.openURL)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -41,6 +45,7 @@ struct FastingLiveActivity: Widget {
                 Image(systemName: "timer")
                     .foregroundStyle(.tint)
             }
+            .widgetURL(Self.openURL)
         }
     }
 }
