@@ -157,12 +157,15 @@ struct WatchDay: Equatable, Sendable {
     }
 }
 
-/// One tile: today's value and, when there is one, the 7-day average.
+/// One tile: today's value and, when there is one, the 7-day average and
+/// where today sits against it.
 struct WatchReading: Identifiable, Equatable, Sendable {
-    var id: String { label }
-    let label: String
+    var id: String { metric.id }
+    let metric: WatchMetricGuide
     let value: String
     let comparison: String?
+    var trend: WatchTrend?
+    var label: String { metric.cardLabel }
 }
 
 enum WatchReadings {
@@ -172,30 +175,33 @@ enum WatchReadings {
     /// Health shows it.
     static func make(today: WatchDay, history: [WatchDay]) -> [WatchReading] {
         var readings: [WatchReading] = []
-        func add(_ label: String, _ value: Double?, _ past: [Double], _ format: (Double) -> String) {
+        func add(_ metric: WatchMetricGuide, _ value: Double?, _ past: [Double], _ format: (Double) -> String) {
             guard let value else { return }
-            readings.append(WatchReading(label: label, value: format(value),
-                                         comparison: mean(past).map { "7-day avg \(format($0))" }))
+            let average = mean(past)
+            readings.append(WatchReading(metric: metric, value: format(value),
+                                         comparison: average.map { "7-day avg \(format($0))" },
+                                         trend: average.map { metric.trend(today: value, average: $0) }))
         }
-        add("HRV", today.hrv, history.compactMap(\.hrv)) { "\(Int($0.rounded())) ms" }
-        add("Resting heart rate", today.restingHR.map(Double.init), history.compactMap(\.restingHR).map(Double.init)) {
+        add(.hrv, today.hrv, history.compactMap(\.hrv)) { "\(Int($0.rounded())) ms" }
+        add(.restingHeartRate, today.restingHR.map(Double.init), history.compactMap(\.restingHR).map(Double.init)) {
             "\(Int($0.rounded())) bpm"
         }
-        add("Sleep", today.sleepHours, history.compactMap(\.sleepHours), sleepText)
-        add("Respiratory rate", today.respiratoryRate, history.compactMap(\.respiratoryRate)) {
+        add(.sleep, today.sleepHours, history.compactMap(\.sleepHours), sleepText)
+        add(.respiratoryRate, today.respiratoryRate, history.compactMap(\.respiratoryRate)) {
             String(format: "%.1f br/min", $0)
         }
-        add("Blood oxygen", today.oxygenPercent, history.compactMap(\.oxygenPercent)) { "\(Int($0.rounded()))%" }
+        add(.bloodOxygen, today.oxygenPercent, history.compactMap(\.oxygenPercent)) { "\(Int($0.rounded()))%" }
         if let temp = today.wristTemperatureC, let average = mean(history.compactMap(\.wristTemperatureC)) {
             let changeF = (temp - average) * 9 / 5
-            readings.append(WatchReading(label: "Wrist temperature",
+            readings.append(WatchReading(metric: .wristTemperature,
                                          value: String(format: "%+.1f°F", changeF),
-                                         comparison: "vs your 7-day avg"))
+                                         comparison: "vs your 7-day avg",
+                                         trend: WatchMetricGuide.wristTemperature.trend(today: temp, average: average)))
         }
-        add("Steps", today.steps.map(Double.init), history.compactMap(\.steps).map(Double.init)) {
+        add(.steps, today.steps.map(Double.init), history.compactMap(\.steps).map(Double.init)) {
             Int($0.rounded()).formatted()
         }
-        add("Daylight", today.daylightMinutes.map(Double.init), history.compactMap(\.daylightMinutes).map(Double.init)) {
+        add(.daylight, today.daylightMinutes.map(Double.init), history.compactMap(\.daylightMinutes).map(Double.init)) {
             "\(Int($0.rounded())) min"
         }
         return readings
@@ -213,11 +219,13 @@ enum WatchReadings {
 
 /// Today's Apple Watch readings beside their 7-day averages, on Today, so
 /// they don't need Health to read. Renders nothing until Health has synced
-/// at least one of them for today.
+/// at least one of them for today. Tapping a reading opens a plain-language
+/// explainer (`WatchMetricGuide`).
 @MainActor
 struct WatchReadingsCard: View {
     @Query private var logs: [DailyLog]
     let now: Date
+    @State private var explained: WatchMetricGuide?
 
     init(now: Date) {
         self.now = now
@@ -241,7 +249,7 @@ struct WatchReadingsCard: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 SectionEyebrow(title: "FROM YOUR WATCH", tint: Theme.kurenai)
-                Text("Today, next to your last 7 days.")
+                Text("Today, next to your last 7 days. Tap a reading to see what it means.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading),
@@ -254,14 +262,34 @@ struct WatchReadingsCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dojoCardSurface()
             .accessibilityIdentifier("today.watchReadings")
+            .sheet(item: $explained) { metric in
+                WatchMetricSheet(guide: metric, reading: items.first { $0.metric == metric })
+            }
         }
     }
 
     private func tile(_ reading: WatchReading) -> some View {
+        Button {
+            explained = reading.metric
+        } label: {
+            tileContent(reading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Explains this reading")
+        .accessibilityIdentifier("today.watchReadings.\(reading.metric.rawValue)")
+    }
+
+    private func tileContent(_ reading: WatchReading) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(reading.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 4) {
+                Text(reading.label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                Image(systemName: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+            }
             Text(reading.value)
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
@@ -272,7 +300,107 @@ struct WatchReadingsCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The explainer for one watch reading: the user's own numbers first, then
+/// what the reading means, which way is good, what moves it and how to
+/// improve it. Copy lives in `WatchMetricGuide`.
+@MainActor
+struct WatchMetricSheet: View {
+    let guide: WatchMetricGuide
+    /// Today's tile, when the card still shows one for this reading.
+    let reading: WatchReading?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    if let reading { yourNumbers(reading) }
+                    section("What it is", guide.meaning)
+                    section("What it tells you", guide.whyItMatters)
+                    section("What good looks like", guide.goodDirection)
+                    section("What moves it", guide.whatMovesIt)
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        SectionEyebrow(title: "HOW TO IMPROVE IT", tint: Theme.kurenai)
+                        ForEach(Array(guide.howToImprove.enumerated()), id: \.offset) { _, tip in
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.kurenai)
+                                    .accessibilityHidden(true)
+                                Text(tip)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    Text(guide.unitNote)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(WatchMetricGuide.disclaimer)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Theme.Space.l)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(guide.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("today.watchReadings.guide")
+    }
+
+    private func yourNumbers(_ reading: WatchReading) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            SectionEyebrow(title: "YOUR NUMBERS", tint: Theme.kurenai)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                Text(reading.value)
+                    .font(.title2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                Text("today")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let comparison = reading.comparison {
+                Text(comparison)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let trend = reading.trend {
+                Text(guide.todayVersusUsual(trend))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(Theme.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dojoCardSurface()
+    }
+
+    private func section(_ heading: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(heading)
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
