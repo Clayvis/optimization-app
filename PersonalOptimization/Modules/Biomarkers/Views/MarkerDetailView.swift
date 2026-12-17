@@ -167,7 +167,7 @@ struct MarkerDetailView: View {
                 VStack(spacing: 0) {
                     ForEach(series.reversed(), id: \.date) { point in
                         HStack {
-                            Text(point.date, format: .dateTime.day().month().year())
+                            Text(point.date, format: LabDrawStore.dayFormat)
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer()
