@@ -22,3 +22,16 @@ No test was loosened, skipped or given a longer timeout.
 ## Follow-up
 If first-launch failures still show up, move the simulator boot after the build
 so the compile and the simulator do not compete for memory.
+
+## Second cause: the tab bar's other layout (found after the first push)
+PR 32's Duo run (job 154332615219) printed the screen when "The Train tab is
+showing" failed. The app was fine and on Today, but the tab bar was a floating
+vertical bar at the trailing edge (window 466 x 678). Its buttons have the
+labels but no identifier; the SF Symbol identifier sits on a child image. The
+test's tab lookup demanded the identifier on the button, so it never matched.
+
+`tab(_:in:)` now matches the button by label plus the symbol on the button or
+on its child image, `waitForTab` waits for either layout, and
+`tapToolbarButton` skips buttons holding a tab symbol image so the day view's
+"Today" can't hit the Today tab. Assertions are unchanged; no test was skipped
+or given more time.

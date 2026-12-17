@@ -25,7 +25,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func testPrimaryNavigationAndScheduleSettings() {
         continueAfterFailure = false
         let app = launchApp()
-        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForTab("Today", in: app, timeout: 15))
         tapTab("Dojo", in: app)
         XCTAssertTrue(app.navigationBars["The Dojo"].waitForExistence(timeout: 10))
         openScheduleRow("Time anchors", in: app)
@@ -40,7 +40,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     func test_resetAppReturnsToSetup() {
         continueAfterFailure = false
         let app = launchApp()
-        XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForTab("Dojo", in: app, timeout: 15))
         tapTab("Dojo", in: app)
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
@@ -67,7 +67,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-seeded-schedule"]
         app.launch()
-        XCTAssertTrue(tab("Dojo", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForTab("Dojo", in: app, timeout: 15))
         tapTab("Dojo", in: app)
         openScheduleRow("Time anchors", in: app)
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
@@ -126,7 +126,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = launchApp()
         // Match the card by identifier whatever element type it is exposed as,
         // scrolling in case it is not near the viewport yet.
-        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForTab("Today", in: app, timeout: 15))
         let card = app.descendants(matching: .any).matching(identifier: "today.nutritionCard").firstMatch
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(card.exists, "Today shows the nutrition card")
@@ -166,7 +166,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["nutrition.targets"].waitForExistence(timeout: 10), "Back on the day view after saving")
 
         goBack(in: app)
-        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForTab("Today", in: app, timeout: 10))
         // Today keeps the scroll offset from the earlier swipes; the criterion
         // is about the top of the list, so return there first.
         for _ in 0..<3 { app.swipeDown() }
@@ -513,7 +513,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-suggested-lift"]
         app.launch()
-        XCTAssertTrue(tab("Today", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForTab("Today", in: app, timeout: 15))
         let review = app.buttons["Review"]
         let plan = app.buttons["today.trainingPlan"]
         for _ in 0..<5 where !plan.exists && !review.exists { app.swipeUp() }
@@ -649,27 +649,44 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         continues.first(where: { $0.frame.minY >= tip.frame.minY })?.tap()
     }
 
-    /// A tab of the root TabView. In compact width (every iPhone, the iPhone Duo
-    /// folded) the tabs sit in a bottom TabBar. In regular width (the Duo's inner
-    /// display) the sidebar-adaptable style draws them at the top as plain buttons
-    /// outside any TabBar, so match the button itself: its label, plus the tab's
-    /// SF Symbol identifier where it has one, which keeps a same-named toolbar
-    /// button (the day view's disabled "Today") from matching.
+    /// A tab of the root TabView, in whichever layout the tab bar takes. In
+    /// compact width (every iPhone, the iPhone Duo folded) the tabs sit in a
+    /// bottom TabBar, and in regular width (the Duo's inner display) the
+    /// sidebar-adaptable style draws them at the top as plain buttons; there
+    /// the button itself carries the tab's SF Symbol as identifier. Some
+    /// launches instead draw a floating vertical bar at the trailing edge,
+    /// whose buttons carry no identifier and hold the symbol in a child image
+    /// (CI, Dec 17). Either way the symbol keeps a same-named toolbar button
+    /// (the day view's disabled "Today") from matching.
     private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
-        let predicate = tabSymbols[name].map { NSPredicate(format: "label == %@ AND identifier == %@", name, $0) }
-            ?? NSPredicate(format: "label == %@", name)
-        return app.buttons.matching(predicate).firstMatch
+        let named = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        guard let symbol = tabSymbols[name] else { return named.firstMatch }
+        let ownSymbol = named.matching(identifier: symbol).firstMatch
+        return ownSymbol.exists ? ownSymbol : named.containing(.image, identifier: symbol).firstMatch
+    }
+
+    /// Waits for a tab in any of its layouts. `tab(_:in:)` settles on one
+    /// layout's query when called, so ask again until either one shows.
+    private func waitForTab(_ name: String, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if tab(name, in: app).exists { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        return false
     }
 
     /// Taps a tab once it can take the tap. Right after launch, or after a push,
     /// a slow runner can still be drawing the tab bar (or the Duo's top tabs),
     /// and a bare tap() looks for the button only briefly before failing.
     private func tapTab(_ name: String, in app: XCUIApplication) {
-        let button = tab(name, in: app)
         // The screen goes in the message (built only on failure): a missing
         // tab has so far left no clue in the log about what covered it.
-        XCTAssertTrue(waitUntilHittable(button, timeout: 20),
+        XCTAssertTrue(waitForTab(name, in: app, timeout: 20),
                       "The \(name) tab is showing. Screen now:\n\(app.debugDescription)")
+        let button = tab(name, in: app)
+        XCTAssertTrue(waitUntilHittable(button, timeout: 20),
+                      "The \(name) tab can take a tap. Screen now:\n\(app.debugDescription)")
         button.tap()
     }
 
@@ -677,10 +694,15 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// overflow menu, as the Duo's inner display does with the day view's arrows
     /// once the top tab bar takes the middle of the bar.
     private func tapToolbarButton(_ label: String, in app: XCUIApplication) {
-        // Tab buttons carry their SF Symbol as identifier; toolbar buttons here carry none.
-        let notATab = NSPredicate(format: "label == %@ AND NOT (identifier IN %@)", label, Array(tabSymbols.values))
-        let button = app.buttons.matching(notATab).firstMatch
-        if button.waitForExistence(timeout: 5) {
+        // Tab buttons carry their SF Symbol as identifier, or (in the floating
+        // vertical tab bar) as a child image's; toolbar buttons here carry none.
+        let symbols = Array(tabSymbols.values)
+        let notATab = NSPredicate(format: "label == %@ AND NOT (identifier IN %@)", label, symbols)
+        let candidates = app.buttons.matching(notATab)
+        if candidates.firstMatch.waitForExistence(timeout: 5),
+           let button = candidates.allElementsBoundByIndex.first(where: {
+               !$0.images.matching(NSPredicate(format: "identifier IN %@", symbols)).firstMatch.exists
+           }) {
             button.tap()
             return
         }
