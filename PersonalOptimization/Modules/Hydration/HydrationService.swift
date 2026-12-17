@@ -44,8 +44,13 @@ final class HydrationService {
     /// ("I need a rest day" rests it, "Train today" turns a scheduled rest
     /// day into a training day), else the schedule.
     func dayType(for date: Date) -> DayType {
+        dayType(for: date, log: existingLog(for: date))
+    }
+
+    /// `dayType(for:)` with the day's live DailyLog already fetched.
+    private func dayType(for date: Date, log: DailyLog?) -> DayType {
         let scheduled = scheduledDayType(for: date)
-        switch DailyLogStore.dayChoice(existingLog(for: date)) {
+        switch DailyLogStore.dayChoice(log) {
         case .rest?: return .rest
         case .train?: return scheduled == .rest ? .lift : scheduled
         case nil: return scheduled
@@ -97,7 +102,12 @@ final class HydrationService {
 
     /// The day-type's own range from the weekday table, before training.
     func dayTypeRange(for date: Date) -> ClosedRange<Double> {
-        switch dayType(for: date) {
+        dayTypeRange(for: date, log: existingLog(for: date))
+    }
+
+    /// `dayTypeRange(for:)` with the day's live DailyLog already fetched.
+    private func dayTypeRange(for date: Date, log: DailyLog?) -> ClosedRange<Double> {
+        switch dayType(for: date, log: log) {
         case .basketball: return targets.basketball.min...targets.basketball.max
         case .swim:       return targets.swim.min...targets.swim.max
         case .lift:       return targets.lift.min...targets.lift.max
@@ -225,17 +235,31 @@ final class HydrationService {
     }
 
     /// The last `count` days through the day containing `date`, newest first.
+    /// Two fetches in all (the days' DailyLog rows and their training), not
+    /// three per day.
     func recentDays(_ count: Int = 7, asOf date: Date) -> [DaySummary] {
-        let today = calendar.startOfDay(for: date)
-        return (0..<max(0, count)).compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let log = existingLog(for: day)
-            let training = trainingAdjustmentOz(for: day)
+        let cal = calendar
+        let today = cal.startOfDay(for: date)
+        let days = (0..<max(0, count)).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
+        guard let oldest = days.last else { return [] }
+        let training = HydrationTrainingAdjustment.dailyAdjustments(from: oldest, modelContext: modelContext,
+                                                                     calendar: cal)
+        let logs = modelContext.fetchOrEmpty(FetchDescriptor<DailyLog>(
+            predicate: #Predicate<DailyLog> { $0.date >= oldest && $0.supersededAt == nil }
+        ))
+        // Same row existingLog(for:) finds: the live log stamped with the day's start.
+        let logByDay = Dictionary(logs.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
+        return days.map { day in
+            let key = cal.startOfDay(for: day)
+            let log = logByDay[key]
+            let trainingOz = training[key] ?? 0
+            let target = HydrationRules.targetRange(table: dayTypeRange(for: day, log: log), restMin: targets.rest.min,
+                                                    trainingAdjustmentOz: trainingOz)
             return DaySummary(day: day,
                               intakeOz: log?.waterOz ?? 0,
-                              targetMinOz: targetRange(for: day, trainingAdjustmentOz: training).lowerBound,
+                              targetMinOz: target.lowerBound,
                               electrolyteDrinks: log?.electrolyteSessions ?? 0,
-                              trained: training > 0)
+                              trained: trainingOz > 0)
         }
     }
 

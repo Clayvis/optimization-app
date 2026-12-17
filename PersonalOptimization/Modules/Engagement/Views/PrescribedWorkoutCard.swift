@@ -8,15 +8,18 @@ import SwiftData
 struct PrescribedWorkoutCard: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
-    @Query(sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
-    private var prescriptions: [PrescribedWorkout]
+    /// Recent prescriptions only, newest first. The card shows today's alone,
+    /// and history grows by a row a day forever, so the query is bounded
+    /// in init to rows for the last two days onward (slack for a time zone
+    /// change or the card staying on screen past midnight).
+    @Query private var prescriptions: [PrescribedWorkout]
 
     /// Set by parents that host `SuggestedWorkoutDestination` on their own
     /// scroll container (Today). SwiftUI does not support a navigation
     /// destination inside a lazy container, so a parent that may show this
     /// card in one hosts the destination itself and the card only reports
     /// which suggestion to open. Nil: the card navigates.
-    var onOpenWorkout: ((PrescribedWorkout) -> Void)? = nil
+    var onOpenWorkout: ((PrescribedWorkout) -> Void)?
 
     @State private var loading = false
     @State private var showingWorkout = false
@@ -29,6 +32,16 @@ struct PrescribedWorkoutCard: View {
     @State private var showingAdaptSheet = false
     @State private var adaptation = "Make it shorter"
     @State private var customAdaptation = ""
+
+    init(onOpenWorkout: ((PrescribedWorkout) -> Void)? = nil) {
+        self.onOpenWorkout = onOpenWorkout
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        let today = cal.startOfDay(for: Date())
+        let since = cal.date(byAdding: .day, value: -2, to: today) ?? today
+        _prescriptions = Query(filter: #Predicate<PrescribedWorkout> { $0.forDate >= since },
+                               sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
+    }
 
     private var profile: UserProfile? { profiles.first }
 

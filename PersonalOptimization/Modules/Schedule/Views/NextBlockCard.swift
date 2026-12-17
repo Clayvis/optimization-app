@@ -3,41 +3,29 @@ import SwiftData
 
 /// V11 daily-launch polish. Foregrounds "the next thing" on TodayView so the
 /// user lands on a clear next-action instead of a wall of cards. Three
-/// states:
+/// read-only states:
 ///
-/// 1. In a block right now: shows current activity, time remaining, and a
-///    "Start" CTA that maps to the relevant module (lift / basketball /
-///    swim / learning / custom). The CTA is a stub for non-trainable types.
-/// 2. Next block today: shows the upcoming activity, minutes until start,
-///    and "Snooze 15 min" / "Reschedule today" CTAs.
-/// 3. No more blocks today: shows the next training day or "Nothing else
-///    scheduled today" as a final fallback.
+/// 1. In a block right now: the current activity and the minutes left.
+/// 2. Next block today: the upcoming activity and the minutes until it starts.
+/// 3. No more blocks today: "Nothing else scheduled today".
 ///
-/// Mirrors the data shape ScheduleService already exposes (currentBlock,
-/// nextBlock) — no new persistence. The refresh ticker is a single
-/// TimelineView at 60s cadence, scoped to this card only, so it doesn't
-/// thrash the rest of TodayView's body evaluation.
-@MainActor
+/// The caller passes the current and next block, picked from the day's
+/// blocks it already fetched (ScheduleService.currentBlock(in:at:) and
+/// nextBlock(in:after:)), and the minutes since midnight. The card runs no
+/// fetch and no timer of its own; it refreshes when the caller's clock
+/// (TodayView's 60 s tick) changes those inputs.
 struct NextBlockCard: View {
-    @Environment(\.modelContext) private var modelContext
+    let current: ScheduleBlock?
+    let next: ScheduleBlock?
+    /// Minutes since local midnight at the caller's `now`.
+    let nowMinutes: Int
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            cardContents(now: timeline.date)
-        }
-    }
-
-    @ViewBuilder
-    private func cardContents(now: Date) -> some View {
-        let service = ScheduleService(modelContext: modelContext)
-        let current = service.currentBlock(at: now)
-        let next = service.nextBlock(after: now)
-
         VStack(alignment: .leading, spacing: 8) {
             if let current {
-                inProgressView(block: current, now: now)
+                inProgressView(block: current)
             } else if let next {
-                upcomingView(block: next, now: now)
+                upcomingView(block: next)
             } else {
                 emptyView()
             }
@@ -48,9 +36,8 @@ struct NextBlockCard: View {
     }
 
     @ViewBuilder
-    private func inProgressView(block: ScheduleBlock, now: Date) -> some View {
+    private func inProgressView(block: ScheduleBlock) -> some View {
         let endMinutes = ScheduleService.parseTimeToMinutes(block.endTime) ?? 0
-        let nowMinutes = ScheduleService(modelContext: modelContext).minutesFromMidnight(at: now)
         let remaining = max(0, endMinutes - nowMinutes)
         VStack(alignment: .leading, spacing: 4) {
             Text("In progress")
@@ -65,9 +52,8 @@ struct NextBlockCard: View {
     }
 
     @ViewBuilder
-    private func upcomingView(block: ScheduleBlock, now: Date) -> some View {
+    private func upcomingView(block: ScheduleBlock) -> some View {
         let startMinutes = ScheduleService.parseTimeToMinutes(block.startTime) ?? 0
-        let nowMinutes = ScheduleService(modelContext: modelContext).minutesFromMidnight(at: now)
         let untilStart = max(0, startMinutes - nowMinutes)
         VStack(alignment: .leading, spacing: 4) {
             Text("Up next")
@@ -96,7 +82,7 @@ struct NextBlockCard: View {
 
 #if DEBUG
 #Preview {
-    NextBlockCard()
+    NextBlockCard(current: nil, next: nil, nowMinutes: 0)
         .modelContainer(for: [ScheduleBlock.self], inMemory: true)
         .padding()
 }

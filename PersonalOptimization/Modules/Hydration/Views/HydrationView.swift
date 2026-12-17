@@ -6,8 +6,11 @@ struct HydrationView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
     @State private var service: HydrationService?
-    @State private var loadError: String?
     @State private var refreshTrigger = 0
+    /// Today's numbers, history and entries, read from SwiftData when a log
+    /// or sync changes them, not on every render (a keystroke in the custom
+    /// amount field used to rerun every fetch).
+    @State private var snapshot: HydrationSnapshot?
 
     @State private var customAmount: Double = 0
     @State private var customUnit: HydrationUnit = .oz
@@ -16,10 +19,10 @@ struct HydrationView: View {
     @State private var celebrationTrigger = 0
     @State private var actionError: String?
 
-    /// Live effort records: the target follows today's training as soon as a
-    /// workout is saved or arrives from the watch.
-    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
-    private var effortRecords: [WorkoutEffortRecord]
+    /// Live effort records for the days on screen (today and the 7-day
+    /// history): the target follows today's training as soon as a workout is
+    /// saved or arrives from the watch. Bounded, since history is kept forever.
+    @Query private var effortRecords: [WorkoutEffortRecord]
 
     /// Recent day rows, so a total changed by sync or a reconcile redraws the screen.
     @Query private var recentLogs: [DailyLog]
@@ -27,6 +30,10 @@ struct HydrationView: View {
     init() {
         let since = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? .distantPast
         _recentLogs = Query(filter: #Predicate<DailyLog> { $0.date >= since })
+        let effortSince = Calendar.current.date(byAdding: .day, value: -9, to: Date()) ?? .distantPast
+        _effortRecords = Query(filter: #Predicate<WorkoutEffortRecord> {
+            $0.supersededAt == nil && $0.startDate >= effortSince
+        })
     }
 
     /// Changes whenever a recent day total or a recorded workout changes.
@@ -53,7 +60,7 @@ struct HydrationView: View {
                 .scrollContentBackground(.hidden)
                 .background(DojoBackground())
         }
-        .task { await loadService() }
+        .task { loadService() }
         .sensoryFeedback(.increase, trigger: celebrationTrigger)
         .sheet(item: $editingEntry) { entry in
             if let service {
@@ -67,9 +74,7 @@ struct HydrationView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = loadError {
-            ContentUnavailableView("Hydration unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
-        } else if let service {
+        if let service {
             mainContent(service: service)
         } else {
             ProgressView()
@@ -78,18 +83,9 @@ struct HydrationView: View {
 
     @ViewBuilder
     private func mainContent(service: HydrationService) -> some View {
-        let now = Date()
-        let dayType = service.dayType(for: now)
-        let choice = service.dayChoice(for: now)
-        let trainingOz = service.trainingAdjustmentOz(for: now)
-        let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
-        let trainingNote = HydrationRules.trainingNote(
-            adjustmentOz: trainingOz,
-            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound
-        )
-        let intake = service.intakeForDay(of: now)
-        let electrolytes = service.electrolyteCount(for: now)
-        let history = service.recentDays(7, asOf: now)
+        // The first render reads synchronously; the task below rereads when a
+        // log, an edit or a sync changes the inputs.
+        let snap = snapshot ?? HydrationSnapshot.make(service: service, at: Date())
 
         ScrollView {
             VStack(spacing: 16) {
@@ -97,23 +93,25 @@ struct HydrationView: View {
                     ErrorBanner(message: actionError) { self.actionError = nil }
                 }
 
-                progressCard(service: service, intake: intake, target: target, dayType: dayType, choice: choice,
-                             trainingNote: trainingNote, electrolytes: electrolytes)
+                progressCard(service: service, intake: snap.intake, target: snap.target, dayType: snap.dayType,
+                             choice: snap.choice, trainingNote: snap.trainingNote, electrolytes: snap.electrolytes)
 
-                paceCard(intake: intake, target: target, now: now)
+                paceCard(intake: snap.intake, target: snap.target, now: snap.now)
 
                 quickLogCard(service: service)
 
                 customLogCard(service: service)
 
-                recentEntriesCard(service: service, now: now)
+                recentEntriesCard(service: service, entries: snap.entries)
 
-                historyCard(days: history)
+                historyCard(days: snap.history)
             }
             .padding()
-            .id([Double(refreshTrigger)] + syncSignature)
         }
         .readableWidth()
+        .task(id: HydrationRefreshKey(trigger: refreshTrigger, signature: syncSignature)) {
+            snapshot = HydrationSnapshot.make(service: service, at: Date())
+        }
     }
 
     @ViewBuilder
@@ -299,8 +297,7 @@ struct HydrationView: View {
     }
 
     @ViewBuilder
-    private func recentEntriesCard(service: HydrationService, now: Date) -> some View {
-        let entries = service.entriesForDay(of: now)
+    private func recentEntriesCard(service: HydrationService, entries: [HydrationEntry]) -> some View {
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -308,7 +305,7 @@ struct HydrationView: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("Tap to edit · swipe to delete")
+                    Text("Tap to edit · touch and hold to delete")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -333,7 +330,9 @@ struct HydrationView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    // Rows sit in a VStack inside a ScrollView, where
+                    // swipeActions does nothing (it needs a List row).
+                    .contextMenu {
                         Button(role: .destructive) {
                             _ = try? service.deleteEntry(entry)  // MARK: try? justified - best-effort; failure logged inside the called function.
                             refreshTrigger += 1
@@ -488,19 +487,58 @@ struct HydrationView: View {
         return Double(comps.hour ?? 0) + Double(comps.minute ?? 0) / 60
     }
 
-    private func loadService() async {
-        do {
-            let config = try ScheduleConfigLoader.loadCached()
-            service = HydrationService(modelContext: modelContext, targets: config.hydrationTargetsOz.followingSchedule(modelContext: modelContext))
-        } catch {
-            loadError = error.localizedDescription
+    /// The shared factory: the user's calendar, and the placeholder targets
+    /// (logged) if the bundled config cannot be read, so logging never stops.
+    private func loadService() {
+        if service == nil {
+            service = HydrationService.forUser(modelContext: modelContext)
         }
     }
 }
 
+/// Task id for rereading the hydration snapshot.
+private struct HydrationRefreshKey: Hashable {
+    let trigger: Int
+    let signature: [Double]
+}
+
+/// What the hydration screen shows for one moment: the same service reads
+/// the screen made on every render, taken once per change.
+private struct HydrationSnapshot {
+    let now: Date
+    let dayType: DayType
+    let choice: DailyLogStore.DayChoice?
+    let target: ClosedRange<Double>
+    let trainingNote: String?
+    let intake: Double
+    let electrolytes: Int
+    let history: [HydrationService.DaySummary]
+    /// Today's entries, newest first.
+    let entries: [HydrationEntry]
+
+    @MainActor
+    static func make(service: HydrationService, at now: Date) -> HydrationSnapshot {
+        let trainingOz = service.trainingAdjustmentOz(for: now)
+        let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
+        let trainingNote = HydrationRules.trainingNote(
+            adjustmentOz: trainingOz,
+            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound
+        )
+        return HydrationSnapshot(now: now,
+                                 dayType: service.dayType(for: now),
+                                 choice: service.dayChoice(for: now),
+                                 target: target,
+                                 trainingNote: trainingNote,
+                                 intake: service.intakeForDay(of: now),
+                                 electrolytes: service.electrolyteCount(for: now),
+                                 history: service.recentDays(7, asOf: now),
+                                 entries: service.entriesForDay(of: now))
+    }
+}
+
 /// Editor for a single HydrationEntry. Lets the user fix mis-entered amounts
-/// or change the beverage type retroactively. Delete is also exposed here for
-/// users who prefer modal flows over swipe gestures.
+/// or change the beverage type retroactively. Delete is also exposed here,
+/// beside the row's touch-and-hold menu.
 private struct HydrationEntryEditSheet: View {
     @Bindable var entry: HydrationEntry
     let service: HydrationService

@@ -55,13 +55,14 @@ struct TrainingHubView: View {
 /// but invisible from the hub). Crimson accent: this is the screen's one
 /// urgent affordance.
 private struct InProgressBanner: View {
-    @Query private var lifts: [LiftSession]
-    @Query private var bball: [BasketballSession]
-    @Query private var swims: [SwimSession]
-
-    private var activeLifts: [LiftSession] { lifts.filter { $0.durationMinutes == 0 } }
-    private var activeBasketball: [BasketballSession] { bball.filter { $0.startTime == $0.endTime } }
-    private var activeSwims: [SwimSession] { swims.filter { $0.durationMinutes == 0 } }
+    // Only unfinished sessions are fetched (history is kept forever, so an
+    // unfiltered query would load every session ever logged).
+    @Query(filter: #Predicate<LiftSession> { $0.durationMinutes == 0 })
+    private var activeLifts: [LiftSession]
+    @Query(filter: #Predicate<BasketballSession> { $0.startTime == $0.endTime })
+    private var activeBasketball: [BasketballSession]
+    @Query(filter: #Predicate<SwimSession> { $0.durationMinutes == 0 })
+    private var activeSwims: [SwimSession]
 
     private var hasAny: Bool { !activeLifts.isEmpty || !activeBasketball.isEmpty || !activeSwims.isEmpty }
 
@@ -144,8 +145,28 @@ private struct WeekAtAGlanceCard: View {
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
-    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
-    private var effortRecords: [WorkoutEffortRecord]
+    @Query private var effortRecords: [WorkoutEffortRecord]
+
+    /// Bounds every query to rows the card can show, since history is kept
+    /// forever. Sessions start at this week's start; effort records at the
+    /// load window plus slack, because the exact cut-off below is taken on
+    /// the user's calendar, which can differ from `Calendar.current`. The
+    /// body still filters exactly as before; the bounds only drop rows it
+    /// would have filtered out anyway.
+    init() {
+        let cal = Calendar.current
+        let now = Date()
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? cal.startOfDay(for: now)
+        let effortSince = cal.date(byAdding: .day, value: -(TrainingLoad.chronicDays + 3),
+                                   to: cal.startOfDay(for: now)) ?? now
+        _lifts = Query(filter: #Predicate<LiftSession> { $0.date >= weekStart })
+        _bball = Query(filter: #Predicate<BasketballSession> { $0.date >= weekStart })
+        _swims = Query(filter: #Predicate<SwimSession> { $0.date >= weekStart })
+        _customs = Query(filter: #Predicate<CustomActivitySession> { $0.date >= weekStart })
+        _effortRecords = Query(filter: #Predicate<WorkoutEffortRecord> {
+            $0.supersededAt == nil && $0.startDate >= effortSince
+        })
+    }
 
     /// "Load 1,240 in the last 7 days, higher than usual", nil without
     /// recent effort records. The comparison uses the window ending
@@ -157,7 +178,10 @@ private struct WeekAtAGlanceCard: View {
                                   to: calendar.startOfDay(for: now)) ?? now
         let recent = WorkoutEffortService.collapsingDuplicates(effortRecords.filter { $0.startDate >= since })
         let sessions = recent.map { TrainingLoad.SessionLoad(start: $0.startDate, load: $0.load) }
-        let historyStart = WorkoutEffortService.historyStart(of: effortRecords)
+        // Tracking start needs the oldest live records, which the bounded
+        // query no longer holds; the service reads just those (three
+        // single-row fetches, same rule as historyStart(of:)).
+        let historyStart = WorkoutEffortService.forUser(modelContext: modelContext).historyStart()
         let summary = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
                                            historyStart: historyStart)
         let readiness = TrainingLoad.summary(sessions: sessions, asOf: now, calendar: calendar,
@@ -276,14 +300,22 @@ private struct WeekDayDots: View {
 private struct StartSessionGrid: View {
     @Query(sort: [SortDescriptor(\CustomActivityTemplate.createdAt, order: .forward)])
     private var templates: [CustomActivityTemplate]
-    @Query(filter: #Predicate<LiftSession> { $0.durationMinutes > 0 },
-           sort: [SortDescriptor(\LiftSession.date, order: .reverse)])
-    private var finishedLifts: [LiftSession]
+    /// The 60 most recent finished lifts, the only ones the rotation reads.
+    @Query private var finishedLifts: [LiftSession]
+
+    init() {
+        var recent = FetchDescriptor<LiftSession>(
+            predicate: #Predicate<LiftSession> { $0.durationMinutes > 0 },
+            sortBy: [SortDescriptor(\LiftSession.date, order: .reverse)]
+        )
+        recent.fetchLimit = 60
+        _finishedLifts = Query(recent)
+    }
 
     /// Among recent distinct workouts, the one whose muscle groups were
     /// trained longest ago. "Repeat" of any recent workout stays on New workout.
     private var nextLift: LiftSession? {
-        LiftService.nextInRotation(Array(finishedLifts.prefix(60)))
+        LiftService.nextInRotation(finishedLifts)
     }
 
     /// Latest completed workout recap per tile, keyed by tile identity.
@@ -456,8 +488,23 @@ private struct TodaysSessionsCard: View {
     @Query private var bball: [BasketballSession]
     @Query private var swims: [SwimSession]
     @Query private var customs: [CustomActivitySession]
-    @Query(filter: #Predicate<WorkoutEffortRecord> { $0.supersededAt == nil })
-    private var effortRecords: [WorkoutEffortRecord]
+    @Query private var effortRecords: [WorkoutEffortRecord]
+
+    /// Bounds the queries to recent rows (history is kept forever). "Today"
+    /// is decided below on the user's calendar, which can differ from
+    /// `Calendar.current`, so the lower bound keeps two days of slack; the
+    /// body's same-day filters are unchanged.
+    init() {
+        let cal = Calendar.current
+        let since = cal.date(byAdding: .day, value: -2, to: cal.startOfDay(for: Date())) ?? Date()
+        _lifts = Query(filter: #Predicate<LiftSession> { $0.date >= since })
+        _bball = Query(filter: #Predicate<BasketballSession> { $0.date >= since })
+        _swims = Query(filter: #Predicate<SwimSession> { $0.date >= since })
+        _customs = Query(filter: #Predicate<CustomActivitySession> { $0.date >= since })
+        _effortRecords = Query(filter: #Predicate<WorkoutEffortRecord> {
+            $0.supersededAt == nil && $0.startDate >= since
+        })
+    }
 
     private struct Row: Identifiable {
         let id: PersistentIdentifier
@@ -546,6 +593,8 @@ private struct TodaysSessionsCard: View {
     }
 
     var body: some View {
+        // Built once per render; it was computed twice (isEmpty, ForEach).
+        let rows = rows
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             SectionEyebrow(title: "Today")
             if rows.isEmpty {

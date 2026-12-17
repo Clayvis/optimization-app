@@ -135,6 +135,32 @@ final class HydrationTotalsTests: XCTestCase {
         XCTAssertEqual(hydration(now: may(10, 18)).trainingAdjustmentOz(for: may(10)), 21)
     }
 
+    func test_recentDays_matchesPerDayTargetsAndTraining() throws {
+        effortRecord(start: may(10, 9), minutes: 60, effort: 5, createdAt: may(10, 10))
+        effortRecord(start: may(8, 9), minutes: 45, effort: 5, createdAt: may(8, 10))
+        // Recorded after its day ended: does not move May 6.
+        effortRecord(start: may(6, 9), minutes: 60, effort: 5, createdAt: may(7, 10))
+        dailyLog(may(10), waterOz: 120)
+        dailyLog(may(8), waterOz: 150)
+        try context.save()
+
+        let service = hydration(now: may(10, 18))
+        let days = service.recentDays(7, asOf: may(10, 18))
+        XCTAssertEqual(days.count, 7)
+        for summary in days {
+            let training = service.trainingAdjustmentOz(for: summary.day)
+            XCTAssertEqual(summary.targetMinOz,
+                           service.targetRange(for: summary.day, trainingAdjustmentOz: training).lowerBound,
+                           "target differs on \(summary.day)")
+            XCTAssertEqual(summary.trained, training > 0, "training differs on \(summary.day)")
+            XCTAssertEqual(summary.intakeOz, service.intakeForDay(of: summary.day), accuracy: 0.001)
+        }
+        XCTAssertEqual(days[0].targetMinOz, 131)
+        XCTAssertTrue(days[0].trained)
+        XCTAssertEqual(days[0].intakeOz, 120, accuracy: 0.001)
+        XCTAssertFalse(days[4].trained, "a workout stored after its day ended does not count for it")
+    }
+
     func test_protocolTally_usesTheRaisedTarget() throws {
         dailyLog(may(10), waterOz: 120)
         try context.save()

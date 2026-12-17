@@ -84,12 +84,15 @@ struct AddFoodSheet: View {
                 }
             }
             .task {
-                reload()
+                reloadMeals()
+                reloadFoods()
                 // A first-time user has nothing to pick from yet.
-                if service.foods().isEmpty && savedMeals.isEmpty { mode = .newFood }
+                if !service.hasFoods() && savedMeals.isEmpty { mode = .newFood }
             }
-            .onChange(of: query) { _, _ in reload() }
-            .onChange(of: mode) { _, _ in selected = nil; reload() }
+            // Typing only refilters foods; meals reload on appear and when
+            // the list changes.
+            .onChange(of: query) { _, _ in reloadFoods() }
+            .onChange(of: mode) { _, _ in selected = nil; reloadMeals(); reloadFoods() }
             .disabled(didLog)
         }
     }
@@ -307,10 +310,17 @@ struct AddFoodSheet: View {
 
     // MARK: - Actions
 
-    private func reload() {
+    /// Recent and saved meals for the Recent and Saved meals lists.
+    private func reloadMeals() {
         do {
             recentMeals = try service.recentMeals()
             savedMeals = try service.savedMeals()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// The food list for the current mode and search text.
+    private func reloadFoods() {
+        do {
             switch mode {
             case .recent: foods = try service.recentFoods()
             case .frequent: foods = try service.frequentFoods()
