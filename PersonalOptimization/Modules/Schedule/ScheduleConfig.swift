@@ -1,25 +1,5 @@
 import Foundation
 
-struct FastingWindowSpec: Decodable, Sendable {
-    let start: String  // "HH:mm"
-    let end: String
-}
-
-struct Phase1FastingDefaults: Decodable, Sendable {
-    let trainingDays: FastingWindowSpec
-    let trainingDayNumbers: [Int]
-    let otherDays: FastingWindowSpec
-}
-
-struct Phase2FastingDefaults: Decodable, Sendable {
-    let all: FastingWindowSpec
-}
-
-struct FastingDefaults: Decodable, Sendable {
-    let weeks_1_2: Phase1FastingDefaults
-    let weeks_3_plus: Phase2FastingDefaults
-}
-
 struct HydrationTarget: Decodable, Sendable {
     let min: Double
     let max: Double
@@ -44,9 +24,10 @@ struct HydrationTargetsOz: Decodable, Sendable {
     )
 }
 
-
+/// The bundled JSON still carries a `fastingDefaults` block from the old
+/// rollout phase picker. Nothing reads it, and the default JSONDecoder ignores
+/// keys this type does not declare.
 struct ScheduleConfig: Decodable, Sendable {
-    let fastingDefaults: FastingDefaults
     let hydrationTargetsOz: HydrationTargetsOz
     let hydrationCutoffTime: String  // "HH:mm"
 }

@@ -13,6 +13,8 @@ final class UserProfile {
     var fastWindowEndHour: Int = 10
     var bottleSizeOz: Double = 32
     var anthropicModel: String = "claude-sonnet-4-6"
+    // Deprecated, kept for schema: the rollout phase picker is gone and nothing
+    // reads this outside JSON export and import. Do not remove (CloudKit).
     var rolloutPhase: Int = 1
     var notificationBundling: Bool = false
     var mascotEnabled: Bool = true
