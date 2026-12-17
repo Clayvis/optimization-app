@@ -346,8 +346,9 @@ final class JSONExportImportTests: XCTestCase {
 
     /// Every model in the current schema is either in the JSON export or
     /// listed below as not exported yet. A new model fails this test until
-    /// someone decides. Models on the second list are lost by a restore, and
-    /// by DataResetService, whose pre-reset backup is this export.
+    /// someone decides. Rows of models on the second list are not in a
+    /// backup, so restoring onto a fresh device, or after DataResetService
+    /// (whose pre-reset backup is this export), does not bring them back.
     func test_everySchemaModelIsExportedOrListedAsNotYetExported() {
         let exported: [any PersistentModel.Type] = [
             UserProfile.self, ScheduleBlock.self, DailyLog.self,
