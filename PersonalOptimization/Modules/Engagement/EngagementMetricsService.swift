@@ -14,7 +14,7 @@ import os
 ///     reach 7 consecutive completed days, and did that happen within week one.
 ///  2. Day-over-day return rate (local CURR): P(active tomorrow | active today).
 ///  3. Grace-day usage: distinct days a forgiveness mechanism protected a streak.
-///  4. Joint-streak survival: solo vs joint (min of self + partner) streak.
+///  4. Retired: joint-streak survival went with partner mode (Dec 2026).
 ///  5. Insight engagement: deliberate-interaction rate + helpful:unhelpful ratio.
 ///  6. Qualitative week-4 check: a one-tap "does this still feel motivating?".
 ///
@@ -41,10 +41,8 @@ struct EngagementMetricsService {
         self.week4Defaults = week4Defaults
     }
 
-    /// Computes the full instrumentation snapshot. `partnerCurrentStreak` is the
-    /// partner's current streak from a fetched `PartnerSharedRecord` snapshot, or
-    /// nil when no partner is paired (the single-user reality of v1.0).
-    func compute(asOf: Date = Date(), partnerCurrentStreak: Int? = nil) -> EngagementMetrics {
+    /// Computes the full instrumentation snapshot.
+    func compute(asOf: Date = Date()) -> EngagementMetrics {
         let today = calendar.startOfDay(for: asOf)
         let firstDay = calendar.startOfDay(for: firstLaunch)
         let daysSinceFirstLaunch = max(0, calendar.dateComponents([.day], from: firstDay, to: today).day ?? 0)
@@ -67,10 +65,6 @@ struct EngagementMetricsService {
         // Indicator 3: grace-day usage.
         let grace = graceUsage(since: firstDay)
 
-        // Indicator 4: joint-streak survival.
-        let solo = protocolStreakCounter()?.currentStreak ?? 0
-        let joint: Int? = partnerCurrentStreak.map { min(solo, $0) }
-
         // Indicator 5: insight engagement.
         let insight = insightEngagement(since: firstDay)
 
@@ -89,9 +83,6 @@ struct EngagementMetricsService {
             graceDaysApplied: grace.total,
             graceBySource: grace.bySource,
             freezesRemainingThisMonth: protocolStreakCounter()?.freezesAvailable ?? StreakService.maxFreezesPerMonth,
-            partnerPaired: partnerCurrentStreak != nil,
-            soloStreak: solo,
-            jointStreak: joint,
             insightsShown: insight.shown,
             insightInteractionRate: insight.rate,
             insightHelpful: insight.helpful,
@@ -311,11 +302,6 @@ struct EngagementMetrics: Sendable, Equatable {
     var graceDaysApplied: Int
     var graceBySource: [String: Int]
     var freezesRemainingThisMonth: Int
-
-    // 4. Joint-streak survival.
-    var partnerPaired: Bool
-    var soloStreak: Int
-    var jointStreak: Int?
 
     // 5. Insight engagement.
     var insightsShown: Int
