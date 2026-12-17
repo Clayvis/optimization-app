@@ -8,15 +8,21 @@ struct TodayView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Query private var profiles: [UserProfile]
-    @Query private var dailyLogs: [DailyLog]
+    /// The one DailyLog with the latest Health sync stamp. History is kept
+    /// forever, so the query is bounded to that single row instead of
+    /// loading every log to take a max.
+    @Query private var latestSyncedLogs: [DailyLog]
     /// Setting nutrition targets is the opt-in signal for meal tracking. Once
     /// they exist, protein and calories remaining lead Today so they are
     /// visible without scrolling (nutrition spec success criterion); until
     /// then the daily workout card keeps the top.
     @Query(sort: [SortDescriptor(\NutritionTargets.effectiveFrom, order: .reverse)])
     private var nutritionTargets: [NutritionTargets]
-    @Query(sort: [SortDescriptor(\HealthKitWriteFailure.timestamp, order: .reverse)])
-    private var healthKitWriteFailures: [HealthKitWriteFailure]
+    /// The newest unresolved Health write failure, if any.
+    @Query private var unresolvedWriteFailures: [HealthKitWriteFailure]
+    /// One row per streak domain; refreshed by SwiftData when the counters
+    /// are recomputed after a log, instead of a fetch on every render.
+    @Query private var streakCounters: [StreakCounter]
     @State private var now: Date = Date()
     @State private var characterService = CharacterStateService.shared
     @State private var logFeedback = LogFeedbackCenter.shared
@@ -45,8 +51,7 @@ struct TodayView: View {
     // (ScheduleService init does a SwiftData FetchDescriptor walk;
     // DailySummaryService reads bundled hydration targets). The cost
     // multiplied across every TabView re-emission produced the "wonky" feel
-    // on daily launch. Lazy-bootstrap via .task; refresh on demand via
-    // bootstrapServices(reset: true).
+    // on daily launch. Lazy-bootstrap via .task.
     @State private var scheduleService: ScheduleService?
     @State private var summaryService: DailySummaryService?
     /// Cached Gap-1 headline. The service runs 6-rule trend detection over
@@ -54,6 +59,21 @@ struct TodayView: View {
     /// every TodayView render pay that cost. Recomputed on appear and on each
     /// confirmed log instead.
     @State private var durabilityHeadline: DurabilityHeadline?
+
+    init() {
+        var latestSync = FetchDescriptor<DailyLog>(
+            predicate: #Predicate<DailyLog> { $0.healthKitSyncedAt != nil },
+            sortBy: [SortDescriptor(\DailyLog.healthKitSyncedAt, order: .reverse)]
+        )
+        latestSync.fetchLimit = 1
+        _latestSyncedLogs = Query(latestSync)
+        var latestFailure = FetchDescriptor<HealthKitWriteFailure>(
+            predicate: #Predicate<HealthKitWriteFailure> { $0.resolved == false },
+            sortBy: [SortDescriptor(\HealthKitWriteFailure.timestamp, order: .reverse)]
+        )
+        latestFailure.fetchLimit = 1
+        _unresolvedWriteFailures = Query(latestFailure)
+    }
 
     private var profile: UserProfile? { profiles.first }
 
@@ -228,9 +248,17 @@ struct TodayView: View {
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
         } content: {
-            NextBlockCard()
+            // One fetch of today's blocks per render, shared by the next-block
+            // card and the schedule list; the current block is picked from it
+            // once instead of refetched for every row.
+            let schedule = service
+            let blocks = schedule.todayBlocks(for: now)
+            let current = schedule.currentBlock(in: blocks, at: now)
+            NextBlockCard(current: current,
+                          next: schedule.nextBlock(in: blocks, after: now),
+                          nowMinutes: schedule.minutesFromMidnight(at: now))
             PrescribedWorkoutCard(onOpenWorkout: { openedSuggestion = $0 })
-            scheduleBlocksCard
+            scheduleBlocksCard(blocks: blocks, currentID: current?.id)
         }
     }
 
@@ -251,10 +279,11 @@ struct TodayView: View {
         }
     }
 
-    /// Today's blocks; ones that map to a session open it.
-    private var scheduleBlocksCard: some View {
-        let blocks = service.todayBlocks(for: now)
-        return VStack(alignment: .leading, spacing: 0) {
+    /// Today's blocks; ones that map to a session open it. `currentID` marks
+    /// the block in progress.
+    private func scheduleBlocksCard(blocks: [ScheduleBlock],
+                                    currentID: PersistentIdentifier?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             if blocks.isEmpty {
                 Text("Your day is open. A workout can fit whenever you're ready.")
                     .foregroundStyle(.secondary)
@@ -262,7 +291,7 @@ struct TodayView: View {
             } else {
                 ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                     if index > 0 { Divider() }
-                    tappableBlock(block: block)
+                    tappableBlock(block: block, isCurrent: block.id == currentID)
                 }
             }
         }
@@ -289,12 +318,12 @@ struct TodayView: View {
     }
 
     private var mostRecentHealthKitSync: Date? {
-        dailyLogs.compactMap(\.healthKitSyncedAt).max()
+        latestSyncedLogs.first?.healthKitSyncedAt
     }
 
     private var activeHealthKitError: String? {
         if let serviceError = hkSyncService?.lastSyncError { return serviceError }
-        return healthKitWriteFailures.first(where: { !$0.resolved })?.errorDescription
+        return unresolvedWriteFailures.first?.errorDescription
     }
 
     private var healthKitStatusCard: some View {
@@ -493,16 +522,9 @@ struct TodayView: View {
 
     /// V11 launch-polish (Item 6). Lazily allocates the ScheduleService /
     /// DailySummaryService / HealthKitSyncService instances on first view
-    /// appearance. Idempotent: subsequent calls without `reset: true` are
-    /// no-ops. Callers that mutate the schedule (template re-apply, AI
-    /// generation accept) should call `bootstrapServices(reset: true)`
-    /// after the mutation so the cached service picks up the new rows.
-    private func bootstrapServices(reset: Bool = false) {
-        if reset {
-            scheduleService = nil
-            summaryService = nil
-            hkSyncService = nil
-        }
+    /// appearance. Idempotent: later calls are no-ops. ScheduleService keeps
+    /// no cached rows (each call fetches), so schedule edits need no reset.
+    private func bootstrapServices() {
         if scheduleService == nil {
             scheduleService = ScheduleService(modelContext: modelContext)
         }
@@ -626,11 +648,9 @@ struct TodayView: View {
     /// chips with active streaks; muted otherwise so non-streaks don't shout.
     @ViewBuilder
     private var streakStrip: some View {
-        // Rederive when a log is confirmed so the chips reflect the freshly
-        // recomputed StreakCounter rows (ReactiveRecomputeService runs on the
-        // same .userStateChanged signal).
-        let _ = logFeedback.token
-        let counters = modelContext.fetchOrEmpty(FetchDescriptor<StreakCounter>())
+        // The @Query refreshes when ReactiveRecomputeService saves the
+        // recomputed StreakCounter rows after a confirmed log.
+        let counters = streakCounters
         let workout = counters.first { $0.domain == StreakDomain.workout.rawValue }?.currentStreak ?? 0
         let hydration = counters.first { $0.domain == StreakDomain.hydration.rawValue }?.currentStreak ?? 0
         let learning = counters.first { $0.domain == StreakDomain.learning.rawValue }?.currentStreak ?? 0
@@ -756,8 +776,7 @@ struct TodayView: View {
     }
 
     private func streakChip(label: String, days: Int, systemImage: String) -> some View {
-        let dayLabel = days == 1 ? "day streak" : "day streak"
-        return VStack(spacing: 2) {
+        VStack(spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: systemImage)
                     .font(.caption2)
@@ -788,7 +807,7 @@ struct TodayView: View {
             RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
                 .stroke(Theme.hairline, lineWidth: 1)
         )
-        .accessibilityLabel("\(label) \(days) \(dayLabel)")
+        .accessibilityLabel("\(label) \(days) day streak")
     }
 
     /// M4.2 followup: wraps blockRow in a NavigationLink when the block's
@@ -796,38 +815,39 @@ struct TodayView: View {
     /// the user can tap a lift / Basketball / Swim / cardio /
     /// learning block and land directly on the matching logging surface.
     @ViewBuilder
-    private func tappableBlock(block: ScheduleBlock) -> some View {
+    private func tappableBlock(block: ScheduleBlock, isCurrent: Bool) -> some View {
         let module = block.module ?? ""
         if cardioModules.contains(module) {
-            blockLink(block) { cardioDestination(for: module) }
+            blockLink(block, isCurrent: isCurrent) { cardioDestination(for: module) }
         } else if module == "lift_a" || module == "lift_b" {
             // Lift blocks open the same start screen as Train: today's coach
             // plan, an empty workout, or a recent workout to repeat. Workouts
             // vary, so a block no longer implies a fixed template.
-            blockLink(block) { NewLiftWorkoutView() }
+            blockLink(block, isCurrent: isCurrent) { NewLiftWorkoutView() }
         } else if module == "basketball" {
-            blockLink(block) { BasketballSessionView() }
+            blockLink(block, isCurrent: isCurrent) { BasketballSessionView() }
         } else if module == "swim" {
-            blockLink(block) { SwimSessionView() }
+            blockLink(block, isCurrent: isCurrent) { SwimSessionView() }
         } else if module == "japanese" {
-            blockLink(block) {
+            blockLink(block, isCurrent: isCurrent) {
                 LearningTimerView(module: .japanese, service: LearningService(modelContext: modelContext))
             }
         } else if module == "guitar" {
-            blockLink(block) {
+            blockLink(block, isCurrent: isCurrent) {
                 LearningTimerView(module: .guitar, service: LearningService(modelContext: modelContext))
             }
         } else {
-            blockRow(block: block, isCurrent: isCurrent(block), opensSession: false)
+            blockRow(block: block, isCurrent: isCurrent, opensSession: false)
         }
     }
 
     private func blockLink<Destination: View>(_ block: ScheduleBlock,
+                                              isCurrent: Bool,
                                               @ViewBuilder destination: () -> Destination) -> some View {
         NavigationLink {
             destination()
         } label: {
-            blockRow(block: block, isCurrent: isCurrent(block), opensSession: true)
+            blockRow(block: block, isCurrent: isCurrent, opensSession: true)
         }
         .buttonStyle(.plain)
     }
@@ -891,11 +911,6 @@ struct TodayView: View {
         .padding(.vertical, Theme.Space.s)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-    }
-
-    private func isCurrent(_ block: ScheduleBlock) -> Bool {
-        guard let current = service.currentBlock(at: now) else { return false }
-        return current.id == block.id
     }
 
     private var weekdayTitle: String {

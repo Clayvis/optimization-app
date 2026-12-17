@@ -105,6 +105,34 @@ final class ScheduleServiceTests: XCTestCase {
         XCTAssertNil(service.currentBlock(at: date))
     }
 
+    // MARK: - currentBlock(in:at:) / nextBlock(in:after:)
+
+    func test_currentBlockIn_matchesFetchingForm() {
+        let monday = jstDate(year: 2026, month: 5, day: 4, hour: 12, minute: 0)
+        let blocks = service.todayBlocks(for: monday)
+        for (hour, minute) in [(6, 0), (9, 0), (10, 30), (16, 59), (17, 0), (18, 0)] {
+            let date = jstDate(year: 2026, month: 5, day: 4, hour: hour, minute: minute)
+            XCTAssertEqual(service.currentBlock(in: blocks, at: date)?.id,
+                           service.currentBlock(at: date)?.id,
+                           "current block differs at \(hour):\(minute)")
+            XCTAssertEqual(service.nextBlock(in: blocks, after: date)?.id,
+                           service.nextBlock(after: date)?.id,
+                           "next block differs at \(hour):\(minute)")
+        }
+    }
+
+    func test_currentBlockIn_midBlock_returnsThatBlock() {
+        let date = jstDate(year: 2026, month: 5, day: 4, hour: 10, minute: 30)
+        let blocks = service.todayBlocks(for: date)
+        XCTAssertEqual(service.currentBlock(in: blocks, at: date)?.module, "lift_a")
+    }
+
+    func test_currentBlockIn_emptyBlocks_returnsNil() {
+        let date = jstDate(year: 2026, month: 5, day: 4, hour: 10, minute: 30)
+        XCTAssertNil(service.currentBlock(in: [], at: date))
+        XCTAssertNil(service.nextBlock(in: [], after: date))
+    }
+
     // MARK: - nextBlock
 
     func test_nextBlock_inGap_returnsLaterBlock() {

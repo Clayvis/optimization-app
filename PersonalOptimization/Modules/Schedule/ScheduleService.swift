@@ -24,7 +24,13 @@ final class ScheduleService {
 
     /// Returns the block whose [start, end) range contains `date`.
     func currentBlock(at date: Date) -> ScheduleBlock? {
-        let blocks = todayBlocks(for: date)
+        currentBlock(in: todayBlocks(for: date), at: date)
+    }
+
+    /// Pure form of `currentBlock(at:)`: picks from `blocks` (already fetched
+    /// with `todayBlocks(for:)` for the same day) without touching SwiftData,
+    /// so a view that already holds the day's blocks pays no second fetch.
+    func currentBlock(in blocks: [ScheduleBlock], at date: Date) -> ScheduleBlock? {
         let nowMinutes = minutesFromMidnight(at: date)
         return blocks.first { block in
             guard let s = ScheduleService.parseTimeToMinutes(block.startTime),
@@ -35,7 +41,11 @@ final class ScheduleService {
 
     /// Returns the next block starting strictly after `date` on the same ISO weekday.
     func nextBlock(after date: Date) -> ScheduleBlock? {
-        let blocks = todayBlocks(for: date)
+        nextBlock(in: todayBlocks(for: date), after: date)
+    }
+
+    /// Pure form of `nextBlock(after:)` over blocks the caller already fetched.
+    func nextBlock(in blocks: [ScheduleBlock], after date: Date) -> ScheduleBlock? {
         let nowMinutes = minutesFromMidnight(at: date)
         return blocks.first { block in
             guard let s = ScheduleService.parseTimeToMinutes(block.startTime) else { return false }
