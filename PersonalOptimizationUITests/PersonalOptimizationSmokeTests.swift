@@ -522,7 +522,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 10), "Today's plan shows the suggestion")
         for _ in 0..<4 where !review.isHittable { app.swipeUp() }
         review.tap()
-        XCTAssertTrue(app.staticTexts["Goblet squat"].waitForExistence(timeout: 10), "Review opens the plan from Today")
+        // A tap that lands while the swipes above are still gliding only stops
+        // the scroll (seen once on the iPhone Duo in CI), so tap again while the
+        // plan has not opened and Review can still take the tap.
+        let exercise = app.staticTexts["Goblet squat"]
+        for _ in 0..<2 where !exercise.waitForExistence(timeout: 8) && review.exists && review.isHittable {
+            review.tap()
+        }
+        XCTAssertTrue(exercise.waitForExistence(timeout: 10), "Review opens the plan from Today")
         XCTAssertTrue(app.buttons["lift.startWorkout"].waitForExistence(timeout: 10))
     }
 
