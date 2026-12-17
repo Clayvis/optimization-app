@@ -210,4 +210,65 @@ final class BiomarkerParserTests: XCTestCase {
         XCTAssertTrue(ids.contains("magnesium_low"))
         XCTAssertFalse(ids.contains("testosterone_low"), "marker absent → no flag")
     }
+
+    // MARK: - Draw day keys (local calendar day, stored as UTC midnight)
+
+    private func utcDay(_ date: Date) throws -> [Int?] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let comps = cal.dateComponents([.year, .month, .day, .hour], from: date)
+        return [comps.year, comps.month, comps.day, comps.hour]
+    }
+
+    private func instant(_ y: Int, _ m: Int, _ d: Int, _ h: Int, in zone: TimeZone) throws -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        return try XCTUnwrap(cal.date(from: DateComponents(year: y, month: m, day: d, hour: h)))
+    }
+
+    /// 01:00 JST is 16:00 UTC the day before; the old UTC start-of-day key
+    /// filed it under that previous day.
+    @MainActor
+    func testDayKeyEarlyMorningJSTKeepsLocalDay() throws {
+        let jst = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let draw = try instant(2026, 3, 5, 1, in: jst)
+        XCTAssertEqual(try utcDay(LabDrawStore.dayKey(draw, in: jst)), [2026, 3, 5, 0])
+    }
+
+    @MainActor
+    func testDayKeyLateEveningJSTKeepsLocalDay() throws {
+        let jst = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let draw = try instant(2026, 3, 5, 23, in: jst)
+        XCTAssertEqual(try utcDay(LabDrawStore.dayKey(draw, in: jst)), [2026, 3, 5, 0])
+    }
+
+    /// A zone behind UTC: 23:00 in New York is 04:00 UTC the next day.
+    @MainActor
+    func testDayKeyLateEveningBehindUTCKeepsLocalDay() throws {
+        let newYork = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let draw = try instant(2026, 3, 5, 23, in: newYork)
+        XCTAssertEqual(try utcDay(LabDrawStore.dayKey(draw, in: newYork)), [2026, 3, 5, 0])
+    }
+
+    /// A parsed day key shown in the editor's picker maps back to itself.
+    @MainActor
+    func testLocalDateForDayKeyRoundTrips() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let key = try instant(2025, 10, 24, 0, in: utc)
+        for id in ["Asia/Tokyo", "America/Los_Angeles", "UTC"] {
+            let zone = try XCTUnwrap(TimeZone(identifier: id))
+            let picker = LabDrawStore.localDate(forDayKey: key, in: zone)
+            XCTAssertEqual(LabDrawStore.dayKey(picker, in: zone), key, id)
+        }
+    }
+
+    @MainActor
+    func testUpsertUsesLocalDayInGivenZone() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let jst = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let draw = try LabDrawStore.upsert(date: instant(2026, 3, 5, 1, in: jst), values: ["glucose": 90],
+                                           timeZone: jst, modelContext: context)
+        XCTAssertEqual(try utcDay(draw.date), [2026, 3, 5, 0])
+    }
 }

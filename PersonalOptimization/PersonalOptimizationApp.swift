@@ -106,7 +106,7 @@ struct PersonalOptimizationApp: App {
         // replaces the previous `fatalError` on store-open failure: a migration,
         // CloudKit, corruption, or App Group entitlement failure now degrades to
         // a local-only or recovery launch instead of crashing.
-        let bootstrap = PersistenceBootstrap.makeAppContainer()
+        let bootstrap = PersistenceBootstrap.shared()
         container = bootstrap.container
         persistenceMode = bootstrap.mode
         persistenceDiagnostics = bootstrap.diagnostics

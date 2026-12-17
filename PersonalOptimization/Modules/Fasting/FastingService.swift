@@ -283,7 +283,14 @@ final class FastingService {
     /// during the scheduled window would silently re-mark you as fasting.
     func activeFastWindow(at date: Date, profile: UserProfile) -> FastWindow? {
         if let log = openFastLog(asOf: date), let start = log.fastStart {
-            return FastWindow(start: start, end: date.addingTimeInterval(3600), label: "manual")
+            // A manual fast has no fixed end; its nominal end is the plan's
+            // length after the start (16 h on the default plan), which is
+            // what a pinned Lock Screen countdown shows. It was "one hour
+            // after now", an invented end that moved every call.
+            let length = FastingPlan.read(from: profile).lengthMinutes
+            let end = userCalendar.date(byAdding: .minute, value: length, to: start)
+                ?? start.addingTimeInterval(TimeInterval(length * 60))
+            return FastWindow(start: start, end: end, label: "manual")
         }
         if let scheduled = currentWindow(at: date, profile: profile) {
             // The day this scheduled window started; that's where the

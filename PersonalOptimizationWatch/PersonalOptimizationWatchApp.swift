@@ -15,7 +15,7 @@ struct PersonalOptimizationWatchApp: App {
         // the watch launches independently and can hit a mid-migration or
         // entitlement state the phone has not, so a failure degrades instead of
         // crashing on wrist-raise.
-        let bootstrap = PersistenceBootstrap.makeAppContainer()
+        let bootstrap = PersistenceBootstrap.shared()
         container = bootstrap.container
         persistenceMode = bootstrap.mode
 

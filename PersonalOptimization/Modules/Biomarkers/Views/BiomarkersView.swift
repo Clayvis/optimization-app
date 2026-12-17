@@ -181,7 +181,7 @@ struct BiomarkersView: View {
             StatChip(systemImage: "minus.circle", text: "\(summary.suboptimal) sub", tint: Theme.kin)
             StatChip(systemImage: "exclamationmark.triangle.fill", text: "\(summary.outOfRange) flagged", tint: Theme.kurenai)
             Spacer()
-            Text(draw.date, format: .dateTime.day().month().year())
+            Text(draw.date, format: LabDrawStore.dayFormat)
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -369,7 +369,7 @@ struct BiomarkersView: View {
                     VStack(spacing: 0) {
                         ForEach(draws.dropFirst()) { draw in
                             HStack {
-                                Text(draw.date, format: .dateTime.day().month().year())
+                                Text(draw.date, format: LabDrawStore.dayFormat)
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.textPrimary)
                                 Spacer()

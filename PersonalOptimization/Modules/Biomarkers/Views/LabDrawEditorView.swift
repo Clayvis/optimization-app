@@ -121,7 +121,8 @@ struct LabDrawEditorView: View {
 
     private func applyPrefill() {
         guard let prefill else { return }
-        if let d = prefill.date { date = d }
+        // The parser returns UTC midnight; show that same day in the picker.
+        if let d = prefill.date { date = LabDrawStore.localDate(forDayKey: d) }
         guard entries.isEmpty else { return }
         var filled: [String: String] = [:]
         for (key, v) in prefill.values {

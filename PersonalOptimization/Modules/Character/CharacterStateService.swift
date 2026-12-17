@@ -65,7 +65,6 @@ final class CharacterStateService {
     private var modelContext: ModelContext?
     private var timezone: TimeZone = TimeZone.current
     private let logger = Logger.character
-    private var lastTransitionAt: Date?
     /// Cache window. Repeated `recompute()` calls within this window return
     /// the prior result unless `force` is passed.
     private let cacheWindow: TimeInterval = 60
@@ -156,7 +155,6 @@ final class CharacterStateService {
             try? ctx.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
             currentState = resolved.state
             triggerReason = resolved.reason
-            lastTransitionAt = inputs.now
         }
     }
 
@@ -279,10 +277,13 @@ final class CharacterStateService {
             return s - nowMin
         }()
 
-        // Hydration pacing: linear ramp from 0 oz at 06:00 to (rest target min) at 22:00.
-        let hourFraction = Self.hourFractionOfWakingDay(now: now, calendar: cal)
-        let hydrationFloor: Double = 64
-        let hydrationProgressByHour = max(0, min(hydrationFloor, hydrationFloor * hourFraction))
+        // Hydration pacing: the day's real minimum target (the user's
+        // schedule, rest-or-train choice and recorded training, as on the
+        // Hydration screens) spread over HydrationRules' waking window.
+        // Replaced a hard-coded 64 oz floor and a private 06:00 to 22:00 ramp.
+        let hydrationTargetMin = HydrationService.forUser(modelContext: modelContext, timezone: timezone)
+            .targetRange(for: now).lowerBound
+        let hydrationProgressByHour = hydrationTargetMin * HydrationRules.paceFraction(at: now, calendar: cal)
 
         // Streak signals: read today's StreakCounter rows.
         let counters = modelContext.fetchOrEmpty(FetchDescriptor<StreakCounter>())
@@ -364,7 +365,7 @@ final class CharacterStateService {
             timezone: timezone,
             profile: profile,
             todayLog: todayLog,
-            hydrationTargetMin: hydrationFloor,
+            hydrationTargetMin: hydrationTargetMin,
             hydrationProgressByHour: hydrationProgressByHour,
             currentBlock: currentBlock,
             nextBlock: nextBlock,
@@ -381,7 +382,7 @@ final class CharacterStateService {
             workoutActive: workoutActive,
             workoutCompletedToday: lastWorkoutDate.map { cal.isDate($0, inSameDayAs: day) } ?? false,
             lastWorkoutDate: lastWorkoutDate,
-            restDayActive: todayLog?.metadata("dailyWorkout.restDay", as: Bool.self) ?? false
+            restDayActive: DailyLogStore.dayChoice(todayLog) == .rest
         )
     }
 
@@ -397,12 +398,5 @@ final class CharacterStateService {
     private static func isMilestone(_ streak: Int?) -> Bool {
         guard let s = streak else { return false }
         return s == 7 || s == 30 || s == 100
-    }
-
-    private static func hourFractionOfWakingDay(now: Date, calendar: Calendar) -> Double {
-        let hour = calendar.component(.hour, from: now)
-        let minute = calendar.component(.minute, from: now)
-        let minutesIntoDay = max(0, hour * 60 + minute - 6 * 60) // 06:00 anchor
-        return min(1.0, Double(minutesIntoDay) / Double(16 * 60))
     }
 }

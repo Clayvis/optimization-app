@@ -130,6 +130,8 @@ enum JSONImportService {
         if let v = d.equipmentAccess { p.equipmentAccess = v }
         if let v = d.weeklyTrainingTargetSessions { p.weeklyTrainingTargetSessions = v }
         if let v = d.restrictionsCSV { p.restrictionsCSV = v }
+        // Absent in older backups; the profile then keeps its empty blob.
+        if let v = d.metadataBlob { p.metadataBlob = v }
         return p
     }
 

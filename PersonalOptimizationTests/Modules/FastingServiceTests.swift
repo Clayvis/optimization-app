@@ -237,6 +237,25 @@ final class FastingServiceTests: XCTestCase {
         XCTAssertNil(log, "Fast should be ended after explicit endManualFast")
     }
 
+    /// A manual fast's window ends the plan's length after its start (what a
+    /// pinned Lock Screen countdown shows), not one hour after "now".
+    func test_activeFastWindow_manualFast_endsPlanLengthAfterStart() throws {
+        let start = jstDate(2026, 5, 8, 14, 0)
+        _ = try service.startManualFast(at: start, profile: profile)
+        // Settings' 21:00 to 09:00 window is a 12-hour plan.
+        let early = try XCTUnwrap(service.activeFastWindow(at: start.addingTimeInterval(3600), profile: profile))
+        XCTAssertEqual(early.label, "manual")
+        XCTAssertEqual(early.start, start)
+        XCTAssertEqual(early.end, start.addingTimeInterval(12 * 3600))
+        // The end does not move as time passes.
+        let later = try XCTUnwrap(service.activeFastWindow(at: start.addingTimeInterval(5 * 3600), profile: profile))
+        XCTAssertEqual(later.end, early.end)
+
+        FastingPlan(enabled: true, startMinute: 20 * 60, lengthMinutes: 18 * 60, trainsFasted: false).write(to: profile)
+        let afterPlanChange = try XCTUnwrap(service.activeFastWindow(at: start.addingTimeInterval(3600), profile: profile))
+        XCTAssertEqual(afterPlanChange.end, start.addingTimeInterval(18 * 3600))
+    }
+
     func test_endManualFast_whenNoneOpen_throwsNoActiveFast() {
         XCTAssertThrowsError(try service.endManualFast()) { err in
             guard let fastErr = err as? FastingError else {

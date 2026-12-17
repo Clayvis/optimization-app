@@ -103,6 +103,24 @@ struct PersistenceBootstrap {
         )
     }
 
+    /// The production store for this process, opened once.
+    ///
+    /// The iOS app, the Watch app and the App Intents compiled into both all
+    /// read this one value, so a process never opens two CloudKit-mirrored
+    /// stores (two mirrors of one CloudKit zone in one process produced
+    /// duplicate rows). Whichever caller comes first (the App's init, or an
+    /// intent run before it) opens the store; later callers get the same
+    /// container and mode.
+    @MainActor
+    static func shared() -> PersistenceBootstrap {
+        if let existing = processShared { return existing }
+        let opened = makeAppContainer()
+        processShared = opened
+        return opened
+    }
+
+    @MainActor private static var processShared: PersistenceBootstrap?
+
     /// Ensures the store's parent directory exists before SwiftData opens it.
     /// Returns false when the path is structurally impossible (e.g. a parent
     /// that is not a directory, as in `/dev/null/...`). This matters because on

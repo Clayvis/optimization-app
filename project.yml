@@ -330,7 +330,6 @@ targets:
       - path: PersonalOptimization/Modules/Training/WorkoutEffortDuplicates.swift
       - path: PersonalOptimization/Services/Logger+Categories.swift
       - path: PersonalOptimization/Services/SwiftDataHelpers.swift
-      - path: PersonalOptimization/Services/ProfileService.swift
       - path: PersonalOptimization/Services/BuildConfig.swift
       - path: PersonalOptimization/Services/AppGroupContainer.swift
       - path: PersonalOptimization/Services/AppNotifications.swift

@@ -1,6 +1,7 @@
 import AppIntents
 import Foundation
 import SwiftData
+import os
 
 /// Voice + Siri quick-log intents (Opp 8). Shipped to bring logging
 /// friction below 5 seconds (research: <5s logging produces 3-5x more daily
@@ -143,17 +144,32 @@ struct LogLearningIntent: AppIntent {
         guard let wrapper = ModelContainerWrapper.shared else {
             return .result(dialog: "Couldn't open the database.")
         }
-        let context = wrapper.mainContext
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = UserCalendar.timezone(modelContext: context)
-        let log = DailyLogStore(modelContext: context, calendar: cal).upsertToday()
-        switch module {
-        case .japanese:    log.japaneseMinutes += minutes
-        case .guitar:      log.guitarMinutes += minutes
-        case .coursework:  log.courseworkMinutes += minutes
-        case .music:       log.musicMinutes += minutes
+        guard minutes > 0 else {
+            return .result(dialog: "Minutes must be more than zero.")
         }
-        try? context.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        let context = wrapper.mainContext
+        let timezone = UserCalendar.timezone(modelContext: context)
+        do {
+            if let learningModule = module.learningModule {
+                // Same path as the in-app timer: today's minutes, a
+                // CompletionHistory row and the module's streak recompute.
+                try LearningService(modelContext: context, timezone: timezone)
+                    .logMinutes(module: learningModule, minutes: minutes)
+            } else {
+                // Coursework has no LearningModule (no streak row), so credit
+                // the minutes and the learning domain directly.
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = timezone
+                let log = DailyLogStore(modelContext: context, calendar: cal).upsertToday()
+                log.courseworkMinutes += minutes
+                try context.save()
+                CompletionHistoryWriter.record(domain: .learning, at: Date(), modelContext: context)
+            }
+        } catch {
+            Logger.app.error("LogLearningIntent save failed: \(error.localizedDescription, privacy: .public)")
+            return .result(dialog: "Couldn't log the minutes: \(error.localizedDescription)")
+        }
+        NotificationCenter.default.post(name: .userStateChanged, object: nil)
         return .result(dialog: "Added \(minutes) minutes of \(module.rawValue).")
     }
 }
@@ -168,6 +184,17 @@ enum LearningModuleOption: String, AppEnum {
         .coursework: "coursework",
         .music:      "music"
     ]
+
+    /// The module whose streak this option feeds. Nil for coursework, which
+    /// has minutes on DailyLog but no LearningModule or streak.
+    var learningModule: LearningModule? {
+        switch self {
+        case .japanese:   return .japanese
+        case .guitar:     return .guitar
+        case .music:      return .music
+        case .coursework: return nil
+        }
+    }
 }
 
 // MARK: - Coach memory ("tell my coach...")
@@ -231,9 +258,13 @@ struct LogWorkoutIntent: AppIntent {
         cal.timeZone = UserCalendar.timezone(modelContext: context)
         let day = cal.startOfDay(for: Date())
         context.insert(WorkoutEvent(date: day, completed: true, source: type.toSource()))
+        do {
+            try context.save()
+        } catch {
+            Logger.app.error("LogWorkoutIntent save failed: \(error.localizedDescription, privacy: .public)")
+            return .result(dialog: "Couldn't save the workout: \(error.localizedDescription)")
+        }
         CompletionHistoryWriter.record(domain: .workout, at: Date(), modelContext: context)
-        // MARK: try? save() is best-effort. CompletionHistoryWriter already saved; failures surface via os_log.
-        try? context.save()
         NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
         return .result(dialog: "\(IdentityCopy.workoutLogged)")
     }
