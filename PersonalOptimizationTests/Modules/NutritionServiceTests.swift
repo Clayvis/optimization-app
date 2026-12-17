@@ -117,6 +117,27 @@ final class NutritionServiceTests: XCTestCase {
         _ = eggs
     }
 
+    func test_foodsLimit_mixesUsedAndNeverUsedByTheSameOrder() throws {
+        XCTAssertFalse(service.hasFoods())
+        let base = Date()
+        let a = try makeFood(name: "A")
+        a.createdAt = base.addingTimeInterval(-500)
+        let b = try makeFood(name: "B")
+        b.createdAt = base.addingTimeInterval(-400)
+        let c = try makeFood(name: "C")
+        c.createdAt = base.addingTimeInterval(-300)
+        let d = try makeFood(name: "D")
+        d.createdAt = base.addingTimeInterval(-200)
+        // Used foods sort by their last use, never-used ones by creation.
+        a.lastUsed = base.addingTimeInterval(-50)
+        b.lastUsed = base.addingTimeInterval(-350)
+        try context.save()
+        XCTAssertTrue(service.hasFoods())
+        XCTAssertEqual(service.foods().map(\.name), ["A", "D", "C", "B"])
+        XCTAssertEqual(service.foods(limit: 2).map(\.name), ["A", "D"])
+        XCTAssertEqual(service.foods(matching: " b ", limit: 2).map(\.name), ["B"])
+    }
+
     func test_invalidInputsThrowAndPersistNothing() throws {
         XCTAssertThrowsError(try service.createFood(name: "   ", servingSize: 1, servingUnit: "g", macros: .zero))
         let food = try makeFood()
