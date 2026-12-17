@@ -213,7 +213,8 @@ enum ProgressionEngine {
     /// that holds the default but was trained below it is no evidence of a
     /// choice: rows from before SchemaV12 got 10-15 from the migration
     /// whatever their plan was (a 4 x 5 squat; those sessions predate plan
-    /// links), and a JSON restore drops `isCustom`. An exercise added by
+    /// links), and a restore of a JSON backup written before 2026-12-17
+    /// drops `isCustom`. An exercise added by
     /// name that holds the default chose nothing: it starts at the default
     /// or copies the previous row's range. The default stays unchosen until
     /// a row chooses; from that row on, every row (a copy) counts as chosen.

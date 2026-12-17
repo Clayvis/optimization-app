@@ -539,20 +539,23 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(planned.repsMax, 6)
     }
 
-    /// A JSON restore drops `isCustom`: 5 x 5 rows added by name come back
-    /// not added by name, with 10-15. Trained below the range, they chose
-    /// nothing, so the prefill and the planner still read 4-6, and an
-    /// exercise added by name after the restore still progresses.
+    /// A JSON backup written before 2026-12-17 has no `isCustom`, so its
+    /// restore drops it: 5 x 5 rows added by name come back not added by
+    /// name, with 10-15. Trained below the range, they chose nothing, so the
+    /// prefill and the planner still read 4-6, and an exercise added by name
+    /// after the restore still progresses. Current exports carry the flag
+    /// (test_currentExportKeepsIsCustom); this test strips it.
     func test_restoredRowsDoNotChooseTheDefault() throws {
         let source = try InMemoryContainer.make()
         let fiveByFive = Array(repeating: (225.0, 5, Int?.none), count: 5)
         try finished(liftService(source.mainContext), context: source.mainContext, name: "Back squat", daysAgo: 10,
                      sets: fiveByFive, lower: 10, upper: 15)
         let restored = try InMemoryContainer.make()
-        try JSONImportService.restore(data: try JSONExportService.export(modelContext: source.mainContext),
-                                      modelContext: restored.mainContext)
+        let olderBackup = try Self.removingExerciseIsCustom(
+            from: try JSONExportService.export(modelContext: source.mainContext))
+        try JSONImportService.restore(data: olderBackup, modelContext: restored.mainContext)
         let rows = try restored.mainContext.fetch(FetchDescriptor<LiftExercise>())
-        XCTAssertEqual(rows.map(\.isCustom), [false], "The export does not carry isCustom")
+        XCTAssertEqual(rows.map(\.isCustom), [false], "A backup without isCustom restores it as false")
         XCTAssertEqual(rows.first.map { $0.progressionLowerReps...$0.progressionUpperReps }, 10...15)
 
         let service = liftService(restored.mainContext)
@@ -574,6 +577,35 @@ final class ProgressionEngineTests: XCTestCase {
         XCTAssertEqual(next.weightLbs, 230)
         XCTAssertEqual(next.reps, 4)
         XCTAssertEqual(next.source, "Progression: +5 lb")
+    }
+
+    func test_currentExportKeepsIsCustom() throws {
+        let source = try InMemoryContainer.make()
+        try finished(liftService(source.mainContext), context: source.mainContext, name: "Back squat", daysAgo: 10,
+                     sets: Array(repeating: (225.0, 5, Int?.none), count: 5), lower: 10, upper: 15)
+        let restored = try InMemoryContainer.make()
+        try JSONImportService.restore(data: try JSONExportService.export(modelContext: source.mainContext),
+                                      modelContext: restored.mainContext)
+        let rows = try restored.mainContext.fetch(FetchDescriptor<LiftExercise>())
+        XCTAssertEqual(rows.map(\.isCustom), [true], "The export carries isCustom")
+    }
+
+    /// The export with every exercise's `isCustom` key removed, the shape of
+    /// a backup written before the key existed.
+    private static func removingExerciseIsCustom(from data: Data) throws -> Data {
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sessions = try XCTUnwrap(json["liftSessions"] as? [[String: Any]])
+        json["liftSessions"] = sessions.map { session -> [String: Any] in
+            var session = session
+            let exercises = session["exercises"] as? [[String: Any]] ?? []
+            session["exercises"] = exercises.map { exercise -> [String: Any] in
+                var exercise = exercise
+                exercise.removeValue(forKey: "isCustom")
+                return exercise
+            }
+            return session
+        }
+        return try JSONSerialization.data(withJSONObject: json)
     }
 
     func test_downgradeDayHoldsTheHistoryPrefill() throws {
