@@ -24,6 +24,11 @@ struct InBodyProgressView: View {
     /// threw away unsaved range edits whenever the screen came back (a tab
     /// switch, a push and pop, or the iPhone Duo folding).
     @State private var focusLoaded = false
+    /// Training emphasis for the saved focus. It runs a 42-day fetch and the
+    /// recovery gate, and depends on the saved focus and logged sessions,
+    /// not on the range being typed, so it is read on appear and after a
+    /// save instead of on every render (each keystroke in the gain fields).
+    @State private var guidance: [MuscleGuidance] = []
     @State private var selectedPrevious: UUID?
     private var previous: InBodyScan? {
         scans.dropFirst().first { $0.id == selectedPrevious } ?? scans.dropFirst().first
@@ -96,7 +101,7 @@ struct InBodyProgressView: View {
             focusSection
             if focus.enabled {
                 Section("Training emphasis · last 7 days") {
-                    ForEach(InBodyService.guidance(context: context, profile: profiles.first, asOf: Date())) { advice in
+                    ForEach(guidance) { advice in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(advice.muscle).font(.headline)
                             Text("\(advice.directSets) direct sets · \(advice.effectiveSets, specifier: "%.1f") effective sets")
@@ -134,9 +139,11 @@ struct InBodyProgressView: View {
             }
         }
         .onAppear {
-            guard !focusLoaded else { return }
-            focus = InBodyService.focus(profile: profiles.first)
-            focusLoaded = true
+            if !focusLoaded {
+                focus = InBodyService.focus(profile: profiles.first)
+                focusLoaded = true
+            }
+            refreshGuidance()
         }
         .sheet(isPresented: $adding) { InBodyScanEditor(scan: nil).presentationSizing(.form) }
         .sheet(item: $editing) { InBodyScanEditor(scan: $0).presentationSizing(.form) }
@@ -283,8 +290,15 @@ struct InBodyProgressView: View {
         guard InBodyService.focus(profile: profile) != focus else { return }
         let previous = profile.metadataBlob
         profile.setMetadata("inbody.focus", value: focus)
-        do { try context.save() }
-        catch { profile.metadataBlob = previous; self.error = error.localizedDescription }
+        do {
+            try context.save()
+            refreshGuidance()
+        } catch { profile.metadataBlob = previous; self.error = error.localizedDescription }
+    }
+
+    private func refreshGuidance() {
+        guard focus.enabled else { guidance = []; return }
+        guidance = InBodyService.guidance(context: context, profile: profiles.first, asOf: Date())
     }
 }
 
