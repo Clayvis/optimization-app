@@ -157,6 +157,7 @@ jobs:
             exit 0
           fi
           echo "destination=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
@@ -177,6 +178,28 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO \
             | tee "$RUNNER_TEMP/xcodebuild.log" \
             | xcbeautify --renderer github-actions
+
+      # Launch the built app once before the tests. The simulator sits idle
+      # through the build, and on these 7 GB runners the build pushes it into
+      # compressed memory. The first test's launch then paid for paging it
+      # back in plus the app's first launch, and on the Duo leg (no unit tests
+      # run first to warm it) that went past XCTest's launch timeout: "Timed
+      # out while launching application", "Failed to terminate", or a tab
+      # bar that never appeared. A failed warm-up only warns: the tests still
+      # run and report for themselves.
+      - name: Warm up the app on the simulator
+        if: steps.sim.outputs.udid != ''
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/PersonalOptimization.app"
+          BUNDLE=com.rawlins.PersonalOptimization
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP" || { echo "::warning::Warm-up install failed"; exit 0; }
+          START=$(date +%s)
+          xcrun simctl launch "$UDID" "$BUNDLE" --ui-testing || { echo "::warning::Warm-up launch failed"; exit 0; }
+          sleep 15
+          xcrun simctl terminate "$UDID" "$BUNDLE" || true
+          echo "Warm-up launch and settle took $(( $(date +%s) - START )) s"
 
       # Appends to the same log, so the warning gate also sees what the test
       # run prints. On the Duo leg, matrix.skip_testing leaves out the unit
