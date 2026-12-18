@@ -211,6 +211,10 @@ targets:
       - path: PersonalOptimization/Services/SnapshotBuilder.swift
       - path: PersonalOptimization/Services/WatchChangeApplier.swift
       - path: PersonalOptimization/Services/WatchSnapshotApplier.swift
+      - path: PersonalOptimization/Services/SyncHooks.swift
+      - path: PersonalOptimization/Services/SyncSaveObserver.swift
+      - path: PersonalOptimization/Services/WatchSyncCoordinator.swift
+      - path: PersonalOptimization/Services/PhoneSyncCoordinator.swift
       - path: PersonalOptimization/Services/AppGroupContainer.swift
       - path: PersonalOptimization/Services/AppNotifications.swift
       - path: PersonalOptimization/Services/UserCalendar.swift
@@ -357,6 +361,7 @@ targets:
       - path: PersonalOptimization/Services/AppNotifications.swift
       - path: PersonalOptimization/Services/UserCalendar.swift
       - path: PersonalOptimization/Services/DailyLogStore.swift
+      - path: PersonalOptimization/Services/SyncHooks.swift
     resources:
       - path: PersonalOptimization/MascotAssets.xcassets
         name: SharedMascotAssets

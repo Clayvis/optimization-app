@@ -17,11 +17,24 @@ protocol WCSessionTransport: AnyObject, Sendable {
     /// Queues `userInfo` for delivery even when the peer is unreachable or
     /// its app is closed (WCSession.transferUserInfo).
     func transferUserInfo(_ userInfo: [String: Any])
+    /// Replaces the latest state the peer reads when it next runs
+    /// (WCSession.updateApplicationContext). Only the newest copy is kept.
+    func updateApplicationContext(_ context: [String: Any]) throws
+    /// Queues a file for delivery (WCSession.transferFile).
+    func transferFile(_ url: URL, metadata: [String: Any]?)
+    /// Queues `userInfo` and cancels earlier queued transfers that carry
+    /// `replacingKey`, so only the newest copy of that payload is waiting.
+    func transferLatestUserInfo(_ userInfo: [String: Any], replacingKey: String)
 }
 
 extension WCSessionTransport {
     /// Transports without a queue (older fakes) drop queued transfers.
     func transferUserInfo(_ userInfo: [String: Any]) {}
+    func updateApplicationContext(_ context: [String: Any]) throws {}
+    func transferFile(_ url: URL, metadata: [String: Any]?) {}
+    func transferLatestUserInfo(_ userInfo: [String: Any], replacingKey: String) {
+        transferUserInfo(userInfo)
+    }
 }
 
 #if canImport(WatchConnectivity)
@@ -42,8 +55,44 @@ final class LiveWCSessionTransport: WCSessionTransport, @unchecked Sendable {
     func transferUserInfo(_ userInfo: [String: Any]) {
         _ = WCSession.default.transferUserInfo(userInfo)
     }
+    func updateApplicationContext(_ context: [String: Any]) throws {
+        try WCSession.default.updateApplicationContext(context)
+    }
+    func transferFile(_ url: URL, metadata: [String: Any]?) {
+        _ = WCSession.default.transferFile(url, metadata: metadata)
+    }
+    func transferLatestUserInfo(_ userInfo: [String: Any], replacingKey: String) {
+        for transfer in WCSession.default.outstandingUserInfoTransfers
+        where transfer.userInfo[replacingKey] != nil {
+            transfer.cancel()
+        }
+        _ = WCSession.default.transferUserInfo(userInfo)
+    }
 }
 #endif
+
+/// Direct-sync data that arrived from the peer. The payloads are encoded
+/// with `SyncCodec`; the sync coordinators decode and apply them.
+enum SyncDelivery: Sendable {
+    /// The iPhone's latest snapshot, for the Watch.
+    case snapshot(Data)
+    /// The iPhone's longer workout history, for the Watch.
+    case history(Data)
+    /// The Watch's unconfirmed changes, for the iPhone.
+    case envelope(Data)
+    /// The Watch asked for a fresh snapshot.
+    case snapshotRequested
+}
+
+/// Keys and file names the direct sync uses over WatchConnectivity.
+enum SyncWire {
+    static let snapshotKey = "sync.snapshot"
+    static let envelopeKey = "sync.envelope"
+    static let requestKey = "sync.request"
+    static let fileKindKey = "sync.kind"
+    static let snapshotKind = "snapshot"
+    static let historyKind = "history"
+}
 
 /// Ids of recently delivered events, so an event sent both live and queued
 /// reaches the app once. Bounded: the oldest ids fall off.
@@ -86,6 +135,11 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     private var continuation: AsyncStream<WatchConnectivityEvent>.Continuation?
     /// Public stream — views subscribe with `for await event in lastEventStream`.
     let lastEventStream: AsyncStream<WatchConnectivityEvent>
+
+    /// Direct-sync payloads from the peer. Only the sync coordinators read
+    /// it, and only while direct sync is on.
+    let syncStream: AsyncStream<SyncDelivery>
+    private var syncContinuation: AsyncStream<SyncDelivery>.Continuation?
 
     private let logger = Logger.wc
     /// Guards `recentEventIDs`; WCSession calls the delegate on its own queue.
@@ -131,8 +185,13 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
         self.lastEventStream = AsyncStream { continuation in
             localContinuation = continuation
         }
+        var localSyncContinuation: AsyncStream<SyncDelivery>.Continuation!
+        self.syncStream = AsyncStream(bufferingPolicy: .bufferingNewest(16)) { continuation in
+            localSyncContinuation = continuation
+        }
         super.init()
         self.continuation = localContinuation
+        self.syncContinuation = localSyncContinuation
         activateIfPossible()
     }
 
@@ -198,6 +257,96 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: - Direct sync
+
+    /// iPhone: publishes the latest snapshot for the Watch. A snapshot over
+    /// the budget goes as a file instead, since the application context
+    /// is meant for small payloads.
+    func sendSnapshot(_ data: Data) {
+        guard let transport, transport.isActivated else { return }
+        if data.count <= SyncProtocol.snapshotByteBudget {
+            do {
+                try transport.updateApplicationContext([SyncWire.snapshotKey: data])
+                return
+            } catch {
+                logger.warning("Snapshot context update failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        sendSyncFile(data, kind: SyncWire.snapshotKind)
+    }
+
+    /// iPhone: sends the longer history to the Watch as a file.
+    func sendHistory(_ data: Data) {
+        sendSyncFile(data, kind: SyncWire.historyKind)
+    }
+
+    /// Watch: queues its unconfirmed changes for the iPhone, replacing any
+    /// earlier copy still waiting, and sends them now too when the iPhone
+    /// is reachable.
+    func sendEnvelope(_ data: Data) {
+        guard let transport, transport.isActivated else { return }
+        let payload: [String: Any] = [SyncWire.envelopeKey: data]
+        transport.transferLatestUserInfo(payload, replacingKey: SyncWire.envelopeKey)
+        if transport.isReachable {
+            transport.sendMessage(payload, replyHandler: nil) { [logger] error in
+                logger.info("Live change send failed, the queued copy follows: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Watch: asks the iPhone for a fresh snapshot when it is reachable.
+    func requestSnapshot() {
+        guard let transport, transport.isActivated, transport.isReachable else { return }
+        transport.sendMessage([SyncWire.requestKey: true], replyHandler: nil, errorHandler: nil)
+    }
+
+    private func sendSyncFile(_ data: Data, kind: String) {
+        guard let transport, transport.isActivated else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sync-\(kind)-\(UUID().uuidString).bin")
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            logger.error("Sync file not written: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        transport.transferFile(url, metadata: [SyncWire.fileKindKey: kind])
+    }
+
+    /// Routes a direct-sync dictionary to `syncStream`. Returns false when
+    /// the dictionary is not a sync payload.
+    @discardableResult
+    func receiveSync(_ dictionary: [String: Any]) -> Bool {
+        if let data = dictionary[SyncWire.envelopeKey] as? Data {
+            syncContinuation?.yield(.envelope(data))
+        } else if let data = dictionary[SyncWire.snapshotKey] as? Data {
+            syncContinuation?.yield(.snapshot(data))
+        } else if dictionary[SyncWire.requestKey] != nil {
+            syncContinuation?.yield(.snapshotRequested)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// Routes a received sync file. The file is read before returning,
+    /// because WatchConnectivity removes it once the delegate call ends.
+    func receiveSyncFile(at url: URL, metadata: [String: Any]?) {
+        guard let kind = metadata?[SyncWire.fileKindKey] as? String else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            logger.error("Sync file not read: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        switch kind {
+        case SyncWire.snapshotKind: syncContinuation?.yield(.snapshot(data))
+        case SyncWire.historyKind: syncContinuation?.yield(.history(data))
+        default: logger.warning("Unknown sync file kind \(kind, privacy: .public)")
+        }
+    }
+
     /// Decodes a received dictionary and yields it unless its `eventID` was
     /// already delivered. Returns whether the event was delivered.
     @discardableResult
@@ -246,11 +395,29 @@ extension WatchConnectivityService: WCSessionDelegate {
     #endif
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if receiveSync(message) { return }
         receive(message, via: "message")
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        if receiveSync(userInfo) { return }
         receive(userInfo, via: "userInfo")
+    }
+
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        receiveSync(applicationContext)
+    }
+
+    func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        receiveSyncFile(at: file.fileURL, metadata: file.metadata)
+    }
+
+    func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        if let error {
+            logger.warning("Sync file not delivered: \(error.localizedDescription, privacy: .public)")
+        }
+        // MARK: - try? justified because the temporary copy is only clean-up; the system clears tmp anyway.
+        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
     }
 
     func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {

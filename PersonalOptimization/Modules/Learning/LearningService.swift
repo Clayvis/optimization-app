@@ -24,6 +24,7 @@ final class LearningService {
         case .music:    log.musicMinutes += minutes
         }
         try modelContext.save()
+        SyncHooks.minutes(module.rawValue, minutes, at: date)
         CompletionHistoryWriter.record(domain: .learning, at: date, modelContext: modelContext)
         return try recomputeStreak(module: module, asOf: date)
     }

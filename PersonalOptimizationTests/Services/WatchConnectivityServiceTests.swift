@@ -193,11 +193,21 @@ final class FakeWCTransport: WCSessionTransport, @unchecked Sendable {
     var isReachable: Bool = true
     var sentMessages: [[String: Any]] = []
     var transferredUserInfo: [[String: Any]] = []
+    var applicationContexts: [[String: Any]] = []
+    var transferredFiles: [(url: URL, metadata: [String: Any]?)] = []
     var errorToReturn: Error?
     var errorHandlerCalled: Bool = false
 
     func transferUserInfo(_ userInfo: [String: Any]) {
         transferredUserInfo.append(userInfo)
+    }
+
+    func updateApplicationContext(_ context: [String: Any]) throws {
+        applicationContexts.append(context)
+    }
+
+    func transferFile(_ url: URL, metadata: [String: Any]?) {
+        transferredFiles.append((url, metadata))
     }
 
     func sendMessage(_ message: [String: Any],
