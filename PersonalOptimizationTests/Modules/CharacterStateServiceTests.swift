@@ -43,11 +43,23 @@ final class CharacterStateServiceTests: XCTestCase {
     func test_urgent_whenNextBlockUnderFiveMinutesAndModuleAttached() {
         var inputs = base()
         let block = ScheduleBlock(dayOfWeek: 3, startTime: "14:05", endTime: "15:00",
-                                  activity: "Lift A", type: .training, module: "lift_a")
+                                  activity: "Japanese study", type: .learning, module: "japanese")
         inputs.nextBlock = block
         inputs.minutesUntilNextBlock = 4
         let resolved = CharacterStateService.resolve(inputs: inputs)
         XCTAssertEqual(resolved.state, .urgent)
+    }
+
+    /// A suggested workout is a suggestion for the day, not an appointment,
+    /// so the mascot never warns that it "starts in" a few minutes.
+    func test_suggestedWorkoutNeverTurnsUrgent() {
+        var inputs = base()
+        let block = ScheduleBlock(dayOfWeek: 3, startTime: "14:05", endTime: "15:00",
+                                  activity: "Lift A", type: .training, module: "lift_a")
+        inputs.nextBlock = block
+        inputs.minutesUntilNextBlock = 4
+        let resolved = CharacterStateService.resolve(inputs: inputs)
+        XCTAssertNotEqual(resolved.state, .urgent)
     }
 
     func test_proud_whenWorkoutStreakMilestoneToday() {
@@ -86,7 +98,7 @@ final class CharacterStateServiceTests: XCTestCase {
         var inputs = base()
         inputs.inFastWindow = true
         let block = ScheduleBlock(dayOfWeek: 3, startTime: "14:05", endTime: "15:00",
-                                  activity: "Lift A", type: .training, module: "lift_a")
+                                  activity: "Japanese study", type: .learning, module: "japanese")
         inputs.nextBlock = block
         inputs.minutesUntilNextBlock = 3
         let resolved = CharacterStateService.resolve(inputs: inputs)
@@ -120,7 +132,7 @@ final class CharacterStateServiceTests: XCTestCase {
         inputs.travelModeActive = true
         inputs.anyStreakBrokenInLast24h = true
         let block = ScheduleBlock(dayOfWeek: 3, startTime: "14:05", endTime: "15:00",
-                                  activity: "Lift A", type: .training, module: "lift_a")
+                                  activity: "Japanese study", type: .learning, module: "japanese")
         inputs.nextBlock = block
         inputs.minutesUntilNextBlock = 4
         let resolved = CharacterStateService.resolve(inputs: inputs)
