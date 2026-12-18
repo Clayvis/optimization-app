@@ -21,8 +21,9 @@ enum LabInterpretationError: LocalizedError {
 /// patterns, PhenoAge, trends vs the prior draw — and asks the model for a
 /// short structured read. Never auto-runs: the user taps a button, an API key
 /// must be present, and the daily TokenBudgetService cap applies, matching
-/// CoachService. The raw values stay on-device; only catalog names, flags, and
-/// numbers go in the prompt.
+/// CoachService. Sends, only after AIConsent: catalog marker names, values,
+/// units, optimal ranges, flags and trends, detected patterns, the PhenoAge
+/// estimate, sex and chronological age. Never the PDF, notes or the name.
 @MainActor
 struct LabInterpretationService {
     private let modelContext: ModelContext
@@ -73,8 +74,9 @@ struct LabInterpretationService {
     plausible lever for each: nutrition, training, sleep, supplementation).
     4. Suggested retest or missing markers.
 
-    Be specific and quantitative. No hedging boilerplate, no "consult a \
-    professional" appendix. Under 250 words.
+    Be specific and quantitative, without hedging boilerplate. End with one \
+    short line reminding the reader to review these results with their doctor \
+    before making any medical decision. Under 250 words.
     """
 
     /// Deterministic, compact context. Only catalog names, units, ranges,
