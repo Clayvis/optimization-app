@@ -19,6 +19,7 @@ struct OnboardingView: View {
                                                  trainsFasted: nil)
     private static let stepCount = 4
     private static let healthStep = 3
+    private static let bodyHintID = "onboarding.bodyHint"
     private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Apple Health"]
     /// Save failures (the store), shown in the banner.
     @State private var errorMessage: String?
@@ -37,16 +38,26 @@ struct OnboardingView: View {
                     .tint(Theme.matcha)
                     .padding(.horizontal, 20)
                     .accessibilityLabel("Setup step \(step + 1) of \(Self.stepCount)")
-                Form {
-                    switch step {
-                    case 0: profileFields
-                    case 1: FastingPlanEditor(plan: $fastingPlan)
-                    case 2: goalFields
-                    default: healthFields
+                ScrollViewReader { proxy in
+                    Form {
+                        switch step {
+                        case 0: profileFields
+                        case 1: FastingPlanEditor(plan: $fastingPlan)
+                        case 2: goalFields
+                        default: healthFields
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    // On a short screen the hint row sits below the fold;
+                    // bring it into view so Continue never looks dead.
+                    .onChange(of: bodyHint) { _, hint in
+                        guard hint != nil else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(Self.bodyHintID, anchor: .center)
+                        }
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .scrollDismissesKeyboard(.interactively)
                 if let errorMessage {
                     ErrorBanner(message: errorMessage) { self.errorMessage = nil }
                         .padding(.horizontal)
@@ -117,6 +128,7 @@ struct OnboardingView: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("onboarding.bodyHint")
+                        .id(Self.bodyHintID)
                 }
             } header: {
                 Text("About you")

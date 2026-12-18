@@ -153,8 +153,9 @@ enum HydrationGoal {
 
     /// Water reminders stop an hour before bedtime ("HH:mm").
     /// Nil for a time that does not parse, or for a cutoff before noon (a
-    /// bedtime after midnight), where the reminder plan's same-day window
-    /// would not make sense; callers then keep the bundled cutoff.
+    /// bedtime after 1 AM puts the cutoff past midnight), where the reminder
+    /// plan's same-day window would not make sense; callers then keep the
+    /// bundled cutoff. A 12:30 AM bedtime still gives a 23:30 cutoff.
     static func cutoffHHMM(bedtimeHHMM: String) -> String? {
         let parts = bedtimeHHMM.trimmingCharacters(in: .whitespaces).split(separator: ":")
         guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),

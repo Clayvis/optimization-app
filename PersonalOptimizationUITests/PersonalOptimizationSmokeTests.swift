@@ -230,6 +230,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         next.tap()
         // Empty measurements get an inline hint under the fields, not an error banner.
         let hint = app.descendants(matching: .any)["onboarding.bodyHint"]
+        // The form scrolls the hint into view; on the iPhone Duo's short
+        // screen a lazy form row can still be off screen for a moment.
+        for _ in 0..<2 where !hint.waitForExistence(timeout: 4) { app.swipeUp() }
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Dismiss error"].exists)
         let name = app.textFields["onboarding.name"]

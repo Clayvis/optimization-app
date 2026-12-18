@@ -214,7 +214,10 @@ final class HydrationRulesTests: XCTestCase {
 
     func test_waterCutoff_isAnHourBeforeBedtime() {
         XCTAssertEqual(HydrationGoal.cutoffHHMM(bedtimeHHMM: "22:30"), "21:30")
-        XCTAssertEqual(HydrationGoal.cutoffHHMM(bedtimeHHMM: "00:30"), nil, "After-midnight bedtimes keep the bundled cutoff")
+        XCTAssertEqual(HydrationGoal.cutoffHHMM(bedtimeHHMM: "00:30"), "23:30",
+                       "A 12:30 AM bedtime still stops water reminders the evening before")
+        XCTAssertNil(HydrationGoal.cutoffHHMM(bedtimeHHMM: "01:30"),
+                     "A cutoff that lands after midnight keeps the bundled cutoff")
         XCTAssertNil(HydrationGoal.cutoffHHMM(bedtimeHHMM: ""))
     }
 
