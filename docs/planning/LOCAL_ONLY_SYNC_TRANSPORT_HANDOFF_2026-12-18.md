@@ -2,14 +2,16 @@
 
 Step 2 of 4 in moving health data off iCloud (see `LOCAL_ONLY_SYNC_CORE_HANDOFF_2026-12-18.md`
 for the why and the plan). Nothing here is switched on: no app entry point starts a
-coordinator, and `SyncHooks.recorder` stays nil, so every hook is a no-op and the app still
+coordinator, and `SyncHooks.listener` stays nil, so every hook is a no-op and the app still
 syncs through iCloud. Step 3 starts the coordinators and turns CloudKit off.
 
 ## What was added
 
-- `Services/SyncHooks.swift`: the one place services report a saved change. `recorder` is set
-  only by `WatchSyncCoordinator`. `isApplyingRemote` is true while the Watch applies iPhone
-  data, so those rows are never sent back.
+- `Services/SyncHooks.swift`: hook points that use model types only (`SyncDrink`,
+  `SyncHookEvent`), so the Watch complications target, which builds the hydration and fasting
+  services, builds it too. `listener` is set only by `WatchSyncCoordinator`; `WatchChange(_:)`
+  in `SyncSaveObserver.swift` turns an event into a change. `isApplyingRemote` is true while
+  the Watch applies iPhone data, so those rows are never sent back.
 - `Services/SyncSaveObserver.swift`: listens to `ModelContext.didSave` on the Watch's main
   context and reports rows that can go over as they are: new drinks, completions, workout
   events and effort records (new or changed), sessions once finished (lift and swim with a

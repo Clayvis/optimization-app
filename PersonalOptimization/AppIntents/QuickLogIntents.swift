@@ -162,7 +162,7 @@ struct LogLearningIntent: AppIntent {
                 let log = DailyLogStore(modelContext: context, calendar: cal).upsertToday()
                 log.courseworkMinutes += minutes
                 try context.save()
-                SyncHooks.minutes(.coursework, minutes, at: Date())
+                SyncHooks.minutes("coursework", minutes, at: Date())
                 CompletionHistoryWriter.record(domain: .learning, at: Date(), modelContext: context)
             }
         } catch {

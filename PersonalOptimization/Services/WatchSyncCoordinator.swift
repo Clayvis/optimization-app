@@ -14,6 +14,7 @@ final class WatchSyncCoordinator {
     private let container: ModelContainer
     private let outbox: WatchOutbox
     private let observer: SyncSaveObserver
+    private let sink: ChangeSink
     private let sendEnvelope: (Data) -> Void
     private let requestSnapshot: () -> Void
     private var listenTask: Task<Void, Never>?
@@ -28,7 +29,11 @@ final class WatchSyncCoordinator {
          requestSnapshot: @escaping () -> Void = { WatchConnectivityService.shared.requestSnapshot() }) {
         self.container = container
         self.outbox = outbox
-        self.observer = SyncSaveObserver(context: container.mainContext)
+        // The observer's closure can't reach `self` before init ends, so it
+        // forwards through `sink`, which `start()` points at `record`.
+        let sink = ChangeSink()
+        self.sink = sink
+        self.observer = SyncSaveObserver(context: container.mainContext) { sink.forward?($0) }
         self.flushDelay = flushDelay
         self.sendEnvelope = sendEnvelope
         self.requestSnapshot = requestSnapshot
@@ -40,7 +45,10 @@ final class WatchSyncCoordinator {
     /// anything still unconfirmed from before and asks for a fresh snapshot.
     func start(deliveries: AsyncStream<SyncDelivery> = WatchConnectivityService.shared.syncStream) {
         guard listenTask == nil else { return }
-        SyncHooks.recorder = { [weak self] change in self?.record(change) }
+        sink.forward = { [weak self] change in self?.record(change) }
+        SyncHooks.listener = { [weak self] event in
+            if let change = WatchChange(event) { self?.record(change) }
+        }
         observer.start()
         listenTask = Task { [weak self] in
             for await delivery in deliveries {
@@ -52,7 +60,8 @@ final class WatchSyncCoordinator {
     }
 
     func stop() {
-        SyncHooks.recorder = nil
+        SyncHooks.listener = nil
+        sink.forward = nil
         observer.stop()
         listenTask?.cancel()
         listenTask = nil
@@ -136,4 +145,11 @@ final class WatchSyncCoordinator {
             Logger.sync.error("iPhone history not applied: \(error.localizedDescription, privacy: .public)")
         }
     }
+}
+
+/// Holds where the save observer's changes go, so the coordinator can set it
+/// after its own init.
+@MainActor
+private final class ChangeSink {
+    var forward: ((WatchChange) -> Void)?
 }

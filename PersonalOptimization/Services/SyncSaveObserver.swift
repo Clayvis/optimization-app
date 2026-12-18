@@ -5,17 +5,20 @@ import SwiftData
 /// be sent to the iPhone as they are: new drinks, completions, workout rows,
 /// effort records, finished sessions and plan status changes. Changes that
 /// need the value from before the save (a drink edited or removed, minutes
-/// added, a fast) are reported by the services through `SyncHooks` instead.
+/// added, a fast) are reported by the services through `SyncHooks` instead,
+/// and `WatchChange(_:)` turns those into changes.
 ///
 /// The iPhone adds each of these only once (by time, id or session), so a
 /// row reported twice is harmless.
 @MainActor
 final class SyncSaveObserver {
     private let context: ModelContext
+    private let onChange: (WatchChange) -> Void
     private var token: NSObjectProtocol?
 
-    init(context: ModelContext) {
+    init(context: ModelContext, onChange: @escaping (WatchChange) -> Void) {
         self.context = context
+        self.onChange = onChange
     }
 
     /// Starts listening. The notification arrives on the thread that saved,
@@ -46,13 +49,13 @@ final class SyncSaveObserver {
 
     /// Reports each saved row that the iPhone takes from the Watch.
     func report(inserted: [PersistentIdentifier], updated: [PersistentIdentifier]) {
-        guard SyncHooks.recorder != nil, !SyncHooks.isApplyingRemote else { return }
+        guard !SyncHooks.isApplyingRemote else { return }
         for id in inserted {
             let model = registered(id)
             if let entry = model as? HydrationEntry {
-                SyncHooks.record(.hydrationAdded(HydrationEntryDTO(entry)))
+                onChange(.hydrationAdded(HydrationEntryDTO(entry)))
             } else if let completion = model as? CompletionHistory {
-                SyncHooks.record(.completion(CompletionHistoryDTO(completion)))
+                onChange(.completion(CompletionHistoryDTO(completion)))
             } else {
                 reportWorkoutRow(model)
             }
@@ -60,7 +63,7 @@ final class SyncSaveObserver {
         for id in updated {
             let model = registered(id)
             if let prescription = model as? PrescribedWorkout {
-                SyncHooks.record(.prescriptionStatus(forDate: prescription.forDate,
+                onChange(.prescriptionStatus(forDate: prescription.forDate,
                                                      statusRaw: prescription.statusRaw,
                                                      sessionUUIDString: prescription.sessionUUIDString))
             } else {
@@ -74,22 +77,53 @@ final class SyncSaveObserver {
     /// first copy of a session it receives.
     private func reportWorkoutRow(_ model: any PersistentModel) {
         if let event = model as? WorkoutEvent {
-            SyncHooks.workout(event)
+            onChange(.workoutEvent(WorkoutEventDTO(event)))
         } else if let record = model as? WorkoutEffortRecord {
-            SyncHooks.effort(record)
+            onChange(.effortRecord(WorkoutEffortRecordDTO(record)))
         } else if let lift = model as? LiftSession, lift.durationMinutes > 0 {
-            SyncHooks.record(.liftSession(LiftSessionDTO(lift)))
+            onChange(.liftSession(LiftSessionDTO(lift)))
         } else if let swim = model as? SwimSession, swim.durationMinutes > 0 {
-            SyncHooks.record(.swimSession(SwimSessionDTO(swim)))
+            onChange(.swimSession(SwimSessionDTO(swim)))
         } else if let game = model as? BasketballSession, game.endTime > game.startTime {
-            SyncHooks.record(.basketballSession(BasketballSessionDTO(game)))
+            onChange(.basketballSession(BasketballSessionDTO(game)))
         } else if let custom = model as? CustomActivitySession, custom.durationMinutes > 0 {
-            SyncHooks.record(.customSession(CustomActivitySessionDTO(custom)))
+            onChange(.customSession(CustomActivitySessionDTO(custom)))
         }
     }
 
     /// The saved row. Rows saved by this context are already registered in it.
     private func registered(_ id: PersistentIdentifier) -> any PersistentModel {
         context.model(for: id)
+    }
+}
+
+extension WatchChange {
+    /// The change to send for a service's hook event, or nil for a minutes
+    /// field the iPhone doesn't know.
+    init?(_ event: SyncHookEvent) {
+        switch event {
+        case .drinkAdded(let d):
+            self = .hydrationAdded(HydrationEntryDTO(date: d.date, amountOz: d.amountOz,
+                                                     beverageTypeRaw: d.beverageTypeRaw, note: d.note))
+        case .drinkRemoved(let d):
+            self = .hydrationDeleted(HydrationEntryDTO(date: d.date, amountOz: d.amountOz,
+                                                       beverageTypeRaw: d.beverageTypeRaw, note: d.note))
+        case .fast(let day, let start, let end, let brokeEarly, let reason):
+            self = .fast(day: day, start: start, end: end, brokeEarly: brokeEarly, reason: reason)
+        case .minutes(let field, let minutes, let at):
+            guard let field = MinutesField(rawValue: field) else { return nil }
+            self = .minutesAdded(field: field, minutes: minutes, at: at)
+        }
+    }
+}
+
+extension MinutesField {
+    /// The practice field a learning module's minutes go into.
+    init(_ module: LearningModule) {
+        switch module {
+        case .japanese: self = .japanese
+        case .guitar:   self = .guitar
+        case .music:    self = .music
+        }
     }
 }

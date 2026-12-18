@@ -361,6 +361,7 @@ targets:
       - path: PersonalOptimization/Services/AppNotifications.swift
       - path: PersonalOptimization/Services/UserCalendar.swift
       - path: PersonalOptimization/Services/DailyLogStore.swift
+      - path: PersonalOptimization/Services/SyncHooks.swift
     resources:
       - path: PersonalOptimization/MascotAssets.xcassets
         name: SharedMascotAssets

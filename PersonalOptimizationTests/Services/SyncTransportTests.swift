@@ -42,7 +42,7 @@ final class SyncTransportTests: XCTestCase {
         observer = nil
         watchSync = nil
         phoneSync = nil
-        SyncHooks.recorder = nil
+        SyncHooks.listener = nil
         SyncHooks.isApplyingRemote = false
         if let stateDir { try? FileManager.default.removeItem(at: stateDir) } // Best-effort cleanup of a temp folder; a leftover is harmless.
         phoneContainer = nil
@@ -65,8 +65,10 @@ final class SyncTransportTests: XCTestCase {
     }
 
     private func listenOnWatch() {
-        SyncHooks.recorder = { [weak self] change in self?.recorded.append(change) }
-        let observer = SyncSaveObserver(context: watch)
+        SyncHooks.listener = { [weak self] event in
+            if let change = WatchChange(event) { self?.recorded.append(change) }
+        }
+        let observer = SyncSaveObserver(context: watch) { [weak self] change in self?.recorded.append(change) }
         observer.start()
         self.observer = observer
     }
@@ -190,8 +192,17 @@ final class SyncTransportTests: XCTestCase {
         XCTAssertTrue(kinds.contains("minutes:guitar:10"))
     }
 
-    func test_hooks_doNothingWithoutARecorder() throws {
-        SyncHooks.recorder = nil
+    func test_hookEvents_mapToChanges_andUnknownFieldsAreDropped() {
+        XCTAssertNil(WatchChange(.minutes(field: "piano", minutes: 5, at: now)))
+        guard case .minutesAdded(let field, 5, _) = WatchChange(.minutes(field: "coursework", minutes: 5, at: now)) else {
+            return XCTFail("Coursework minutes should map")
+        }
+        XCTAssertEqual(field, .coursework)
+        XCTAssertEqual(LearningModule.allCases.map { MinutesField($0).rawValue }, LearningModule.allCases.map(\.rawValue))
+    }
+
+    func test_hooks_doNothingWithoutAListener() throws {
+        SyncHooks.listener = nil
         try HydrationService.forUser(modelContext: phone).logBeverage(amountOz: 16, beverageType: .water, at: now)
         XCTAssertTrue(recorded.isEmpty)
     }
