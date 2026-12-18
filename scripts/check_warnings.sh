@@ -13,9 +13,9 @@
 # - The App Intents metadata notice. Xcode 26 wrote "skipped. No AppIntents",
 #   Xcode 27 writes "skipped, no AppIntents", so both are matched.
 # - The iOS 27.2 simulator makes XCTest log "Invalid frame dimension" while the
-#   keyboard opens in the onboarding smoke test. It is a test-runner notice, and
-#   no app layout was found to cause it, so that one line for that one test is
-#   skipped.
+#   keyboard opens in the onboarding smoke tests. It is a test-runner notice, and
+#   no app layout was found to cause it, so that one line for those two
+#   onboarding tests is skipped.
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ for LOG in "$@"; do
   if [ -f "$LOG" ]; then
     FOUND="$(grep -E '(^|[[:space:]])warning:' "$LOG" \
       | grep -v -i -E 'appintentsmetadataprocessor.*Metadata extraction skipped[.,] no AppIntents\.framework dependency found' \
-      | grep -v -F 'testFirstLaunchQuickProfileSetsTodaysWorkoutGoal] : Invalid frame dimension (negative or non-finite).' || true)"
+      | grep -v -E '(testFirstLaunchQuickProfileSetsTodaysWorkoutGoal|testFirstLaunchNewUserMetricReachesTodayWithoutErrors)\] : Invalid frame dimension \(negative or non-finite\)\.' || true)"
     if [ -n "$FOUND" ]; then
       WARNINGS="$WARNINGS$FOUND"$'\n'
     fi

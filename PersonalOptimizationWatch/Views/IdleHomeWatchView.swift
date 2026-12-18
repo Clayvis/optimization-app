@@ -169,18 +169,21 @@ struct IdleHomeWatchView: View {
     @ViewBuilder
     private var quickLogRow: some View {
         HStack(spacing: 8) {
+            // 16 oz, or 500 mL for someone who chose metric (same storage unit).
+            let metric = profile?.usesMetric == true
+            let amountOz = metric ? WaterUnits.ounces(fromDisplay: 500, metric: true) : 16
             Button {
-                quickLogWater(oz: 16)
+                quickLogWater(oz: amountOz)
             } label: {
                 VStack(spacing: 0) {
                     Image(systemName: "drop.fill").foregroundStyle(.blue)
-                    Text("+16 oz").font(.caption2.weight(.semibold))
+                    Text("+\(WaterUnits.text(amountOz, metric: metric))").font(.caption2.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
             .tint(.blue)
-            .accessibilityLabel("Log 16 ounces of water")
+            .accessibilityLabel("Log \(WaterUnits.text(amountOz, metric: metric)) of water")
             .accessibilityHint("Adds water to today's hydration total")
 
             Button {

@@ -19,6 +19,16 @@ final class FakeHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
         lock.withLock { _grantAuthorization = value }
     }
 
+    /// Whether the Apple Health permission sheet has been answered. Default
+    /// true so existing sync tests read Health as before.
+    private var _healthAccessRequested = true
+    func setHealthAccessRequested(_ value: Bool) {
+        lock.withLock { _healthAccessRequested = value }
+    }
+    func healthAccessRequested() async -> Bool {
+        lock.withLock { _healthAccessRequested }
+    }
+
     func requestAuthorization() async throws -> Bool {
         lock.withLock {
             _authorizationCallCount += 1

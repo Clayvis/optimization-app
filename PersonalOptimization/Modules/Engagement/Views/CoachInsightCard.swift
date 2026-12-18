@@ -179,7 +179,7 @@ struct CoachInsightCard: View {
             }
 
             if apiKeyMissing {
-                Text("Set your Anthropic API key in Settings to enable Coach Mode.")
+                Text("Optional: add your Anthropic API key in Settings for a daily Coach note. Everything else works without it.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if let latest {
@@ -228,7 +228,7 @@ struct CoachInsightCard: View {
     }
 
     private var accessibilityLabel: String {
-        if apiKeyMissing { return "Coach mode disabled. Set API key in Settings." }
+        if apiKeyMissing { return "Coach notes are optional. Add an Anthropic API key in Settings to turn them on." }
         if latest == nil, !aiConsentGranted { return "Coach is off until you allow sharing with Anthropic. Double tap to review." }
         return latest?.insightText ?? "Coach insight loading"
     }

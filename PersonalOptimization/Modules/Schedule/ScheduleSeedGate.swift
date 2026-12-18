@@ -18,4 +18,13 @@ enum ScheduleSeedGate {
         guard storeIsDurable, onboardingCompleted, !quickProfileCompleted else { return false }
         return !requiresCloudImport || cloudImportCompleted
     }
+
+    /// Whether "Reset to default" may restore the bundled personal week
+    /// (`default_schedule.json`). Only an install that could have been seeded
+    /// with it (onboarding finished before quick setup existed) gets it back;
+    /// everyone else resets to the generic Balanced template on their own
+    /// anchors, so nobody inherits another person's week.
+    static func resetsToBundledWeek(onboardingCompleted: Bool, quickProfileCompleted: Bool) -> Bool {
+        onboardingCompleted && !quickProfileCompleted
+    }
 }

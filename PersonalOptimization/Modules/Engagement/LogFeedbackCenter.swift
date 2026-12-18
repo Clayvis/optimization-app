@@ -29,6 +29,12 @@ final class LogFeedbackCenter {
 
     private var dismissTask: Task<Void, Never>?
 
+    /// How long the banner stays up. UI tests keep it longer: on a busy CI
+    /// simulator the runner can take more than 1.8 s to settle after a tap,
+    /// and the banner was gone before the test looked for it.
+    nonisolated static let dwell: Duration =
+        ProcessInfo.processInfo.arguments.contains("--ui-testing") ? .seconds(6) : .seconds(1.8)
+
     private init() {}
 
     /// Confirms a just-completed log. Safe to call from any view's log action.
@@ -45,7 +51,7 @@ final class LogFeedbackCenter {
         dismissTask?.cancel()
         let shown = token
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))  // MARK: try? justified - sleep only throws on cancellation, handled by the token guard below.
+            try? await Task.sleep(for: Self.dwell)  // MARK: try? justified - sleep only throws on cancellation, handled by the token guard below.
             guard let self, !Task.isCancelled, self.token == shown else { return }
             self.message = nil
         }
@@ -76,6 +82,9 @@ private struct LogFeedbackOverlay: ViewModifier {
                         .padding(.horizontal)
                         .padding(edge == .top ? .top : .bottom, edge == .top ? 8 : 16)
                         .id(center.token)
+                        // Informational only: taps pass through to the screen
+                        // under it, so it never blocks the next action.
+                        .allowsHitTesting(false)
                         .transition(reduceMotion
                             ? .opacity
                             : .move(edge: edge).combined(with: .opacity))

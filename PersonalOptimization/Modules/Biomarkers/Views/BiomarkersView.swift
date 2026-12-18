@@ -20,10 +20,12 @@ struct BiomarkersView: View {
     @State private var interpretation: String?
     @State private var interpretBusy = false
     @State private var interpretError: String?
+    /// The missing-key note is an optional setup step, shown calmly.
+    @State private var interpretNeedsKey = false
     @State private var showingConsent = false
 
     private var profile: UserProfile? { profiles.first }
-    private var sex: String { profile?.sex ?? "male" }
+    private var sex: String { BiomarkerCatalog.referenceSex(for: profile?.sex) }
     private var latest: LabDraw? { draws.first }
     var embedded: Bool = false
 
@@ -281,7 +283,7 @@ struct BiomarkersView: View {
                 if let interpretError {
                     Text(interpretError)
                         .font(.caption)
-                        .foregroundStyle(Theme.kurenai)
+                        .foregroundStyle(interpretNeedsKey ? Theme.textSecondary : Theme.kurenai)
                 }
             }
         }
@@ -299,11 +301,15 @@ struct BiomarkersView: View {
     private func runInterpretation() async {
         guard let profile else { return }
         interpretError = nil
+        interpretNeedsKey = false
         interpretBusy = true
         defer { interpretBusy = false }
         do {
             interpretation = try await LabInterpretationService(modelContext: modelContext)
                 .interpretLatest(profile: profile)
+        } catch LabInterpretationError.missingAPIKey {
+            interpretNeedsKey = true
+            interpretError = LabInterpretationError.missingAPIKey.localizedDescription
         } catch {
             interpretError = error.localizedDescription
         }

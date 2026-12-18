@@ -106,11 +106,11 @@ enum HydrationRules {
     /// One line under the target on the hydration screens, nil without
     /// training. `raisedTarget` is false when the day's own target was already
     /// higher than the rest minimum plus training.
-    static func trainingNote(adjustmentOz: Double, raisedTarget: Bool) -> String? {
+    static func trainingNote(adjustmentOz: Double, raisedTarget: Bool, metric: Bool = false) -> String? {
         guard adjustmentOz.isFinite, adjustmentOz >= 1 else { return nil }
-        let ounces = Int(adjustmentOz.rounded())
-        if raisedTarget { return "+\(ounces) oz for today's training" }
-        return "+\(ounces) oz for today's training, covered by today's target"
+        let amount = WaterUnits.text(adjustmentOz, metric: metric)
+        if raisedTarget { return "+\(amount) for today's training" }
+        return "+\(amount) for today's training, covered by today's target"
     }
 
     // MARK: - Pace
@@ -174,4 +174,32 @@ enum HydrationRules {
     private static func cleanSum(_ values: [Double]) -> Double {
         values.reduce(0) { $0 + ($1.isFinite ? max(0, $1) : 0) }
     }
+}
+
+/// Water amounts for display. Everything is stored in US fluid ounces; a
+/// person who chose metric sees and types millilitres, converted here.
+enum WaterUnits {
+    static let mlPerOz = 29.5735295625
+
+    static func unit(metric: Bool) -> String { metric ? "mL" : "oz" }
+
+    /// The amount as a whole number in the person's unit.
+    static func value(_ ounces: Double, metric: Bool) -> Int {
+        guard ounces.isFinite else { return 0 }
+        return Int((metric ? ounces * mlPerOz : ounces).rounded())
+    }
+
+    /// "500 mL" or "16 oz".
+    static func text(_ ounces: Double, metric: Bool) -> String {
+        "\(value(ounces, metric: metric)) \(unit(metric: metric))"
+    }
+
+    /// Ounces from an amount typed in the person's unit.
+    static func ounces(fromDisplay amount: Double, metric: Bool) -> Double {
+        metric ? amount / mlPerOz : amount
+    }
+
+    /// Quick-log presets for metric users whose preset list is still the
+    /// imperial default: common glass and bottle sizes, in ounces.
+    static let metricPresetsOz: [Double] = [100, 200, 250, 330, 500, 750, 1000].map { $0 / mlPerOz }
 }

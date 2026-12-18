@@ -9,7 +9,7 @@ enum LabInterpretationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingAPIKey: return "Add an Anthropic API key in Settings to use AI interpretation."
+        case .missingAPIKey: return "Optional: add your Anthropic API key in Settings for an AI read of your labs."
         case .noDraw: return "No lab draw to interpret."
         case .generationFailed(let e): return "Interpretation failed: \(e.localizedDescription)"
         }
@@ -98,7 +98,7 @@ struct LabInterpretationService {
         let draws = LabDrawStore.allDraws(modelContext: modelContext)
         lines.append("\nMarkers (value unit [flag] optimal=lo-hi, trend% vs first draw):")
         for category in BiomarkerCatalog.categoryOrder {
-            for id in BiomarkerCatalog.ids(inCategory: category, sex: sex) where draw.values[id] != nil {
+            for id in BiomarkerCatalog.ids(inCategory: category, sex: BiomarkerCatalog.referenceSex(for: sex)) where draw.values[id] != nil {
                 guard let def = BiomarkerCatalog.all[id], let v = draw.values[id] else { continue }
                 let flag = BiomarkerCatalog.evaluate(id, value: v).rawValue
                 let optimal = def.optimal.count == 2 ? "\(trim(def.optimal[0]))-\(trim(def.optimal[1]))" : "?"
@@ -110,7 +110,7 @@ struct LabInterpretationService {
             }
         }
 
-        let patterns = BiomarkerInsights.detectPatterns(values: draw.values, sex: sex)
+        let patterns = BiomarkerInsights.detectPatterns(values: draw.values, sex: BiomarkerCatalog.referenceSex(for: sex))
         if !patterns.isEmpty {
             lines.append("\nDetected patterns:")
             for p in patterns { lines.append("- \(p.title): \(p.detail)") }

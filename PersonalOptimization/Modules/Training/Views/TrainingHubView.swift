@@ -357,14 +357,14 @@ private struct StartSessionGrid: View {
                 }
                 ActivityTile(icon: "basketball.fill",
                              title: "Basketball",
-                             subtitle: "DeepWater Elite",
+                             subtitle: "Games and practice",
                              tint: Theme.kin,
                              recap: recaps["basketball"]?.line) {
                     BasketballSessionView()
                 }
                 ActivityTile(icon: "figure.pool.swim",
                              title: "Swim",
-                             subtitle: "McTureous, 25m",
+                             subtitle: "Pool laps or open water",
                              tint: Theme.ai,
                              recap: recaps["swim"]?.line) {
                     SwimSessionView()

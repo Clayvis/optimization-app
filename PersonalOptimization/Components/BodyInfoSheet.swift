@@ -10,7 +10,7 @@ struct BodyInfoSheet: View {
     @Query private var profiles: [UserProfile]
 
     @State private var dob: Date = Calendar.current.date(from: DateComponents(year: 1995, month: 1, day: 1)) ?? Date()
-    @State private var sex: String = "male"
+    @State private var sex: String = QuickProfileDraft.unspecifiedSex
     @State private var heightInches: Double = 70
     @State private var weightLbs: Double = 180
     @State private var loaded = false
@@ -23,7 +23,8 @@ struct BodyInfoSheet: View {
                         dob: $dob,
                         sex: $sex,
                         heightInches: $heightInches,
-                        weightLbs: $weightLbs
+                        weightLbs: $weightLbs,
+                        usesMetric: profiles.first?.usesMetric == true
                     )
                 }
                 Section {
@@ -36,7 +37,7 @@ struct BodyInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Not now") { notNow() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -54,6 +55,18 @@ struct BodyInfoSheet: View {
         heightInches = profile.heightInches
         weightLbs = profile.weightLbs
     }
+
+    /// Closing without saving hides the Today prompt for good; the same
+    /// fields stay in Settings > Body.
+    private func notNow() {
+        if let profile = profiles.first {
+            profile.setMetadata(Self.promptDismissedKey, value: true)
+            modelContext.saveOrLog()
+        }
+        dismiss()
+    }
+
+    static let promptDismissedKey = "bodyInfo.promptDismissed"
 
     private func save() {
         guard let profile = profiles.first else {

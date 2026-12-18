@@ -32,7 +32,7 @@ final class SchemaV1Tests: XCTestCase {
         let fetched = try context.fetch(FetchDescriptor<UserProfile>())
         XCTAssertEqual(fetched.count, 1)
         XCTAssertEqual(fetched.first?.name, "Clay")
-        XCTAssertEqual(fetched.first?.timezone, "Asia/Tokyo")
+        XCTAssertEqual(fetched.first?.timezone, TimeZone.current.identifier)
         XCTAssertEqual(fetched.first?.fastWindowStartHour, 22)
         XCTAssertEqual(fetched.first?.bottleSizeOz, 32)
     }

@@ -39,17 +39,25 @@ struct ScheduleAnchorEditorView: View {
                     displayedComponents: .hourAndMinute
                 )
             }
-            Section("Kids") {
-                DatePicker(
-                    "Drop off",
-                    selection: $draft.kidDropDate,
-                    displayedComponents: .hourAndMinute
-                )
-                DatePicker(
-                    "Pickup",
-                    selection: $draft.kidPickupDate,
-                    displayedComponents: .hourAndMinute
-                )
+            Section {
+                Toggle("I do a school run", isOn: $draft.hasSchoolRun)
+                    .accessibilityIdentifier("anchors.schoolRun")
+                if draft.hasSchoolRun {
+                    DatePicker(
+                        "Drop off",
+                        selection: $draft.kidDropDate,
+                        displayedComponents: .hourAndMinute
+                    )
+                    DatePicker(
+                        "Pickup",
+                        selection: $draft.kidPickupDate,
+                        displayedComponents: .hourAndMinute
+                    )
+                }
+            } header: {
+                Text("School run")
+            } footer: {
+                Text("Off: templates place morning and afternoon blocks around your wake time and bedtime instead.")
             }
             Section("Training") {
                 Picker("Preferred window", selection: $draft.preferredTrainingTimeOfDay) {
@@ -76,7 +84,9 @@ struct ScheduleAnchorEditorView: View {
             }
             if draft.isValid == false {
                 Section {
-                    Text("Wake must be before bedtime and drop-off must be before pickup.")
+                    Text(draft.hasSchoolRun
+                         ? "Wake must be before bedtime and drop-off must be before pickup."
+                         : "Wake must be before bedtime.")
                         .font(.caption)
                         .foregroundStyle(.red)
                 }

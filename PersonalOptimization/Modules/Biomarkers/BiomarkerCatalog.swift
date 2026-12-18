@@ -84,6 +84,13 @@ enum BiomarkerCatalog {
         (try? load([String: String].self, resource: "biomarker_aliases")) ?? [:]
     }()
 
+    /// The reference set for a profile sex. The catalog carries male and
+    /// female ranges only, so "prefer not to say" (and any unknown value)
+    /// reads the male set, as every profile did before sex was asked.
+    static func referenceSex(for profileSex: String?) -> String {
+        profileSex == "female" ? "female" : "male"
+    }
+
     /// Markers applicable to a profile sex, in catalog order.
     static func applicable(toSex sex: String) -> [String: BiomarkerDefinition] {
         all.filter { $0.value.sex == nil || $0.value.sex == sex }

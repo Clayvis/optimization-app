@@ -12,7 +12,7 @@ final class ProfileServiceTests: XCTestCase {
 
         let profile = ProfileService.currentOrCreate(modelContext: ctx)
         XCTAssertEqual(try ctx.fetch(FetchDescriptor<UserProfile>()).count, 1)
-        XCTAssertEqual(profile.timezone, "Asia/Tokyo", "Default timezone seeds JST.")
+        XCTAssertEqual(profile.timezone, TimeZone.current.identifier, "Default timezone follows the device.")
     }
 
     func test_currentOrCreate_idempotentOnSecondCall() throws {
@@ -42,8 +42,14 @@ final class ProfileServiceTests: XCTestCase {
     func test_currentOrCreate_defaultsAreSane() throws {
         let container = try InMemoryContainer.make()
         let profile = ProfileService.currentOrCreate(modelContext: container.mainContext)
-        XCTAssertEqual(profile.timezone, "Asia/Tokyo")
+        XCTAssertEqual(profile.timezone, TimeZone.current.identifier)
         XCTAssertFalse(profile.travelModeFollowsDevice)
+        XCTAssertEqual(profile.sex, QuickProfileDraft.unspecifiedSex)
+        XCTAssertFalse(profile.achillesCheckInEnabled, "New installs do not get the owner's rehab check-in.")
+        XCTAssertEqual(profile.kidDropoffHHMM, "", "New installs start with no school run.")
+        XCTAssertEqual(profile.kidPickupHHMM, "")
+        XCTAssertFalse(profile.hasSchoolRun)
+        XCTAssertFalse(profile.usesMetric)
         XCTAssertEqual(profile.sleepWindowStartHHMM, "22:00")
         XCTAssertEqual(profile.sleepWindowEndHHMM, "07:00")
         XCTAssertEqual(profile.dailyTokenBudget, 50_000)
@@ -155,5 +161,100 @@ final class ProfileServiceTests: XCTestCase {
         XCTAssertEqual(profile.weightLbs, 170)
         XCTAssertEqual(profile.primaryGoal, "My own goal")
         XCTAssertNil(profile.metadata("quickProfile.completed", as: Bool.self))
+    }
+
+    // MARK: - Forgiving body input (any-user setup)
+
+    func test_imperialHeightAcceptsEmptyInchesDecimalFeetAndTotalInches() {
+        var draft = QuickProfileDraft()
+        draft.heightMajor = "5"
+        draft.heightMinor = ""
+        XCTAssertEqual(draft.heightInches, 60, "Empty inches count as 0")
+        draft.heightMinor = "  "
+        XCTAssertEqual(draft.heightInches, 60)
+        draft.heightMajor = "5.5"
+        draft.heightMinor = ""
+        XCTAssertEqual(draft.heightInches ?? 0, 66, accuracy: 0.001, "Decimal feet are accepted")
+        draft.heightMajor = "64"
+        XCTAssertEqual(draft.heightInches, 64, "A large feet value with no inches is a total in inches")
+        draft.heightMinor = "3"
+        XCTAssertNil(draft.heightInches, "Total inches plus extra inches is ambiguous")
+        draft.heightMajor = "5"
+        draft.heightMinor = "12"
+        XCTAssertNil(draft.heightInches)
+    }
+
+    func test_metricHeightAcceptsCentimetresMetresAndCommaDecimal() {
+        var draft = QuickProfileDraft()
+        draft.usesMetric = true
+        draft.heightMinor = "anything"
+        draft.heightMajor = "165"
+        XCTAssertEqual(draft.heightInches ?? 0, 64.961, accuracy: 0.001, "Metric ignores the inches field")
+        draft.heightMajor = "1.65"
+        XCTAssertEqual(draft.heightInches ?? 0, 64.961, accuracy: 0.001, "Metres are read as metres")
+        draft.heightMajor = "1,65"
+        XCTAssertEqual(draft.heightInches ?? 0, 64.961, accuracy: 0.001, "A comma decimal mark works")
+        draft.weight = "60,5"
+        XCTAssertEqual(draft.weightLbs ?? 0, 133.380, accuracy: 0.001)
+    }
+
+    func test_bodyIssueNamesTheFieldAndUnits() {
+        var draft = QuickProfileDraft()
+        draft.usesMetric = true
+        XCTAssertEqual(draft.bodyIssue, .invalidHeight(metric: true))
+        draft.heightMajor = "165"
+        XCTAssertEqual(draft.bodyIssue, .invalidWeight(metric: true))
+        draft.weight = "60"
+        XCTAssertNil(draft.bodyIssue)
+        XCTAssertNoThrow(try draft.validateBody())
+
+        draft = QuickProfileDraft()
+        draft.heightMajor = "5"
+        XCTAssertEqual(draft.bodyIssue, .invalidWeight(metric: false))
+        draft.heightMajor = "170"
+        draft.weight = "150"
+        XCTAssertEqual(draft.bodyIssue, .invalidHeight(metric: false), "Centimetres typed into feet are caught")
+        let message = QuickProfileError.invalidHeight(metric: false).errorDescription ?? ""
+        XCTAssertTrue(message.contains("Leave inches empty"), "The hint explains empty inches")
+    }
+
+    func test_quickSetupSavesOptionalSexBirthDateUnitsAndHydrationMode() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = ProfileService.currentOrCreate(modelContext: context)
+        var draft = quickDraft()
+        draft.changeUnits(toMetric: true)
+        draft.sex = "female"
+        let dob = Date(timeIntervalSince1970: 631_152_000)
+        draft.dateOfBirth = dob
+        try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: context,
+                                              defaults: UserDefaults(suiteName: "QuickProfileTests.\(UUID().uuidString)")!)
+        XCTAssertEqual(profile.sex, "female")
+        XCTAssertEqual(profile.dob, dob)
+        XCTAssertTrue(profile.usesMetric)
+        XCTAssertEqual(profile.metadata(HydrationGoal.modeKey, as: String.self), HydrationGoal.bodyWeightMode)
+        XCTAssertNotNil(HydrationGoal.dailyOz(for: profile))
+    }
+
+    func test_quickSetupKeepsUnsetBirthDateAndPreferNotToSay() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = ProfileService.currentOrCreate(modelContext: context)
+        let unsetDOB = profile.dob
+        try ProfileService.completeQuickSetup(quickDraft(), profile: profile, modelContext: context,
+                                              defaults: UserDefaults(suiteName: "QuickProfileTests.\(UUID().uuidString)")!)
+        XCTAssertEqual(profile.sex, QuickProfileDraft.unspecifiedSex)
+        XCTAssertEqual(profile.dob, unsetDOB)
+        XCTAssertFalse(profile.usesMetric)
+    }
+
+    func test_quickSetupRejectsUnknownSex() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = ProfileService.currentOrCreate(modelContext: context)
+        var draft = quickDraft()
+        draft.sex = "other-value"
+        XCTAssertThrowsError(try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: context))
+        XCTAssertFalse(profile.onboardingCompleted)
     }
 }

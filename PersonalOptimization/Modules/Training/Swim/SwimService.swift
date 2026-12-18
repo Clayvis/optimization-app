@@ -13,7 +13,7 @@ final class SwimService {
         self.healthKit = healthKit
     }
 
-    /// Starts a session at the given pool length. Default 25 m matches McTureous pool.
+    /// Starts a session at the given pool length (25 m by default).
     func startSession(at start: Date,
                       poolLengthMeters: Double = 25,
                       location: String? = nil,

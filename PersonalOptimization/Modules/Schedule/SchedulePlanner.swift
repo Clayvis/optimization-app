@@ -21,6 +21,34 @@ struct SchedulePlanner {
         let trainingStartHHMM: String
         let learningStartHHMM: String
 
+        /// Drop-off in minutes after midnight, nil without a school run.
+        var schoolDropMinutes: Int? {
+            guard hasSchoolRun else { return nil }
+            return SchedulePlanner.parseOptionalHHMM(kidDropHHMM)
+        }
+
+        /// Pickup in minutes after midnight, nil without a school run.
+        var schoolPickupMinutes: Int? {
+            guard hasSchoolRun else { return nil }
+            return SchedulePlanner.parseOptionalHHMM(kidPickupHHMM)
+        }
+
+        /// Both school-run anchors are valid clock times.
+        var hasSchoolRun: Bool {
+            SchedulePlanner.parseOptionalHHMM(kidDropHHMM) != nil
+                && SchedulePlanner.parseOptionalHHMM(kidPickupHHMM) != nil
+        }
+
+        /// Start of the late-afternoon slot: pickup with a school run, else
+        /// five hours before bedtime (17:00 for a 22:00 bedtime), never
+        /// earlier than an hour after waking.
+        var afternoonMinutes: Int {
+            if let pickup = schoolPickupMinutes { return pickup }
+            let wake = SchedulePlanner.parseHHMM(wakeHHMM)
+            let bed = SchedulePlanner.parseHHMM(bedtimeHHMM)
+            return max(wake + 60, bed - 5 * 60)
+        }
+
         @MainActor
         static func from(profile: UserProfile) -> AnchorSet {
             let preference = profile.preferredTrainingTimeOfDay
@@ -64,16 +92,22 @@ struct SchedulePlanner {
         case .morning:
             baseMinutes = parseHHMM(anchors.wakeHHMM)
         case .preKidDrop:
-            baseMinutes = parseHHMM(anchors.kidDropHHMM) - block.durationMinutes
+            // Without a school run the block becomes a morning block an hour
+            // after waking.
+            if let drop = anchors.schoolDropMinutes {
+                baseMinutes = drop - block.durationMinutes
+            } else {
+                baseMinutes = parseHHMM(anchors.wakeHHMM) + 60
+            }
         case .postKidPickup:
-            baseMinutes = parseHHMM(anchors.kidPickupHHMM)
+            baseMinutes = anchors.afternoonMinutes
         case .evening:
-            // Evening slot: midpoint between pickup and bedtime. Gives a
-            // sensible "after-dinner family time" slot for admin/reflection
-            // blocks when no specific anchor fits.
-            let pickup = parseHHMM(anchors.kidPickupHHMM)
+            // Evening slot: midpoint between the afternoon slot (pickup, when
+            // there is a school run) and bedtime. Gives a sensible
+            // "after-dinner" slot for admin/reflection blocks when no
+            // specific anchor fits.
             let bed = parseHHMM(anchors.bedtimeHHMM)
-            baseMinutes = (pickup + bed) / 2
+            baseMinutes = (anchors.afternoonMinutes + bed) / 2
         }
         let startMinutes = baseMinutes + (block.offsetMinutes ?? 0) + stackedOffsetMinutes
         let endMinutes = startMinutes + block.durationMinutes
@@ -121,6 +155,14 @@ struct SchedulePlanner {
     static func parseHHMM(_ s: String) -> Int {
         let parts = s.split(separator: ":")
         guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return 0 }
+        return h * 60 + m
+    }
+
+    /// "HH:MM" as minutes after midnight, nil for an empty or invalid time.
+    static func parseOptionalHHMM(_ s: String) -> Int? {
+        let parts = s.trimmingCharacters(in: .whitespaces).split(separator: ":")
+        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
+              (0..<24).contains(h), (0..<60).contains(m) else { return nil }
         return h * 60 + m
     }
 

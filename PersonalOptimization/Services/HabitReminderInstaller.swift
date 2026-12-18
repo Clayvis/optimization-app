@@ -94,7 +94,12 @@ enum HabitReminderInstaller {
             trainedToday: AdaptiveNotificationTiming.shouldSuppressIfAlreadyLogged(
                 domain: .workout, history: history, asOf: now, timezone: timezone),
             wakeHHMM: profile.sleepWindowEndHHMM,
-            waterCutoffHHMM: config.hydrationCutoffTime,
+            // Someone with their own water goal stops water reminders an
+            // hour before the bedtime they chose; the bundled 21:00 stays for
+            // profiles on the bundled table.
+            waterCutoffHHMM: HydrationGoal.dailyOz(for: profile) != nil
+                ? (HydrationGoal.cutoffHHMM(bedtimeHHMM: profile.bedtimeHHMM) ?? config.hydrationCutoffTime)
+                : config.hydrationCutoffTime,
             days: days
         ))
         await service.replaceHabitReminders(plan.reminders, timezone: timezone)

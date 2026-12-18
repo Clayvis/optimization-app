@@ -18,9 +18,12 @@ extension TodayView {
         } content: {
             masterMetricCard
             insightsStack
+            // Age and sex tune calorie estimates and lab reference ranges.
+            // Offered to anyone who has not given an age yet, until they
+            // save it or choose "Not now".
             if let profile, profile.dob == .distantPast,
-               profile.metadata("quickProfile.completed", as: Bool.self) != true {
-                Button("Add body info for calorie estimates") { showingBodyInfoSheet = true }
+               profile.metadata(BodyInfoSheet.promptDismissedKey, as: Bool.self) != true {
+                Button("Add age and sex for better estimates") { showingBodyInfoSheet = true }
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("today.bodyInfoPrompt")
             }
