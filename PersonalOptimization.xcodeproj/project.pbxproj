@@ -485,6 +485,11 @@
 		B47A92AA93AC2CB7567DFE36 /* TrainingWatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C1405D527E3E5318F280D4F /* TrainingWatchView.swift */; };
 		B4A87C3E1D2782CC92A27BDF /* WorkoutEffortDuplicates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4D1D235C5F07960EFA4A112 /* WorkoutEffortDuplicates.swift */; };
 		B5BC888EB9856998E8578E2F /* CoachService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E523AB4350313132C9720D8D /* CoachService.swift */; };
+		62D6B729C35246E0A364FCFE /* CoachAPIInvoking.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4291E6A06D262752A69BD32 /* CoachAPIInvoking.swift */; };
+		CA3BF631558C888C1D93D7CE /* CoachContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5526B06218F9AE988BAB889 /* CoachContext.swift */; };
+		B48F10255D6688E37947E6BE /* CoachService+WorkoutPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 725B848FD407E4EB1D538D42 /* CoachService+WorkoutPlan.swift */; };
+		4421BC531E407ACB1123EAE5 /* CoachService+WeeklyProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76032F0B95CA50F8AF4F4A9 /* CoachService+WeeklyProgram.swift */; };
+		053FC1323AEF3616DDB46762 /* CoachService+Context.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2454BA0F8A96ED56707272 /* CoachService+Context.swift */; };
 		B5EB235B85DD9B6D975EF6ED /* MilestoneUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA9B18A2E1B4C0527F32005 /* MilestoneUnlock.swift */; };
 		B62AA205828CBF1A75EA4418 /* WeeklyProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9D1853B432177F68D4B8C3B /* WeeklyProgram.swift */; };
 		B635A8BF09B66DA548E06317 /* CustomActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD660052236550291147AB3C /* CustomActivityService.swift */; };
@@ -1147,6 +1152,11 @@
 		E46D2FE0AD37E504371C8F05 /* PersonalOptimizationWatchComplications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PersonalOptimizationWatchComplications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E4C9EBFB7C84229A7958A2D8 /* DailyGoalActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGoalActivityAttributes.swift; sourceTree = "<group>"; };
 		E523AB4350313132C9720D8D /* CoachService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachService.swift; sourceTree = "<group>"; };
+		D4291E6A06D262752A69BD32 /* CoachAPIInvoking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachAPIInvoking.swift; sourceTree = "<group>"; };
+		D5526B06218F9AE988BAB889 /* CoachContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachContext.swift; sourceTree = "<group>"; };
+		725B848FD407E4EB1D538D42 /* CoachService+WorkoutPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CoachService+WorkoutPlan.swift"; sourceTree = "<group>"; };
+		E76032F0B95CA50F8AF4F4A9 /* CoachService+WeeklyProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CoachService+WeeklyProgram.swift"; sourceTree = "<group>"; };
+		1D2454BA0F8A96ED56707272 /* CoachService+Context.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CoachService+Context.swift"; sourceTree = "<group>"; };
 		E73D27BF80A860E9344F2D29 /* InBodySheetRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InBodySheetRecognizer.swift; sourceTree = "<group>"; };
 		E75BC63BD972B7DBBEF49BEB /* schedule_balanced.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = schedule_balanced.json; sourceTree = "<group>"; };
 		E830049B609842EAD6F36461 /* CoachServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachServiceTests.swift; sourceTree = "<group>"; };
@@ -1708,6 +1718,11 @@
 				AC731AE7F389773B89F13EB0 /* CoachMemoryService.swift */,
 				9D30B063C68322173BE73D76 /* CoachPrompts.swift */,
 				E523AB4350313132C9720D8D /* CoachService.swift */,
+				D4291E6A06D262752A69BD32 /* CoachAPIInvoking.swift */,
+				D5526B06218F9AE988BAB889 /* CoachContext.swift */,
+				725B848FD407E4EB1D538D42 /* CoachService+WorkoutPlan.swift */,
+				E76032F0B95CA50F8AF4F4A9 /* CoachService+WeeklyProgram.swift */,
+				1D2454BA0F8A96ED56707272 /* CoachService+Context.swift */,
 				25AE1D357B6EED25F71D50ED /* DailyQuoteService.swift */,
 				4AD938A95999E64B4E2A26F2 /* DailySummaryService.swift */,
 				B7FE88D2664433A27E8CDBC4 /* DailyWorkoutProgress.swift */,
@@ -2491,6 +2506,11 @@
 				5ECF4E87A81D50E2E75E0520 /* CoachMemoryService.swift in Sources */,
 				AC105C105A803DA62232DC65 /* CoachPrompts.swift in Sources */,
 				B5BC888EB9856998E8578E2F /* CoachService.swift in Sources */,
+				62D6B729C35246E0A364FCFE /* CoachAPIInvoking.swift in Sources */,
+				CA3BF631558C888C1D93D7CE /* CoachContext.swift in Sources */,
+				B48F10255D6688E37947E6BE /* CoachService+WorkoutPlan.swift in Sources */,
+				4421BC531E407ACB1123EAE5 /* CoachService+WeeklyProgram.swift in Sources */,
+				053FC1323AEF3616DDB46762 /* CoachService+Context.swift in Sources */,
 				33E03EED765456D0430102FD /* CompletionHistory.swift in Sources */,
 				2A1F05279C1E4211A828D411 /* CustomActivitiesSettingsView.swift in Sources */,
 				91927F420C00D7B8D55A84A3 /* CustomActivityService.swift in Sources */,
