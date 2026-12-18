@@ -8,6 +8,9 @@ struct StatusBlock: Equatable, Sendable {
     let startTime: String   // "HH:mm"
     let endTime: String
     let module: String?
+    /// A suggested workout. It is a suggestion for the day, not an
+    /// appointment, so it never gets a start time or a countdown.
+    var isWorkout: Bool = false
 }
 
 /// What the Lock Screen says, and the moment it stops being true.
@@ -37,7 +40,8 @@ enum ActiveStatusService {
             $0.date == day && $0.supersededAt == nil
         })).first
         let blocks = ScheduleService(modelContext: context).todayBlocks(for: asOf).map {
-            StatusBlock(activity: $0.activity, startTime: $0.startTime, endTime: $0.endTime, module: $0.module)
+            StatusBlock(activity: $0.activity, startTime: $0.startTime, endTime: $0.endTime, module: $0.module,
+                        isWorkout: $0.type == .training)
         }
         let minutes: [LearningModule: Int] = [
             .japanese: log?.japaneseMinutes ?? 0,
@@ -45,7 +49,9 @@ enum ActiveStatusService {
             .music: log?.musicMinutes ?? 0
         ]
         let content = compose(blocks: blocks, practiceMinutes: minutes,
-                              moveKcal: log?.activeEnergyBurnedKcal, asOf: asOf, calendar: calendar)
+                              moveKcal: log?.activeEnergyBurnedKcal,
+                              workoutOpen: snapshot.openTracks.contains("Train"),
+                              asOf: asOf, calendar: calendar)
         await DailyGoalLiveActivityController.shared.refreshInstance(
             completedDomains: snapshot.completedDomains, totalDomains: snapshot.totalDomains,
             streak: snapshot.streak, startIfNeeded: startIfNeeded,
@@ -59,10 +65,13 @@ enum ActiveStatusService {
     /// the content is fresh only until that block changes. Practice lines come
     /// from the user's own schedule plus anything already logged today, never
     /// a fixed list, so a tester without Japanese or guitar blocks never sees
-    /// those targets.
+    /// those targets. A suggested workout is never "Now" or "Next" and never
+    /// counted down to: while today's training is still open it shows by name
+    /// only ("Suggested: Lift A"), with no hour.
     static func compose(blocks: [StatusBlock],
                         practiceMinutes: [LearningModule: Int],
                         moveKcal: Double?,
+                        workoutOpen: Bool = false,
                         asOf: Date,
                         calendar: Calendar) -> ActiveStatusContent {
         let clock = calendar.dateComponents([.hour, .minute], from: asOf)
@@ -75,18 +84,22 @@ enum ActiveStatusService {
                   let end = ScheduleService.parseTimeToMinutes(block.endTime) else { return nil }
             return (block, start, end)
         }.sorted { $0.start < $1.start }
+        let fixed = timed.filter { !$0.block.isWorkout }
 
         var parts: [String] = []
         var freshUntil: Date?
         var focus: (title: String, start: Date?, end: Date?)?
-        if let current = timed.first(where: { now >= $0.start && now < $0.end }) {
+        if let current = fixed.first(where: { now >= $0.start && now < $0.end }) {
             parts.append("Now: \(current.block.activity)")
             freshUntil = moment(current.end)
             focus = (current.block.activity, moment(current.start), moment(current.end))
-        } else if let next = timed.first(where: { $0.start > now }) {
+        } else if let next = fixed.first(where: { $0.start > now }) {
             parts.append("Next: \(next.block.activity) at \(next.block.startTime)")
             freshUntil = moment(next.start)
             focus = (next.block.activity, moment(next.start), moment(next.end))
+        }
+        if workoutOpen, let workout = blocks.first(where: \.isWorkout) {
+            parts.append("Suggested: \(workout.activity)")
         }
 
         var modules: [LearningModule] = []

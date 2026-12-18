@@ -55,6 +55,49 @@ final class ActiveStatusServiceTests: XCTestCase {
         XCTAssertEqual(content.message, "Music 15/20 min")
     }
 
+    /// A suggested workout is only a suggestion for the day: no "Next ... at
+    /// 18:00", no countdown, no freshness deadline. It shows by name while
+    /// today's training is open, and the next real block still counts down.
+    private let liftDay = [
+        StatusBlock(activity: "Deep work", startTime: "09:00", endTime: "11:00", module: nil),
+        StatusBlock(activity: "Lift A", startTime: "18:00", endTime: "19:00", module: "lift_a", isWorkout: true),
+        StatusBlock(activity: "Guitar", startTime: "20:00", endTime: "20:20", module: "guitar")
+    ]
+
+    func test_suggestedWorkoutIsNeverNextOrCountedDown() {
+        let content = ActiveStatusService.compose(blocks: liftDay, practiceMinutes: [:], moveKcal: 576,
+                                                  workoutOpen: true, asOf: at(16, 50), calendar: calendar)
+        XCTAssertEqual(content.message, "Next: Guitar at 20:00 · Suggested: Lift A · Guitar 0/20 min · Move 576 kcal")
+        XCTAssertEqual(content.focusTitle, "Guitar")
+        XCTAssertEqual(content.focusStart, at(20, 0))
+        XCTAssertEqual(content.freshUntil, at(20, 0))
+    }
+
+    func test_suggestedWorkoutIsNeverNowEither() {
+        let content = ActiveStatusService.compose(blocks: liftDay, practiceMinutes: [:], moveKcal: nil,
+                                                  workoutOpen: true, asOf: at(18, 15), calendar: calendar)
+        XCTAssertEqual(content.focusTitle, "Guitar")
+        XCTAssertFalse(content.message?.contains("Now: Lift A") ?? false)
+        XCTAssertTrue(content.message?.contains("Suggested: Lift A") ?? false)
+    }
+
+    func test_onlyAWorkoutLeftMeansNoCountdownAtAll() {
+        let blocks = [StatusBlock(activity: "Lift A", startTime: "18:00", endTime: "19:00",
+                                  module: "lift_a", isWorkout: true)]
+        let content = ActiveStatusService.compose(blocks: blocks, practiceMinutes: [:], moveKcal: nil,
+                                                  workoutOpen: true, asOf: at(16, 50), calendar: calendar)
+        XCTAssertEqual(content.message, "Suggested: Lift A")
+        XCTAssertNil(content.focusTitle)
+        XCTAssertNil(content.focusStart)
+        XCTAssertNil(content.freshUntil)
+    }
+
+    func test_suggestionDropsOnceTrainingIsClosed() {
+        let content = ActiveStatusService.compose(blocks: liftDay, practiceMinutes: [:], moveKcal: nil,
+                                                  workoutOpen: false, asOf: at(16, 50), calendar: calendar)
+        XCTAssertFalse(content.message?.contains("Lift A") ?? true)
+    }
+
     func test_emptyDayHasNoMessageOrDeadline() {
         let content = ActiveStatusService.compose(blocks: [], practiceMinutes: [:],
                                                   moveKcal: nil, asOf: at(9, 0), calendar: calendar)

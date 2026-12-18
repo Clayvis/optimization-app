@@ -189,6 +189,8 @@ final class CharacterStateService {
             if let nextMin = inputs.minutesUntilNextBlock,
                let next = inputs.nextBlock,
                next.module != nil,
+               // A suggested workout has no start time to be late for.
+               next.type != .training,
                nextMin <= 5 && nextMin >= 0 {
                 candidates[.urgent] = "Your next session starts in \(nextMin) minutes."
             }
