@@ -1,9 +1,12 @@
 import SwiftUI
 import SwiftData
+import HealthKit
 
-/// Three short steps: about you, your fasting plan, your daily plan. Only
-/// explicit profile choices are saved; permissions, nutrition targets, and
-/// detailed schedules stay available in their surfaces.
+/// Four short steps: about you, your fasting plan, your daily plan, and an
+/// optional Apple Health connection. Only explicit profile choices are saved;
+/// nutrition targets and detailed schedules stay available in their surfaces.
+/// Each step checks only its own fields, and the body fields explain a
+/// problem inline under the fields instead of in a generic error banner.
 @MainActor
 struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
@@ -11,13 +14,20 @@ struct OnboardingView: View {
     @Query private var profiles: [UserProfile]
     @State private var draft = QuickProfileDraft()
     @State private var step = 0
-    @State private var fastingPlan = FastingPlan(enabled: true, startMinute: 20 * 60, lengthMinutes: 16 * 60,
+    // Off by default: fasting is a choice, not an assumption.
+    @State private var fastingPlan = FastingPlan(enabled: false, startMinute: 20 * 60, lengthMinutes: 16 * 60,
                                                  trainsFasted: nil)
-    private static let stepCount = 3
-    private static let titles = ["Make it yours", "Your fasting", "Your daily plan"]
+    private static let stepCount = 4
+    private static let healthStep = 3
+    private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Apple Health"]
+    /// Save failures (the store), shown in the banner.
     @State private var errorMessage: String?
+    /// The body fields' problem, shown under the fields after Continue.
+    @State private var bodyHint: String?
     @State private var isSaving = false
     @State private var prepared = false
+    @State private var healthStatus: String?
+    @State private var connectingHealth = false
     @FocusState private var editingField: String?
 
     var body: some View {
@@ -31,7 +41,8 @@ struct OnboardingView: View {
                     switch step {
                     case 0: profileFields
                     case 1: FastingPlanEditor(plan: $fastingPlan)
-                    default: goalFields
+                    case 2: goalFields
+                    default: healthFields
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -46,13 +57,13 @@ struct OnboardingView: View {
                             .buttonStyle(.bordered)
                     }
                     Button { advance() } label: {
-                        Text(step < Self.stepCount - 1 ? "Continue" : "Start my day")
+                        Text(continueTitle)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                         .buttonStyle(.borderedProminent)
                         .tint(Theme.matcha)
                         // The fasting step waits for an answer on fasted training.
-                        .disabled(isSaving || !prepared
+                        .disabled(isSaving || !prepared || connectingHealth
                                   || (step == 1 && fastingPlan.enabled && fastingPlan.trainsFasted == nil))
                         .accessibilityIdentifier("onboarding.continue")
                 }
@@ -66,21 +77,26 @@ struct OnboardingView: View {
         }
     }
 
+    private var continueTitle: String {
+        if step < Self.stepCount - 1 { return "Continue" }
+        return "Start my day"
+    }
+
     private var profileFields: some View {
         Group {
             Section {
-                Text("Height and weight personalize workout estimates. You can edit your profile in Settings.")
+                Text("Height and weight personalize workout estimates and your water goal. You can change everything later in Settings.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Section("About you") {
+            Section {
                 TextField("Name (optional)", text: $draft.name)
                     .textContentType(.givenName)
                     .focused($editingField, equals: "name")
                     .accessibilityIdentifier("onboarding.name")
                 Picker("Units", selection: Binding(
                     get: { draft.usesMetric },
-                    set: { draft.changeUnits(toMetric: $0) }
+                    set: { draft.changeUnits(toMetric: $0); bodyHint = nil }
                 )) {
                     Text("ft / lb").tag(false)
                     Text("cm / kg").tag(true)
@@ -95,8 +111,43 @@ struct OnboardingView: View {
                 }
                 numberField(draft.usesMetric ? "Weight (kg)" : "Weight (lb)",
                             placeholder: draft.usesMetric ? "e.g. 65" : "e.g. 145", text: $draft.weight, id: "weight")
+                if let bodyHint {
+                    Label(bodyHint, systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("onboarding.bodyHint")
+                }
+            } header: {
+                Text("About you")
+            }
+            Section {
+                Picker("Sex", selection: $draft.sex) {
+                    Text("Female").tag("female")
+                    Text("Male").tag("male")
+                    Text("Prefer not to say").tag(QuickProfileDraft.unspecifiedSex)
+                }
+                .accessibilityIdentifier("onboarding.sex")
+                Toggle("Add date of birth", isOn: Binding(
+                    get: { draft.dateOfBirth != nil },
+                    set: { draft.dateOfBirth = $0 ? (draft.dateOfBirth ?? Self.defaultBirthDate) : nil }
+                ))
+                .accessibilityIdentifier("onboarding.addBirthDate")
+                if let dob = draft.dateOfBirth {
+                    DatePicker("Date of birth", selection: Binding(
+                        get: { dob },
+                        set: { draft.dateOfBirth = $0 }
+                    ), in: Self.birthDateRange, displayedComponents: .date)
+                }
+            } header: {
+                Text("Optional")
+            } footer: {
+                Text("Age and sex tune calorie estimates and lab reference ranges. Skip them if you like.")
             }
         }
+        .onChange(of: draft.heightMajor) { _, _ in bodyHint = nil }
+        .onChange(of: draft.heightMinor) { _, _ in bodyHint = nil }
+        .onChange(of: draft.weight) { _, _ in bodyHint = nil }
     }
 
     private var goalFields: some View {
@@ -157,6 +208,42 @@ struct OnboardingView: View {
         }
     }
 
+    /// Optional: the system permission sheet on tap, nothing on skip.
+    private var healthFields: some View {
+        Section {
+            Label("Bring in sleep, steps and workouts from Apple Health, and save the workouts you log here to it.",
+                  systemImage: "heart.text.square")
+                .font(.subheadline)
+            Text("Optional. The app works fully without it, and you can connect later from Today.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if HKHealthStore.isHealthDataAvailable() {
+                Button {
+                    Task { await connectHealth() }
+                } label: {
+                    HStack {
+                        Label("Connect Apple Health", systemImage: "heart.fill")
+                        Spacer()
+                        if connectingHealth { ProgressView() }
+                    }
+                    .frame(minHeight: 44)
+                }
+                .disabled(connectingHealth)
+                .accessibilityIdentifier("onboarding.connectHealth")
+            } else {
+                Text("Apple Health is not available on this device.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let healthStatus {
+                Text(healthStatus)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("onboarding.healthStatus")
+            }
+        }
+    }
+
     private func numberField(_ title: String, placeholder: String, text: Binding<String>, id: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -182,23 +269,58 @@ struct OnboardingView: View {
         prepared = true
     }
 
+    /// Asks for Health access. Any answer, or an error, leaves setup free to
+    /// finish: Health is optional and Today offers it again.
+    private func connectHealth() async {
+        connectingHealth = true
+        defer { connectingHealth = false }
+        do {
+            _ = try await LiveHealthKitService.shared.requestAuthorization()
+            healthStatus = "Thanks. You can change Health access any time in the Health app."
+        } catch {
+            healthStatus = "Apple Health did not connect. You can try again later from Today."
+        }
+    }
+
+    /// Checks only the step being left; the last step saves everything.
     private func advance() {
         editingField = nil
         errorMessage = nil
+        if step == 0, let issue = draft.bodyIssue {
+            bodyHint = issue.localizedDescription
+            return
+        }
+        bodyHint = nil
+        if step < Self.stepCount - 1 {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { step += 1 }
+            return
+        }
+        guard let profile = profiles.first else { return }
+        // The body fields can only be wrong here if they were edited and
+        // left through Back; send the person to them with the hint.
+        if let issue = draft.bodyIssue {
+            bodyHint = issue.localizedDescription
+            step = 0
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
         do {
-            try draft.validateBody()
-            if step < Self.stepCount - 1 {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { step += 1 }
-                return
-            }
-            guard let profile = profiles.first else { return }
-            isSaving = true
-            defer { isSaving = false }
             fastingPlan.write(to: profile)
             try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: modelContext)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private static let defaultBirthDate: Date =
+        Calendar.current.date(from: DateComponents(year: 1990, month: 1, day: 1)) ?? Date()
+
+    private static var birthDateRange: ClosedRange<Date> {
+        let cal = Calendar.current
+        let low = cal.date(from: DateComponents(year: 1920, month: 1, day: 1)) ?? .distantPast
+        let high = cal.date(byAdding: .year, value: -13, to: Date()) ?? Date()
+        return low...high
     }
 }
 
@@ -215,6 +337,9 @@ struct OnboardingView: View {
 struct ScheduleAnchorDraft {
     var wakeDate: Date
     var bedtimeDate: Date
+    /// Off means no school run: the drop-off and pickup pickers are hidden
+    /// and both anchors save as empty strings.
+    var hasSchoolRun: Bool
     var kidDropDate: Date
     var kidPickupDate: Date
     var learningStartDate: Date
@@ -224,25 +349,29 @@ struct ScheduleAnchorDraft {
 
     init(wakeHHMM: String = "06:00",
          bedtimeHHMM: String = "22:00",
-         kidDropHHMM: String = "09:00",
-         kidPickupHHMM: String = "17:00",
+         kidDropHHMM: String = "",
+         kidPickupHHMM: String = "",
          learningStartHHMM: String = "19:00",
          preferredTrainingTimeOfDay: TimeOfDayPreference = .evening,
          trainingWindowStartHHMM: String = "18:00") {
         self.wakeDate = Self.todayAt(hhmm: wakeHHMM) ?? Self.todayAt(hour: 6, minute: 0)
         self.bedtimeDate = Self.todayAt(hhmm: bedtimeHHMM) ?? Self.todayAt(hour: 22, minute: 0)
-        self.kidDropDate = Self.todayAt(hhmm: kidDropHHMM) ?? Self.todayAt(hour: 9, minute: 0)
-        self.kidPickupDate = Self.todayAt(hhmm: kidPickupHHMM) ?? Self.todayAt(hour: 17, minute: 0)
+        let drop = Self.todayAt(hhmm: kidDropHHMM)
+        let pickup = Self.todayAt(hhmm: kidPickupHHMM)
+        self.hasSchoolRun = drop != nil && pickup != nil
+        self.kidDropDate = drop ?? Self.todayAt(hour: 9, minute: 0)
+        self.kidPickupDate = pickup ?? Self.todayAt(hour: 15, minute: 0)
         self.learningStartDate = Self.todayAt(hhmm: learningStartHHMM) ?? Self.todayAt(hour: 19, minute: 0)
         self.preferredTrainingTimeOfDay = preferredTrainingTimeOfDay
         self.trainingStartDate = Self.todayAt(hhmm: trainingWindowStartHHMM) ?? Self.todayAt(hour: 18, minute: 0)
     }
 
-    /// Validity gate for the Continue button: wake strictly before bedtime,
-    /// drop-off strictly before pickup. Sub-minute equality counts as
-    /// invalid (same anchor for both events is a configuration error).
+    /// Validity gate for the Save button: wake strictly before bedtime and,
+    /// with a school run, drop-off strictly before pickup. Sub-minute
+    /// equality counts as invalid (same anchor for both events is a
+    /// configuration error).
     var isValid: Bool {
-        wakeDate < bedtimeDate && kidDropDate < kidPickupDate
+        wakeDate < bedtimeDate && (!hasSchoolRun || kidDropDate < kidPickupDate)
     }
 
     /// Flushes draft values into the profile's HH:MM string fields and
@@ -251,8 +380,8 @@ struct ScheduleAnchorDraft {
     func writeTo(profile: UserProfile) {
         profile.wakeHHMM = Self.hhmm(wakeDate)
         profile.bedtimeHHMM = Self.hhmm(bedtimeDate)
-        profile.kidDropoffHHMM = Self.hhmm(kidDropDate)
-        profile.kidPickupHHMM = Self.hhmm(kidPickupDate)
+        profile.kidDropoffHHMM = hasSchoolRun ? Self.hhmm(kidDropDate) : ""
+        profile.kidPickupHHMM = hasSchoolRun ? Self.hhmm(kidPickupDate) : ""
         profile.learningWindowStartHHMM = Self.hhmm(learningStartDate)
         profile.preferredTrainingTimeOfDay = preferredTrainingTimeOfDay
         profile.trainingWindowStartHHMM = Self.hhmm(trainingStartDate)

@@ -12,6 +12,10 @@ struct BodyInfoForm: View {
     @Binding var heightInches: Double
     @Binding var weightLbs: Double
 
+    /// Centimetres and kilograms instead of feet, inches and pounds. Values
+    /// stay in inches and pounds on the profile; this only converts on screen.
+    var usesMetric: Bool = false
+
     /// Shows the "Fill from Apple Health" row (hosts hide it when HealthKit
     /// hasn't been requested yet).
     var showsHealthPrefill: Bool = true
@@ -29,8 +33,17 @@ struct BodyInfoForm: View {
         return low...high
     }
 
-    private var feet: Int { Int(heightInches) / 12 }
-    private var inches: Int { Int(heightInches) % 12 }
+    private var feet: Int { Int(heightInches.rounded()) / 12 }
+    private var inches: Int { Int(heightInches.rounded()) % 12 }
+    private var centimetres: Int { Int((heightInches * 2.54).rounded()) }
+
+    /// The weight in the person's unit, one decimal place.
+    private var weightBinding: Binding<Double> {
+        Binding(
+            get: { usesMetric ? ((weightLbs / 2.2046226218) * 10).rounded() / 10 : weightLbs },
+            set: { weightLbs = usesMetric ? $0 * 2.2046226218 : $0 }
+        )
+    }
 
     var body: some View {
         DatePicker("Date of birth", selection: $dob, in: dobRange, displayedComponents: .date)
@@ -41,39 +54,50 @@ struct BodyInfoForm: View {
         }
 
         Picker("Sex", selection: $sex) {
-            Text("Male").tag("male")
             Text("Female").tag("female")
+            Text("Male").tag("male")
+            Text("Prefer not to say").tag(QuickProfileDraft.unspecifiedSex)
         }
 
-        HStack {
-            Text("Height")
-            Spacer()
-            Picker("Feet", selection: Binding(
-                get: { feet },
-                set: { heightInches = Double($0 * 12 + inches) }
+        if usesMetric {
+            Picker("Height", selection: Binding(
+                get: { min(max(centimetres, 90), 250) },
+                set: { heightInches = Double($0) / 2.54 }
             )) {
-                ForEach(3...7, id: \.self) { Text("\($0) ft").tag($0) }
+                ForEach(90...250, id: \.self) { Text("\($0) cm").tag($0) }
             }
             .pickerStyle(.menu)
-            .labelsHidden()
-            Picker("Inches", selection: Binding(
-                get: { inches },
-                set: { heightInches = Double(feet * 12 + $0) }
-            )) {
-                ForEach(0...11, id: \.self) { Text("\($0) in").tag($0) }
+        } else {
+            HStack {
+                Text("Height")
+                Spacer()
+                Picker("Feet", selection: Binding(
+                    get: { feet },
+                    set: { heightInches = Double($0 * 12 + inches) }
+                )) {
+                    ForEach(3...7, id: \.self) { Text("\($0) ft").tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                Picker("Inches", selection: Binding(
+                    get: { inches },
+                    set: { heightInches = Double(feet * 12 + $0) }
+                )) {
+                    ForEach(0...11, id: \.self) { Text("\($0) in").tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Height \(feet) feet \(inches) inches")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Height \(feet) feet \(inches) inches")
 
-        LabeledContent("Weight (lb)") {
-            TextField("205", value: $weightLbs, format: .number.precision(.fractionLength(0...1)))
+        LabeledContent(usesMetric ? "Weight (kg)" : "Weight (lb)") {
+            TextField("Weight", value: weightBinding, format: .number.precision(.fractionLength(0...1)))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 100)
-                .accessibilityLabel("Weight in pounds")
+                .accessibilityLabel(usesMetric ? "Weight in kilograms" : "Weight in pounds")
         }
 
         if showsHealthPrefill {

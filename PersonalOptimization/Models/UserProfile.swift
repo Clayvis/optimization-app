@@ -5,10 +5,15 @@ import SwiftData
 final class UserProfile {
     var name: String = ""
     var dob: Date = Date.distantPast
-    var sex: String = "male"
-    var heightInches: Double = 74
-    var weightLbs: Double = 205
-    var timezone: String = "Asia/Tokyo"
+    /// "female", "male" or "unspecified" (prefer not to say). Profiles from
+    /// before the choice existed keep whatever they stored.
+    var sex: String = "unspecified"
+    // Neutral starting values for a profile nobody has filled in yet; quick
+    // setup replaces both with the person's own measurements.
+    var heightInches: Double = 67
+    var weightLbs: Double = 160
+    /// Informational only: day math follows the device (UserCalendar).
+    var timezone: String = TimeZone.current.identifier
     var fastWindowStartHour: Int = 22
     var fastWindowEndHour: Int = 10
     var bottleSizeOz: Double = 32
@@ -23,7 +28,7 @@ final class UserProfile {
     var travelModeActiveUntil: Date?
     var motivationStyle: String = "balanced"
     var customStylePrompt: String?
-    var achillesCheckInEnabled: Bool = true
+    var achillesCheckInEnabled: Bool = false
     var aiQuotesEnabled: Bool = false
     var onboardingCompleted: Bool = false
     var hydrationQuickPicksOzCSV: String = "4,8,12,16,20,24,32"
@@ -32,8 +37,8 @@ final class UserProfile {
     var mascotVariant: String = "ninja_male"          // "ninja_male" | "ninja_female" | "custom"
     var primaryGoal: String?                          // free-text user-stated goal
     var secondaryGoalsCSV: String = ""                // comma-separated secondary goals
-    var equipmentAccess: String = "gym"               // "gym" | "home_full" | "home_minimal" | "bodyweight" | "outdoor"
-    var weeklyTrainingTargetSessions: Int = 5
+    var equipmentAccess: String = "bodyweight"        // "gym" | "home_full" | "home_minimal" | "bodyweight" | "outdoor"
+    var weeklyTrainingTargetSessions: Int = 3
     var restrictionsCSV: String = ""                  // injuries / dietary / time, comma-separated
 
     // V1 opportunities pass — Partner Mode scaffold (Opp 1).
@@ -78,9 +83,9 @@ final class UserProfile {
     var lastFocusPromptAt: Date?
 
     // Pre-TestFlight P0/P1 pass — single-source-of-truth knobs and resilience.
-    /// When true, app logic uses the device timezone instead of the pinned
-    /// `timezone` field. Lets the user travel without splitting calendar days.
-    /// Default false (pinned-to-profile behavior).
+    /// Deprecated, kept for schema: day math always follows the device time
+    /// zone (UserCalendar), so nothing reads this outside JSON export and
+    /// import. Do not remove (CloudKit).
     var travelModeFollowsDevice: Bool = false
     /// Hydration / notification quiet hours start (HH:mm, user-tz).
     var sleepWindowStartHHMM: String = "22:00"
@@ -105,8 +110,10 @@ final class UserProfile {
     // user's actual values before any template is applied.
     var wakeHHMM: String = "06:00"
     var bedtimeHHMM: String = "22:00"
-    var kidDropoffHHMM: String = "09:00"
-    var kidPickupHHMM: String = "17:00"
+    /// School-run anchors. An empty string means no school run; templates
+    /// then place nothing around drop-off or pickup.
+    var kidDropoffHHMM: String = ""
+    var kidPickupHHMM: String = ""
     var trainingWindowStartHHMM: String = "06:00"
     var trainingWindowEndHHMM: String = "21:00"
     /// Raw value of TimeOfDayPreference. Use `preferredTrainingTimeOfDay`
@@ -129,7 +136,7 @@ final class UserProfile {
             .filter { !$0.isEmpty }
     }
 
-    init(name: String = "", dob: Date = .distantPast, sex: String = "male") {
+    init(name: String = "", dob: Date = .distantPast, sex: String = "unspecified") {
         self.name = name
         self.dob = dob
         self.sex = sex
@@ -166,5 +173,23 @@ final class UserProfile {
         }
         // MARK: try? justified - see helper note on `metadata(_:as:)`.
         metadataBlob = try? JSONSerialization.data(withJSONObject: dict)
+    }
+}
+
+extension UserProfile {
+    static let measurementSystemKey = "profile.measurementSystem"
+
+    /// True when the person chose centimetres, kilograms and millilitres.
+    /// Profiles from before the choice existed read as imperial. Storage
+    /// stays in inches, pounds and ounces; screens convert at the edges.
+    var usesMetric: Bool {
+        get { metadata(Self.measurementSystemKey, as: String.self) == "metric" }
+        set { setMetadata(Self.measurementSystemKey, value: newValue ? "metric" : "imperial") }
+    }
+
+    /// True when the profile has a school run (both anchors set).
+    var hasSchoolRun: Bool {
+        !kidDropoffHHMM.trimmingCharacters(in: .whitespaces).isEmpty
+            && !kidPickupHHMM.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
