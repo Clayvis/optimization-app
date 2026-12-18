@@ -15,7 +15,6 @@ struct JourneyView: View {
     @Query(sort: [SortDescriptor(\ActivityArchive.date, order: .forward)])
     private var archives: [ActivityArchive]
 
-    private let timezone = TimeZone.current
     var embedded: Bool = false
     /// Width the heat map may use, measured from its card.
     @State private var heatmapWidth: CGFloat = 0
@@ -89,7 +88,7 @@ struct JourneyView: View {
 
     @ViewBuilder
     private func heatmapGrid(_ grid: FittedSquareGrid) -> some View {
-        let cal = jstCalendar()
+        let cal = dayCalendar()
         let today = cal.startOfDay(for: Date())
         let columns = grid.columns
         let rows = Self.heatmapRows
@@ -150,7 +149,7 @@ struct JourneyView: View {
 
     @ViewBuilder
     private func comparisonRow(daysAgo: Int) -> some View {
-        let cal = jstCalendar()
+        let cal = dayCalendar()
         let today = cal.startOfDay(for: Date())
         let pastDay = cal.date(byAdding: .day, value: -daysAgo, to: today) ?? today
 
@@ -231,9 +230,9 @@ struct JourneyView: View {
         .dojoCardSurface()
     }
 
-    private func jstCalendar() -> Calendar {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timezone
-        return cal
+    /// The app's day calendar (UserCalendar), so heat-map days match the
+    /// archive rollup's days.
+    private func dayCalendar() -> Calendar {
+        UserCalendar.current(modelContext: modelContext)
     }
 }

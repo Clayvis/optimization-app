@@ -17,7 +17,10 @@ final class TokenBudgetService {
     private let calendar: Calendar
     private let logger = Logger.api
 
-    init(modelContext: ModelContext, calendar: Calendar = .current) {
+    /// `calendar` defaults to UserCalendar's context-free twin (gregorian, device
+    /// timezone), the same calendar `forUser` resolves today, so a caller that
+    /// omits it (LabInterpretationService, tests) keys days and months the same.
+    init(modelContext: ModelContext, calendar: Calendar = UserCalendar.deviceCalendar()) {
         self.modelContext = modelContext
         self.calendar = calendar
     }

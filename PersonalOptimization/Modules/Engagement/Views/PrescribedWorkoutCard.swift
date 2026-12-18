@@ -35,8 +35,9 @@ struct PrescribedWorkoutCard: View {
 
     init(onOpenWorkout: ((PrescribedWorkout) -> Void)? = nil) {
         self.onOpenWorkout = onOpenWorkout
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        // The environment is not readable in init; UserCalendar's context-free
+        // twin bounds the query, `todays` decides the day on the context's.
+        let cal = UserCalendar.deviceCalendar()
         let today = cal.startOfDay(for: Date())
         let since = cal.date(byAdding: .day, value: -2, to: today) ?? today
         _prescriptions = Query(filter: #Predicate<PrescribedWorkout> { $0.forDate >= since },
@@ -46,8 +47,7 @@ struct PrescribedWorkoutCard: View {
     private var profile: UserProfile? { profiles.first }
 
     private var todays: PrescribedWorkout? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let day = cal.startOfDay(for: Date())
         return prescriptions.first(where: { cal.isDate($0.forDate, inSameDayAs: day) })
     }

@@ -41,10 +41,13 @@ struct DailyWorkoutCard: View {
 
     init(now: Date) {
         self.now = now
-        let day = Calendar.current.startOfDay(for: now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? now
+        // The environment is not readable in init, so the query window uses
+        // UserCalendar's context-free twin (same calendar as `calendar` below).
+        let cal = UserCalendar.deviceCalendar()
+        let day = cal.startOfDay(for: now)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: day) ?? now
         // Include yesterday's starts to clip overnight sessions at midnight.
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day
+        let yesterday = cal.date(byAdding: .day, value: -1, to: day) ?? day
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= day && $0.date < tomorrow && $0.supersededAt == nil })
         _lifts = Query(filter: #Predicate<LiftSession> { $0.date >= yesterday && $0.date < tomorrow && $0.durationMinutes > 0 })
         _swims = Query(filter: #Predicate<SwimSession> { $0.date >= yesterday && $0.date < tomorrow && $0.durationMinutes > 0 })

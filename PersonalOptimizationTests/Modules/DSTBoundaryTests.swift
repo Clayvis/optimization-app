@@ -78,6 +78,38 @@ final class DSTBoundaryTests: XCTestCase {
         XCTAssertEqual(preMinutes, 8 * 60 + 30)
     }
 
+    // MARK: - UserCalendar
+
+    /// The context-free twin that view inits use for @Query windows must be
+    /// the same calendar as `current(modelContext:)`, or a window and the
+    /// body's same-day filter could disagree on where today starts.
+    func test_userCalendar_deviceCalendar_matchesContextCalendar() throws {
+        let container = try InMemoryContainer.make()
+        let withContext = UserCalendar.current(modelContext: container.mainContext)
+        let twin = UserCalendar.deviceCalendar()
+        XCTAssertEqual(twin.identifier, .gregorian)
+        XCTAssertEqual(twin.identifier, withContext.identifier)
+        XCTAssertEqual(twin.timeZone, withContext.timeZone)
+        let now = Date()
+        XCTAssertEqual(twin.startOfDay(for: now), withContext.startOfDay(for: now))
+    }
+
+    /// Week grids that moved onto UserCalendar keep the device week start
+    /// (Sunday or Monday per locale and Settings); day boundaries are unchanged.
+    func test_userCalendar_withLocaleWeekStart_keepsDeviceWeekRules() {
+        var base = Calendar(identifier: .gregorian)
+        base.timeZone = pacific
+        let week = UserCalendar.withLocaleWeekStart(base)
+        XCTAssertEqual(week.firstWeekday, Calendar.current.firstWeekday)
+        XCTAssertEqual(week.minimumDaysInFirstWeek, Calendar.current.minimumDaysInFirstWeek)
+        XCTAssertEqual(week.timeZone, pacific)
+        XCTAssertEqual(week.identifier, .gregorian)
+        let instant = dateAt(year: 2026, month: 3, day: 8, hour: 23, in: pacific)
+        XCTAssertEqual(week.startOfDay(for: instant), base.startOfDay(for: instant))
+        let interval = week.dateInterval(of: .weekOfYear, for: instant)
+        XCTAssertEqual(interval.map { week.component(.weekday, from: $0.start) }, Calendar.current.firstWeekday)
+    }
+
     // MARK: - Helpers
 
     private func dateAt(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0, in tz: TimeZone) -> Date {

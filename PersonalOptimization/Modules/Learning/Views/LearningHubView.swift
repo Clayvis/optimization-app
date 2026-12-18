@@ -64,14 +64,15 @@ struct LearningHubView: View {
 /// Progress is capped per module so overshooting Japanese cannot mask a
 /// skipped Guitar session.
 private struct DailyPracticeHero: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var logs: [DailyLog]
 
     /// Live logs from yesterday on: today's log plus a day of slack for a
     /// screen left open past midnight. History is kept forever, so an
     /// unfiltered query would load every DailyLog ever written.
     init() {
-        let since = Calendar.current.date(byAdding: .day, value: -1,
-                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let cal = UserCalendar.deviceCalendar()
+        let since = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: Date())) ?? Date()
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
     }
 
@@ -120,8 +121,9 @@ private struct DailyPracticeHero: View {
     }
 
     private var todaysLog: DailyLog? {
-        let today = Calendar.current.startOfDay(for: Date())
-        return logs.first { $0.supersededAt == nil && Calendar.current.isDate($0.date, inSameDayAs: today) }
+        let cal = UserCalendar.current(modelContext: modelContext)
+        let today = cal.startOfDay(for: Date())
+        return logs.first { $0.supersededAt == nil && cal.isDate($0.date, inSameDayAs: today) }
     }
 }
 
@@ -138,20 +140,22 @@ private func minutes(for module: LearningModule, in log: DailyLog?) -> Int {
 private struct ModuleCard: View {
     let module: LearningModule
 
+    @Environment(\.modelContext) private var modelContext
     @Query private var logs: [DailyLog]
     @Query private var streaks: [LearningStreak]
 
     /// Same bounded log window as DailyPracticeHero.
     init(module: LearningModule) {
         self.module = module
-        let since = Calendar.current.date(byAdding: .day, value: -1,
-                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let cal = UserCalendar.deviceCalendar()
+        let since = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: Date())) ?? Date()
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
     }
 
     var body: some View {
-        let today = Calendar.current.startOfDay(for: Date())
-        let todayLog = logs.first { $0.supersededAt == nil && Calendar.current.isDate($0.date, inSameDayAs: today) }
+        let cal = UserCalendar.current(modelContext: modelContext)
+        let today = cal.startOfDay(for: Date())
+        let todayLog = logs.first { $0.supersededAt == nil && cal.isDate($0.date, inSameDayAs: today) }
         let logged = minutes(for: module, in: todayLog)
         let target = module.defaultDailyTargetMinutes
         let met = logged >= target

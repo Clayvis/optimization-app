@@ -35,8 +35,7 @@ struct DailyProgressBars: View {
     @State private var moveGoalNote: String?
 
     private var todayLog: DailyLog? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let day = cal.startOfDay(for: Date())
         return logs.first(where: { $0.supersededAt == nil && cal.isDate($0.date, inSameDayAs: day) })
     }
@@ -62,8 +61,7 @@ struct DailyProgressBars: View {
     /// ~0.04 kcal/lb-rep, basketball/swim/custom → minutes × intensity factor.
     private var sessionCaloriesEstimate: Double {
         var total: Double = 0
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let day = cal.startOfDay(for: Date())
 
         // Lift: rough estimate from volume × 0.04 kcal/lb (compound lifts).
@@ -99,8 +97,7 @@ struct DailyProgressBars: View {
 
     /// Today's minimum: the weekday target raised by today's recorded training.
     private var hydrationTargetMin: Double {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let now = Date()
         let trainingOz = HydrationTrainingAdjustment.adjustmentOz(for: now, records: effortRecords, calendar: cal)
         return ProtocolRules.hydrationTargetMin(for: now, targets: hydrationTargets, calendar: cal,

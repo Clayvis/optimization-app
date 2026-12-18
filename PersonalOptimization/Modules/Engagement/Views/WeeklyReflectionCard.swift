@@ -12,8 +12,9 @@ struct WeeklyReflectionCard: View {
     @State private var showingDetail = false
 
     private var current: WeeklyReflection? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        // Weekday numbering (1 = Sunday) is fixed by the gregorian calendar and
+        // does not read firstWeekday, so this stays an ISO Monday week start.
+        let cal = UserCalendar.current(modelContext: modelContext)
         let today = cal.startOfDay(for: Date())
         let raw = cal.component(.weekday, from: today)
         let iso = raw == 1 ? 7 : raw - 1

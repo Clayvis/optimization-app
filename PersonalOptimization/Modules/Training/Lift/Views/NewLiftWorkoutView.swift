@@ -21,8 +21,7 @@ struct NewLiftWorkoutView: View {
 
     /// Today's lift plan while it is still open, matching the card's day rule.
     private var todaysLiftPlan: PrescribedWorkout? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone.current
+        let calendar = UserCalendar.current(modelContext: modelContext)
         let day = calendar.startOfDay(for: Date())
         return prescriptions.first { calendar.isDate($0.forDate, inSameDayAs: day) }
             .flatMap { [.liftA, .liftB].contains($0.workoutType) && $0.status != .completed ? $0 : nil }

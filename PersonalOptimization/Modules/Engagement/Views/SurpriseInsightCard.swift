@@ -95,7 +95,7 @@ struct SurpriseInsightCard: View {
     )
     return List {
         SurpriseInsightCard(surprise: SurpriseInsight(body: "You move more on the days you sleep 7+ hours. The pattern is real, and it is yours."),
-                            day: Calendar.current.startOfDay(for: Date()), marksShown: false)
+                            day: UserCalendar.deviceCalendar().startOfDay(for: Date()), marksShown: false)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
     }
     .modelContainer(container)
