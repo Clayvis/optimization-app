@@ -106,6 +106,8 @@ final class HealthKitSyncService {
     /// Small awaited background job: Move updates do not wait for sleep,
     /// nutrition and historical queries. No callback is discarded by a timer.
     func refreshActivityToday() async {
+        // Nothing to read before the person connects Apple Health.
+        guard await healthKit.healthAccessRequested() else { return }
         isSyncing = true
         lastSyncError = nil
         defer { isSyncing = false }
@@ -131,6 +133,15 @@ final class HealthKitSyncService {
     /// Strava, Withings) land for a day in the past.
     @discardableResult
     func sync(for date: Date) async -> DailyLog {
+        // Before the person connects Apple Health every query fails with
+        // "authorization not determined". That is a "Connect Apple Health"
+        // state for Today, not a failed sync, so read nothing and record no
+        // error.
+        guard await healthKit.healthAccessRequested() else {
+            lastSyncError = nil
+            logger.info("HealthKit sync skipped: Apple Health not connected yet")
+            return ensureLog(for: date)
+        }
         let started = Date()
         isSyncing = true
         lastSyncError = nil
@@ -332,9 +343,37 @@ final class HealthKitSyncService {
         // such as no mindful minutes today. That's an empty day, not a failed
         // sync, so it must not turn Today's Health card into an error.
         if let hkError = error as? HKError, hkError.code == .errorNoData { return }
+        // Access not granted yet, refused, or no Health on this device: Today
+        // shows that as the connection state with its own button, never as
+        // a sync error with HealthKit's raw text.
+        if Self.isAccessError(error) { return }
         if lastSyncError == nil {
             lastSyncError = error.localizedDescription
         }
+    }
+}
+
+extension HealthKitSyncService {
+    /// Errors that mean "Apple Health is not connected" rather than "the
+    /// sync broke": authorization not determined or denied, and Health
+    /// unavailable or restricted on this device.
+    nonisolated static func isAccessError(_ error: Error) -> Bool {
+        if let hkError = error as? HKError {
+            switch hkError.code {
+            case .errorAuthorizationNotDetermined, .errorAuthorizationDenied,
+                 .errorHealthDataUnavailable, .errorHealthDataRestricted:
+                return true
+            default:
+                return false
+            }
+        }
+        if let local = error as? HealthKitError {
+            switch local {
+            case .dataNotAvailable, .authorizationDenied: return true
+            case .invalidEffortScore: return false
+            }
+        }
+        return false
     }
 }
 

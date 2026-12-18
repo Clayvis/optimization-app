@@ -75,6 +75,37 @@ final class HealthKitSyncServiceTests: XCTestCase {
         XCTAssertNil(log.mindfulMinutes)
     }
 
+    // A new person who has not connected Apple Health yet: no reads, no
+    // error on Today's Health card, no "synced" time.
+    func test_syncBeforeHealthAccess_readsNothingAndRecordsNoError() async throws {
+        fake.setHealthAccessRequested(false)
+        let service = HealthKitSyncService(modelContext: context, healthKit: fake)
+        let log = await service.syncToday()
+        XCTAssertNil(service.lastSyncError)
+        XCTAssertNil(service.lastSyncedAt)
+        XCTAssertNil(log.healthKitSyncedAt)
+        XCTAssertEqual(fake.workoutFetchCount, 0)
+        await service.refreshActivityToday()
+        XCTAssertNil(service.lastSyncError)
+        XCTAssertEqual(fake.workoutFetchCount, 0)
+    }
+
+    func test_authorizationNotDeterminedIsNotASyncError() async throws {
+        fake.setMindfulFetchError(HKError(.errorAuthorizationNotDetermined))
+        let service = HealthKitSyncService(modelContext: context, healthKit: fake)
+        _ = await service.syncToday()
+        XCTAssertNil(service.lastSyncError)
+    }
+
+    func test_accessErrorsAreRecognised() {
+        XCTAssertTrue(HealthKitSyncService.isAccessError(HKError(.errorAuthorizationNotDetermined)))
+        XCTAssertTrue(HealthKitSyncService.isAccessError(HKError(.errorAuthorizationDenied)))
+        XCTAssertTrue(HealthKitSyncService.isAccessError(HKError(.errorHealthDataUnavailable)))
+        XCTAssertTrue(HealthKitSyncService.isAccessError(HealthKitError.dataNotAvailable))
+        XCTAssertFalse(HealthKitSyncService.isAccessError(HKError(.errorNoData)))
+        XCTAssertFalse(HealthKitSyncService.isAccessError(HealthKitError.invalidEffortScore(11)))
+    }
+
     func test_syncToday_emptyHealthKit_leavesDailyLogEmpty() async throws {
         let service = HealthKitSyncService(modelContext: context, healthKit: fake)
         let log = await service.syncToday()

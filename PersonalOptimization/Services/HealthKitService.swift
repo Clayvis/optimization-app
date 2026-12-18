@@ -68,6 +68,16 @@ protocol HealthKitServiceProtocol: AnyObject, Sendable {
     func saveEffortScore(_ score: Double, relatedTo workout: HKWorkout) async throws
     /// Date of birth from Health, nil when unset or unauthorized.
     func fetchDateOfBirth() async -> Date?
+
+    /// False until the person has answered the Apple Health permission sheet,
+    /// and on devices without Health. Callers skip reads and writes quietly
+    /// then: before the sheet, HealthKit answers every query with an
+    /// "authorization not determined" error that is not a sync failure.
+    /// Defaulted to true in the extension so fakes keep syncing.
+    func healthAccessRequested() async -> Bool
+    /// True when Health accepts workouts from this app. Writes wait for it
+    /// instead of failing and retrying. Defaulted to true for fakes.
+    func canSaveWorkouts() async -> Bool
 }
 
 extension HealthKitServiceProtocol {
@@ -91,6 +101,8 @@ extension HealthKitServiceProtocol {
         throw HealthKitError.dataNotAvailable
     }
     func fetchDateOfBirth() async -> Date? { nil }
+    func healthAccessRequested() async -> Bool { true }
+    func canSaveWorkouts() async -> Bool { true }
 }
 
 /// Heart rate over an interval: HealthKit's average and max plus the
@@ -188,6 +200,26 @@ final class LiveHealthKitService: HealthKitServiceProtocol, @unchecked Sendable 
     private let logger = Logger.healthkit
 
     private init() {}
+
+    func healthAccessRequested() async -> Bool {
+        guard let status = await Self.workoutShareStatus() else { return false }
+        return status != .notDetermined
+    }
+
+    func canSaveWorkouts() async -> Bool {
+        await Self.workoutShareStatus() == .sharingAuthorized
+    }
+
+    /// Workout share status, nil without Health on this device. The
+    /// synchronous status query can wait on the Health daemon, so it runs
+    /// off the caller's actor. Workouts were in the very first permission
+    /// request, so `.notDetermined` means the sheet was never answered.
+    private static func workoutShareStatus() async -> HKAuthorizationStatus? {
+        await Task.detached(priority: .utility) { () -> HKAuthorizationStatus? in
+            guard HKHealthStore.isHealthDataAvailable() else { return nil }
+            return HKHealthStore().authorizationStatus(for: HKObjectType.workoutType())
+        }.value
+    }
 
     func requestAuthorization() async throws -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else {

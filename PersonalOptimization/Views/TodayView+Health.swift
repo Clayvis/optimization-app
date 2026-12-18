@@ -12,9 +12,10 @@ extension TodayView {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Apple Health", systemImage: "heart.fill")
                     .foregroundStyle(Theme.kurenai)
-                Text(activeHealthKitError == nil ? lastSyncText : "Sync needs attention. Tap to retry.")
+                Text(healthHeaderText)
                     .font(.caption)
                     .foregroundStyle(activeHealthKitError == nil ? Color.secondary : Color.orange)
+                    .accessibilityIdentifier("today.healthHeaderStatus")
             }
         } content: {
             healthKitStatusCard
@@ -41,9 +42,25 @@ extension TodayView {
         latestSyncedLogs.first?.healthKitSyncedAt
     }
 
+    /// True before the person has answered the Apple Health permission
+    /// sheet, and on devices without Health. Today then offers to connect
+    /// instead of showing anything as an error.
+    var healthNotConnected: Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return true }
+        return healthKitAuthorization == .notDetermined
+    }
+
     var activeHealthKitError: String? {
+        // Not connected is a state with its own button, never an error.
+        guard !healthNotConnected else { return nil }
         if let serviceError = hkSyncService?.lastSyncError { return serviceError }
         return unresolvedWriteFailures.first?.errorDescription
+    }
+
+    private var healthHeaderText: String {
+        if !HKHealthStore.isHealthDataAvailable() { return "Not available on this device" }
+        if healthNotConnected { return "Optional. Tap to connect." }
+        return activeHealthKitError == nil ? lastSyncText : "Sync needs attention. Tap to retry."
     }
 
     private var healthKitStatusCard: some View {
@@ -64,7 +81,15 @@ extension TodayView {
                 }
             }
 
-            if let error = activeHealthKitError {
+            if healthNotConnected {
+                Text(HKHealthStore.isHealthDataAvailable()
+                     ? "Connect Apple Health to bring in sleep, steps and workouts, and to save the workouts you log here. Everything else works without it."
+                     : "Apple Health is not available on this device. Everything else works without it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("healthkit.notConnected")
+            } else if let error = activeHealthKitError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -78,11 +103,15 @@ extension TodayView {
             }
 
             HStack {
-                Button(healthKitAuthorization == nil || healthKitAuthorization == .notDetermined ? "Connect" : "Sync now") {
-                    Task { await requestAndSyncHealthKit() }
+                if HKHealthStore.isHealthDataAvailable() {
+                    Button(healthKitAuthorization == nil || healthKitAuthorization == .notDetermined
+                           ? "Connect Apple Health" : "Sync now") {
+                        Task { await requestAndSyncHealthKit() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(hkSyncService?.isSyncing == true)
+                    .accessibilityIdentifier("today.healthConnect")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(hkSyncService?.isSyncing == true)
 
                 if healthKitAuthorization == .sharingDenied {
                     Button("Open Settings") {

@@ -68,6 +68,13 @@ final class SessionLifecycleService {
                                 userEffort: Double?,
                                 healthKit: HealthKitServiceProtocol,
                                 modelContainer: ModelContainer?) async {
+        // Not connected to Apple Health (or workouts not allowed): the
+        // session is already saved in the app. Retrying would only fail and
+        // leave a write-failure record that Today shows as a sync error.
+        guard await healthKit.canSaveWorkouts() else {
+            Logger.healthkit.info("Workout kept in the app only: Apple Health does not accept workouts from it")
+            return
+        }
         var attempt = 0
         var lastError: Error?
         while attempt < maxRetries {
