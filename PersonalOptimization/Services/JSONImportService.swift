@@ -17,6 +17,10 @@ enum JSONImportError: LocalizedError {
 @MainActor
 enum JSONImportService {
 
+    /// Export format versions restore accepts. Nonisolated so the restore
+    /// screen's file summary can check a file before asking to replace data.
+    nonisolated static let supportedVersions: ClosedRange<Int> = 1...2
+
     /// Restores a previously-exported store. Replace semantics: deletes all
     /// existing entities for each type before inserting the imported records.
     /// This is round-trip lossless when the export+import cycle is uninterrupted.
@@ -30,7 +34,7 @@ enum JSONImportService {
             throw JSONImportError.decodingFailed(error)
         }
 
-        guard (1...2).contains(payload.version) else {
+        guard supportedVersions.contains(payload.version) else {
             throw JSONImportError.unsupportedVersion(payload.version)
         }
 
