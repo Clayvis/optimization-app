@@ -228,12 +228,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 15))
         capture("Quick profile, empty measurements", app: app)
         next.tap()
-        XCTAssertTrue(app.staticTexts["Error: Enter your height using the selected units."].waitForExistence(timeout: 5))
-        app.buttons["Dismiss error"].tap()
-        // The banner's removal reflows the form. Typing while that and the keyboard are both
-        // still moving made XCTest log "Invalid frame dimension" on iOS 27, which trips the
-        // zero-warning gate, so let each settle first.
-        XCTAssertTrue(app.buttons["Dismiss error"].waitForNonExistence(timeout: 5))
+        // Empty measurements get an inline hint under the fields, not an error banner.
+        let hint = app.descendants(matching: .any)["onboarding.bodyHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Dismiss error"].exists)
         let name = app.textFields["onboarding.name"]
         name.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -255,7 +253,12 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         weight.typeText("145")
         app.toolbars.buttons["Done"].tap()
         next.tap()
-        // Fasting step: Continue waits for the fasted-training answer.
+        // Fasting step: off by default. Turning it on asks about fasted
+        // training, and Continue waits for that answer.
+        let fasts = app.switches["fasting.enabled"]
+        XCTAssertTrue(waitUntilHittable(fasts))
+        XCTAssertTrue(next.isEnabled, "Fasting is optional")
+        fasts.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let trainsFasted = app.segmentedControls["fasting.trainsFasted"]
         XCTAssertTrue(trainsFasted.waitForExistence(timeout: 10))
         for _ in 0..<3 where !canTap(trainsFasted, in: app) { app.swipeUp() }
@@ -271,12 +274,62 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<3 where !canTap(female, in: app) { app.swipeUp() }
         female.tap()
         next.tap()
+        // Apple Health step: optional, skipped here.
+        XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
+        next.tap()
         let start = app.buttons["today.startWorkout"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         XCTAssertEqual(start.label, "Start 20-min walking")
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
         tapTab("Dojo", in: app)
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
+    }
+
+    /// A different person on a fresh install: metric units, height in
+    /// centimetres with the inches field never touched, fasting left off,
+    /// Apple Health skipped and no AI key. Setup must finish on the first
+    /// try and Today must show Health as optional, with no error anywhere.
+    func testFirstLaunchNewUserMetricReachesTodayWithoutErrors() {
+        continueAfterFailure = false
+        let app = launchApp(onboarding: true)
+        let next = app.buttons["onboarding.continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 15))
+        let units = app.segmentedControls["onboarding.units"]
+        XCTAssertTrue(waitUntilHittable(units))
+        units.buttons["cm / kg"].tap()
+        XCTAssertFalse(app.textFields["onboarding.inches"].exists, "Metric has no inches field")
+        let height = app.textFields["onboarding.height"]
+        for _ in 0..<3 where !canTap(height, in: app) { app.swipeUp() }
+        height.tap()
+        height.typeText("165")
+        app.toolbars.buttons["Done"].tap()
+        let weight = app.textFields["onboarding.weight"]
+        for _ in 0..<3 where !canTap(weight, in: app) { app.swipeUp() }
+        weight.tap()
+        weight.typeText("60")
+        app.toolbars.buttons["Done"].tap()
+        capture("New user, metric profile", app: app)
+        next.tap()
+        XCTAssertTrue(app.switches["fasting.enabled"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["onboarding.bodyHint"].exists)
+        XCTAssertTrue(next.isEnabled, "Fasting is off and asks nothing")
+        next.tap()
+        XCTAssertTrue(app.segmentedControls["onboarding.minutes"].waitForExistence(timeout: 10))
+        next.tap()
+        XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
+        capture("New user, Apple Health step", app: app)
+        next.tap()
+        let start = app.buttons["today.startWorkout"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["onboarding.continue"].exists)
+        XCTAssertFalse(app.buttons["Dismiss error"].exists, "No error banner after setup")
+        // The Health header is one button whose label carries the status line.
+        let health = app.buttons["today.healthDetails"]
+        XCTAssertTrue(health.waitForExistence(timeout: 10))
+        XCTAssertTrue(health.label.contains("Optional. Tap to connect."), "Health label: \(health.label)")
+        XCTAssertFalse(health.label.contains("needs attention"))
+        XCTAssertFalse(app.descendants(matching: .any)["healthkit.error"].exists)
+        capture("New user, Today", app: app)
     }
 
     func testInBodyManualScanPersistsAndShowsMuscleEstimate() {
