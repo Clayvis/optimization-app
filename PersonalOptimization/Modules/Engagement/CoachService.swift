@@ -10,7 +10,7 @@ enum CoachServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .workoutAlreadyStarted: return "Finish your current suggested workout before replacing its plan."
-        case .missingAPIKey: return "Anthropic API key is not set. Add it in Settings."
+        case .missingAPIKey: return "Optional: add your Anthropic API key in Settings to turn on Coach notes."
         case .generationFailed(let underlying): return "Coach insight failed: \(underlying.localizedDescription)"
         }
     }

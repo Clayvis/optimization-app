@@ -15,6 +15,8 @@ struct ScheduleGenerationView: View {
     @State private var newAnchor: String = ""
     @State private var isGenerating: Bool = false
     @State private var generationError: String?
+    /// The missing-key note is an optional setup step, not a failure.
+    @State private var generationNeedsKey = false
     @State private var proposalResult: ScheduleAIService.Result?
 
     /// Caller can opt out of dismiss-on-apply (onboarding wants to advance to
@@ -119,7 +121,7 @@ struct ScheduleGenerationView: View {
             if let generationError {
                 Section {
                     Text(generationError)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(generationNeedsKey ? Color.secondary : Color.red)
                         .font(.callout)
                 }
             }
@@ -179,6 +181,7 @@ struct ScheduleGenerationView: View {
     private func runGenerate() async {
         isGenerating = true
         generationError = nil
+        generationNeedsKey = false
         defer { isGenerating = false }
 
         let service = ScheduleAIService(modelContext: modelContext)
@@ -186,6 +189,7 @@ struct ScheduleGenerationView: View {
             let result = try await service.generate(intake: intake)
             proposalResult = result
         } catch let error as ScheduleAIService.ServiceError {
+            if case .missingAPIKey = error { generationNeedsKey = true }
             generationError = error.errorDescription ?? "Generation failed."
         } catch {
             generationError = error.localizedDescription

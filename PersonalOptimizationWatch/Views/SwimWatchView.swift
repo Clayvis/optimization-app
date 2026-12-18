@@ -97,7 +97,13 @@ struct SwimWatchView: View {
             if let resume, resume.durationMinutes == 0 {
                 created = resume
             } else {
-                created = try svc.startSession(at: Date(), poolLengthMeters: 25, location: "McTureous")
+                // The pool from the person's last swim (the phone remembers
+                // it the same way); 25 m and no location for a first swim.
+                var lastSwim = FetchDescriptor<SwimSession>(sortBy: [SortDescriptor(\.date, order: .reverse)])
+                lastSwim.fetchLimit = 1
+                let last = modelContext.fetchFirstOrNil(lastSwim)
+                created = try svc.startSession(at: Date(), poolLengthMeters: last?.poolLengthMeters ?? 25,
+                                               location: last?.location)
             }
             session = created
             service = svc

@@ -23,7 +23,7 @@ struct BasketballSessionView: View {
     @State private var lastRecap: WorkoutRecap?
 
     private var achillesCheckInEnabled: Bool {
-        profiles.first?.achillesCheckInEnabled ?? true
+        profiles.first?.achillesCheckInEnabled ?? false
     }
 
     var body: some View {

@@ -71,8 +71,9 @@ final class ImplementationIntentionService {
     }
 
     /// Seeds 5 starter intentions for the user during onboarding when none
-    /// exist yet. Templates pulled from CLAUDE.md user profile + the seven
-    /// principles (anchored to events, friction-reduced, identity-framed).
+    /// exist yet. Generic on purpose (anyone can install the app): anchored
+    /// to everyday events rather than a particular family's clock, friction
+    /// reduced and identity framed. The person edits or archives any of them.
     @discardableResult
     func seedStartersIfNeeded() throws -> Int {
         let descriptor = FetchDescriptor<ImplementationIntention>()
@@ -80,19 +81,18 @@ final class ImplementationIntentionService {
         guard existingCount == 0 else { return 0 }
 
         let starters: [(String, TriggerType, String)] = [
-            ("After morning coffee",      .afterEvent, "Drink 16 oz of water"),
-            ("After kid drop-off at 0900", .time,       "Start the morning training block"),
-            ("After dinner",              .afterEvent, "Close the eating window"),
-            ("Before bed",                .afterEvent, "Log 10 minutes of Japanese"),
-            ("Sunday morning",            .afterEvent, "Review the week and plan the next")
+            ("After morning coffee",   .afterEvent, "Drink a glass of water"),
+            ("After getting dressed",  .afterEvent, "Do a 5-minute warm-up"),
+            ("After dinner",           .afterEvent, "Take a 10-minute walk"),
+            ("Before bed",             .afterEvent, "Spend 10 minutes learning something new"),
+            ("Sunday morning",         .afterEvent, "Review the week and plan the next")
         ]
         for (trigger, type, action) in starters {
-            let timeMinutes: Int? = (type == .time && trigger.contains("0900")) ? (9 * 60) : nil
             let intention = ImplementationIntention(
                 trigger: trigger,
                 triggerType: type,
                 action: action,
-                triggerTimeMinutes: timeMinutes
+                triggerTimeMinutes: nil
             )
             modelContext.insert(intention)
         }
