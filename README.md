@@ -11,7 +11,8 @@ Shipped and on `main` at `v1.0.0-rc3+`. The original M1-M7 plan was reorganized 
 - **Targets:** iOS app, watch app, watch Complications extension, Live Activity extension. (The iOS Home Screen widget extension was removed; it broke Xcode Cloud archive signing. The goal-as-shape surface lives on the watch complication + the DailyGoal Live Activity.)
 - **Built:** schedule, fasting, hydration, training (lift/basketball/swim/custom with live `HKWorkoutSession`), learning, the engagement layer (streaks with freezes + auto-grace, coach v2, recovery/readiness, mascot, durability handoff, partner dyad at the seam), **M5 biomarkers** (71-marker catalog, Levine PhenoAge, PDFKit+Vision lab parser, Swift Charts trends, opt-in Claude interpretation), and the ninja/samurai "dojo" design system (`Components/Theme.swift`).
 - **Tests:** ~700, green; zero build warnings on all targets.
-- **Externally gated:** live partner-dyad CloudKit transport, TestFlight, and re-adding the iOS widget all need a paid Apple Developer account.
+- **Data:** stays on the iPhone and Apple Watch, which sync directly over WatchConnectivity. No iCloud and no server (since 2026-12-18; see `ARCHITECTURE.md`, Sync).
+- **Externally gated:** TestFlight and re-adding the iOS widget need a paid Apple Developer account. A live partner-dyad transport was planned on CloudKit; with iCloud gone it needs a new design and an owner decision.
 - **Design system:** all colors/typography/surfaces are tokens in `PersonalOptimization/Components/Theme.swift` + `DojoComponents.swift`.
 - **Latest repo audit:** `docs/audits/AUDIT_2026-06-10.md`.
 - **Visual roadmap:** [`docs/roadmap/index.html`](docs/roadmap/index.html) — current state, priorities, and future features.

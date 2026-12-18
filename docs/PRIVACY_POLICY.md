@@ -6,10 +6,16 @@ Optimization is a personal health and habit tracker for iPhone and Apple Watch. 
 
 ## What the app stores and where
 
-- Everything you log (schedule, workouts, meals, water, fasts, lab results, body scans, notes and settings) is stored on your device.
-- If iCloud is on, the same data is copied to your own private iCloud database so your iPhone and Apple Watch stay in sync. Only your Apple ID can read that database. The developer cannot see it.
+- Everything you log (schedule, workouts, meals, water, fasts, lab results, body scans, notes and settings) is stored only on your iPhone and Apple Watch. The iPhone holds all of it. The Watch keeps what the Watch app needs, such as your profile, schedule, streaks and recent days.
+- Your iPhone and Apple Watch pass this data directly to each other over Apple's encrypted Watch connection. The app does not store your data on a server or in iCloud.
+- Deleting the app deletes the data you logged. To keep a copy, for example to move to a new iPhone, use the export described below.
+- If you back up your iPhone with iCloud Backup or to a computer, iOS includes the app's data in that backup, as it does for most apps. You control backups in iOS Settings.
 - Your Anthropic API key, if you add one, is kept in the iOS Keychain. You choose in Settings > AI whether iCloud Keychain syncs it to your other Apple devices.
 - Photos of InBody result sheets are read on your iPhone and not saved.
+
+## Earlier versions and iCloud
+
+Earlier versions of the app also kept a copy of your data in your private iCloud database. This version no longer reads or writes that copy. The developer cannot see it. To delete it, open Settings on your iPhone, tap your name, then iCloud, then Manage Storage (Manage Account Storage on some iOS versions), choose Optimization and delete its data.
 
 ## Apple Health
 
@@ -25,7 +31,7 @@ The AI features (daily coach insight, weekly program, workout plans, schedule bu
 
 When they are on, the app sends these to Anthropic, the company that makes Claude, to write each reply:
 
-- Health readings: sleep, resting heart rate, HRV, heart rate recovery, respiratory rate, steps, exercise and mindful minutes, body fat percentage.
+- Health readings: sleep, resting heart rate, HRV, heart rate recovery, respiratory rate, steps, exercise, mindful and daylight minutes, body fat percentage.
 - Your training, fasting, hydration, calorie and caffeine logs, and your streaks.
 - Your goals, injuries and restrictions, equipment, schedule preferences, and anything you type into the coach or the schedule builder.
 - Lab results, only when you tap Interpret: marker values, trends, units, ranges and flags, your PhenoAge estimate, sex and age.
@@ -51,9 +57,10 @@ Settings > Data > Prepare export creates a JSON file of everything the app store
 
 ## Delete your data
 
-- Settings > Data > Reset app and start fresh erases all app data on this device and, through iCloud sync, the copy in your private iCloud database and on your Apple Watch. Before erasing, it saves one backup file in the app's folder in the Files app (On My iPhone), under Backups, which you can delete there.
+- Settings > Data > Reset app and start fresh erases all app data on this iPhone. The next time your Apple Watch connects, it replaces its copy with the iPhone's fresh start. Before erasing, the iPhone saves one backup file in the app's folder in the Files app (On My iPhone), under Backups, which you can delete there.
 - Reset keeps what is in Apple Health and your API key. Remove the key in Settings > AI > Remove API key, and manage Health data in the Health app.
-- Deleting the app removes its data from the device. To remove the iCloud copy too, use Reset app and start fresh first, or go to Settings > your name > iCloud > Manage Storage.
+- Deleting the app from your iPhone and your Apple Watch removes its data from both, except your API key, which iOS keeps in the Keychain. Remove the key in Settings > AI first if you want it gone, and export first if you want to keep a copy of your data.
+- Reset does not touch the copy that earlier versions kept in iCloud. See "Earlier versions and iCloud" above to delete it.
 
 ## Children
 

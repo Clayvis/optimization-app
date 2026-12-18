@@ -6,10 +6,10 @@ Privacy, security, and data handling rules. Mandatory at every milestone. Failur
 
 Single-user personal app. Threats considered:
 
-1. Device loss or theft. Mitigated by iOS device passcode and `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` for Keychain items.
+1. Device loss or theft. Mitigated by the iOS device passcode and iOS data protection on the app's files. The Anthropic key is in the Keychain (`kSecAttrAccessibleAfterFirstUnlock`, synced through iCloud Keychain by default; `...ThisDeviceOnly` when the user turns sync off).
 2. Malicious dependencies. Mitigated by zero third-party packages.
 3. Network intercept. Mitigated by HTTPS-only network calls (Anthropic API), App Transport Security enforced.
-4. Cloud data exposure. Mitigated by CloudKit private database (encrypted at rest, scoped to user's iCloud).
+4. Cloud data exposure. Mitigated by keeping no cloud copy: health data is stored only on the iPhone and the Apple Watch and passed between them over WatchConnectivity. The app writes nothing to iCloud except the optional iCloud Keychain item for the API key. Earlier versions mirrored the store to the user's CloudKit private database; the app no longer reads or writes that copy, and the privacy policy tells the user how to delete it.
 5. Lab PDF data leakage. Mitigated by storing PDFs only locally; sent to Anthropic only on explicit user tap.
 6. Crash dumps with PII. Mitigated by OSLogPrivacy attributes on user data in logs.
 
@@ -24,14 +24,16 @@ Threats explicitly NOT in scope:
 
 | Data type | Sensitivity | Storage | Sync |
 |-----------|-------------|---------|------|
-| Profile (name, DOB, sex, height, weight) | Personal | SwiftData | iCloud Private |
-| Schedule blocks | Low | SwiftData | iCloud Private |
-| Daily logs (water, fast, energy) | Medium | SwiftData | iCloud Private |
-| Workout data | Medium | SwiftData + HealthKit | iCloud Private + Health (user controls) |
-| Biomarker values | High (medical) | SwiftData | iCloud Private |
+| Profile (name, DOB, sex, height, weight) | Personal | SwiftData (iPhone) | To the Watch over WatchConnectivity |
+| Schedule blocks | Low | SwiftData (iPhone) | To the Watch over WatchConnectivity |
+| Daily logs (water, fast, energy) | Medium | SwiftData (iPhone) | Both ways with the Watch over WatchConnectivity (the Watch gets the last 8 days) |
+| Workout data | Medium | SwiftData + HealthKit | Both ways with the Watch over WatchConnectivity (the Watch gets 120 days of sessions) + Health (user controls) |
+| Biomarker values | High (medical) | SwiftData (iPhone) | NOT synced |
 | Lab PDF source files | High (medical) | App Documents directory | NOT synced |
-| Anthropic API key | Critical | Keychain (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) | NOT synced |
-| Character state log | Low | SwiftData | iCloud Private |
+| Anthropic API key | Critical | Keychain | iCloud Keychain by default; this device only when the user turns sync off |
+| Character state log | Low | SwiftData (iPhone) | NOT synced |
+
+Nothing in SwiftData goes to iCloud or a server. Sync payloads go only to the paired Watch, and only when it has the app installed. Like any app's files, the store is included in the user's own device backup (iCloud Backup or a computer) if they have backups on.
 
 ## Keychain Service
 
@@ -132,29 +134,27 @@ Implementation rules:
 - API key access uses `kSecAttrAccessibleAfterFirstUnlock` with `kSecAttrSynchronizable: true` (M4.2 onward). The key survives uninstall AND syncs to the user's other Apple devices via iCloud Keychain. One-shot `migrateApiKeyToICloudSynced()` runs on launch to relocate any legacy `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` items.
 - Tests for KeychainService run on simulator only (Keychain available there).
 
-## Persistence guarantees (M4.2)
+## Persistence guarantees (updated 2026-12-18, local-only sync)
 
-Single source of truth for what survives an uninstall + reinstall when the user signs back in with the same Apple ID:
+What survives an uninstall and reinstall. Since the switch off iCloud, app data lives only on the device, so an uninstall removes it.
 
 | Data | Survives uninstall? | Mechanism |
 |---|---|---|
-| Schedule blocks | Yes | SwiftData + CloudKit private DB |
-| Daily logs (incl. HealthKit-derived fields) | Yes | SwiftData + CloudKit private DB |
-| Workout sessions (lift / basketball / swim / custom) | Yes | SwiftData + CloudKit private DB |
-| Streak counters + history | Yes | SwiftData + CloudKit private DB |
-| Coach memory + insights + schedule suggestions | Yes | SwiftData + CloudKit private DB |
-| Schedule generation runs (AI audit trail) | Yes | SwiftData + CloudKit private DB |
-| User profile + optimization focuses + anchor events | Yes | SwiftData + CloudKit private DB |
-| Anthropic API key | Yes | iCloud Keychain (M4.2 onward) |
+| Schedule, daily logs, workouts, streaks, coach memory and insights, schedule runs, profile | No | SwiftData store on the device only. Keep it with Settings > Data > Prepare export, bring it back with Restore from export |
+| Reset backup file (written before Reset) | No | App's Documents folder, removed with the app |
+| Anthropic API key | Yes | Keychain items outlive the app; with iCloud Keychain on it also reaches the user's other devices |
 | HealthKit history | Yes (independent of our app) | Apple Health app owns the store |
 
+A device restored from the user's own iCloud or computer backup brings the app's data back with it, as for any app.
+
 What does NOT survive uninstall:
+- All SwiftData rows (see above).
 - In-progress Live Activity tokens (re-created next session).
 - Transient pomodoro timer state (in-memory only).
 - Notification request IDs (re-registered on launch when the schedule is read).
 - Simulator-only test data (lives in the simulator's per-device sandbox).
 
-User-facing surface: Settings → Data section (M4.2) shows iCloud account status, last HealthKit sync timestamp, an "Export full history" affordance (JSON via `JSONExportService`), and a "Refresh from HealthKit" button that triggers `HealthKitSyncService.syncToday()` on demand.
+User-facing surface: Settings > Data shows the last HealthKit sync time, Refresh from HealthKit (`HealthKitSyncService.syncToday()`), Prepare export (JSON via `JSONExportService`), Restore from export and Reset app and start fresh. Its footer says the data stays on the iPhone and Watch and that deleting the app deletes it. The iCloud account row was removed with CloudKit.
 
 ## Privacy Manifest
 
@@ -288,12 +288,14 @@ Logger.api.error("API key set (length: \(key.count, privacy: .public))")  // nev
 
 Default to `.private` for any user-supplied data. Use `.public` only for system metadata (status codes, counts, durations).
 
-## CloudKit Container
+## iPhone and Watch sync (replaces the CloudKit container, 2026-12-18)
 
-- Private database only. No public, no shared.
-- Container ID: `iCloud.com.<YOUR-TEAM>.PersonalOptimization`.
-- All records stored in user's iCloud, encrypted at rest by Apple.
-- App reads CloudKit account status at launch; if signed out of iCloud, app works locally without sync.
+- No CloudKit container and no iCloud entitlements. The store opens with `cloudKitDatabase: .none`.
+- The iPhone and the paired Watch exchange data over WatchConnectivity only (`PhoneSyncCoordinator`, `WatchSyncCoordinator`). The system encrypts that link; the app adds no server.
+- Payloads (snapshots, history, envelopes) carry the same row DTOs as the JSON export, never the API key. The sender deletes its temporary transfer file when the transfer finishes; the system removes the received copy after delivery.
+- Sync bookkeeping (`SyncLedger`, `WatchOutbox`) is stored in Application Support/Sync with file protection until first unlock, outside SwiftData.
+- Nothing is sent when the iPhone has no paired Watch with the app installed.
+- The copy that earlier versions mirrored to the user's CloudKit private database is left alone: the app neither reads nor deletes it. The privacy policy tells the user how to delete it in iOS Settings.
 
 ## Anthropic API Calls
 
@@ -355,7 +357,7 @@ Before shipping any TestFlight build:
 - [ ] No third-party SDKs added.
 - [ ] No `print()` statements in production code (use Logger).
 - [ ] No API keys, tokens, or secrets in source code.
-- [ ] No CloudKit public database access.
+- [ ] No CloudKit or iCloud data storage (no `cloudKitDatabase` other than `.none`, no iCloud entitlements).
 - [ ] App Transport Security: no exceptions.
 - [ ] Encryption export compliance: `ITSAppUsesNonExemptEncryption` set to false (only standard encryption used).
 

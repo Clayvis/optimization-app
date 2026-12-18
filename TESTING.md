@@ -168,6 +168,10 @@ PersonalOptimizationTests/
 │   ├── HealthKitServiceTests.swift
 │   ├── ActiveStatusServiceTests.swift    # Lock Screen status text and freshness deadline
 │   ├── ReleasedStoreMigrationTests.swift # stores from released builds (V10, V11, V12, V13) open and upgrade to the current schema
+│   ├── PersistenceBootstrapTests.swift  # store ladder: App Group store without CloudKit, in-memory recovery
+│   ├── SyncCoreTests.swift               # iPhone and Watch sync core on two in-memory stores: codec, keys, idempotent changes, snapshot windows, epochs, outbox and ledger
+│   ├── SyncTransportTests.swift          # Watch save reporting, service hooks, both coordinators end to end over the fake transport
+│   ├── SyncSwitchTests.swift             # reset and restore start a new epoch, Watch takes the phone's schedule, resend on activation, nothing sent without a Watch app
 │   ├── WorkoutImportServiceTests.swift   # Health workout import: dedupe by UUID, no second event for own-watch workouts, effort records and reconcile
 │   ├── KeychainServiceTests.swift
 │   └── ...
@@ -176,7 +180,7 @@ PersonalOptimizationTests/
 
 ## In-Memory Container Pattern
 
-All tests use an in-memory ModelContainer to avoid touching disk and CloudKit:
+All tests use an in-memory ModelContainer to avoid touching disk (the app itself is local only, so `cloudKitDatabase: .none` matches production; `PersistenceBootstrapTests` checks the on-disk store opens without CloudKit):
 
 ```swift
 import SwiftData
@@ -305,7 +309,7 @@ func test_PDFParser_DODPanelExtracts25Markers() throws {
 ### Skip in v1
 
 - HealthKit integration (test on device manually, requires real data).
-- CloudKit sync (test manually across simulators).
+- iPhone and Watch sync delivery over a real WatchConnectivity session (test on a paired iPhone and Watch). The sync logic itself is unit-tested with two in-memory stores and `FakeWCTransport`: `SyncCoreTests`, `SyncTransportTests`, `SyncSwitchTests`.
 - Notification delivery (test on device).
 - Anthropic API calls (mock the URLSession instead of hitting live API).
 - Live Activities (test on device).

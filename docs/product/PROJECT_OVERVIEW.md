@@ -13,7 +13,7 @@ Make daily protocol adherence **frictionless** and **honest** for one specific p
 1. Replace the cognitive load of "what should I do today and did I do it" with one tap on a phone or wrist.
 2. Persist a year-plus of activity history so a coach (the AI, the user himself, his wife) can reason from real patterns instead of recall.
 3. Reward consistency without faking it. Streaks bend for sick days and travel, never break for honest effort.
-4. Stay offline-first and privacy-respecting. SwiftData + CloudKit private database. No analytics. No ads. No third-party dependencies.
+4. Stay offline-first and privacy-respecting. Local SwiftData on the iPhone and Watch, synced directly over WatchConnectivity (no iCloud since 2026-12-18). No analytics. No ads. No third-party dependencies.
 
 **Definition of v1 done:** all 8 milestones (M1, M2, M3, M3.5, M3.6, M3.7, M3.8, M4) close. App runs on iPhone 16 Pro and Apple Watch Ultra 2 hardware. 7-day end-to-end usability test passes.
 
@@ -94,14 +94,14 @@ Every choice has a justification rooted in either the mission or the seven princ
 | Layer | Choice | Why |
 |---|---|---|
 | UI | SwiftUI (iOS + watchOS) | Single source of truth across phone + wrist. Native, low-overhead. |
-| Persistence | SwiftData with `@Model` macro | Native, schema-versioned, integrates with CloudKit out of the box. No ORM dependency. |
-| Sync | CloudKit private database | Apple-managed, end-to-end encrypted, no servers to run. |
-| Cross-device | WatchConnectivity (M3.8) | Real-time phone↔watch handoff. CloudKit alone is eventually consistent (tens of seconds). |
+| Persistence | SwiftData with `@Model` macro, local only | Native, schema-versioned. No ORM dependency. |
+| Sync | Direct iPhone and Watch sync over WatchConnectivity | Health data stays on the user's devices (App Review 5.1.3(ii)); no servers to run. Replaced the CloudKit private database on 2026-12-18. |
+| Cross-device | WatchConnectivity (M3.8) | Real-time phone↔watch handoff, and since 2026-12-18 the data sync itself. |
 | Health | HealthKit (`HKWorkoutSession` + `HKLiveWorkoutBuilder` on watch) | Apple's optimized power profile for live workouts. |
 | Notifications | UserNotifications local only | No APNs, no servers. |
 | Live Activities | ActivityKit | Lock-screen + Dynamic Island for fasting timer + workout sessions. |
 | Widgets | WidgetKit (M6 deferred) | Future. |
-| Secrets | Keychain via `KeychainService` | Anthropic API key lives only on-device. Never synced. Never in source. |
+| Secrets | Keychain via `KeychainService` | Anthropic API key in the Keychain, synced through iCloud Keychain unless the user turns that off (M4.2). Never in source. |
 | AI | Anthropic API direct (Sonnet 4.6 default, Haiku for cheap calls, Opus for design-time) | No vendor lock-in beyond Anthropic. Direct calls, no proxy. Opt-in only — app works fully without an API key. |
 | Charts | Swift Charts | Native. |
 | PDF parsing | PDFKit + Vision OCR (M5 deferred) | Native. |
@@ -127,7 +127,7 @@ Documented in `CLAUDE.md` from M3.7 onward. The TrendAnalyticsService and Coach 
 
 ### 5.3 Schema versioning is incremental and additive
 
-`SchemaV1` (M1) → `V2` (M3.5) → `V3` (M3.6) → `V4` (M3.7) → `V5` (M3.7 polish). All migrations are lightweight. All new fields have defaults. CloudKit forbids `@Attribute(.unique)` on cloud-backed entities, so logical uniqueness is enforced in service-layer upsert (`ActivityArchive` per day, `WeeklyProgram` per Monday).
+`SchemaV1` (M1) → `V2` (M3.5) → `V3` (M3.6) → `V4` (M3.7) → `V5` (M3.7 polish). All migrations are lightweight. All new fields have defaults. The models were built to CloudKit's rules, which forbid `@Attribute(.unique)`, so logical uniqueness is enforced in service-layer upsert (`ActivityArchive` per day, `WeeklyProgram` per Monday).
 
 ### 5.4 Coach v2 routes through one context builder
 
@@ -302,7 +302,7 @@ Every milestone closes when ALL of these pass:
 3. `xcodebuild -scheme PersonalOptimizationWatch build` clean.
 4. Performance benchmarks per `PERFORMANCE.md` met.
 5. New code has unit tests; coverage stays >70% on Models/Services.
-6. Privacy manifest (`PrivacyInfo.xcprivacy`) updated when new HK/CloudKit/Network usage lands.
+6. Privacy manifest (`PrivacyInfo.xcprivacy`) updated when new HK or network usage lands.
 7. Git tag `m<id>-complete` pushed.
 
 Test count over time:

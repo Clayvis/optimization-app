@@ -46,7 +46,7 @@ Single iOS + watchOS app that:
 
 1. Native Swift only. SwiftUI for both targets. ZERO third-party Swift packages.
 2. Anthropic API key user-supplied, stored in Keychain. AI calls opt-in only.
-3. CloudKit private database for sync. No custom backend.
+3. Local-only storage: data stays on the iPhone and Apple Watch, which sync directly over WatchConnectivity. No iCloud, no custom backend (changed from CloudKit on 2026-12-18).
 4. Apple Watch Ultra is the primary surface.
 5. JSON export and import for backup from M1.
 6. Privacy manifest from day one (iOS 17+ requirement).

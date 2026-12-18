@@ -11,6 +11,17 @@ final class PrivacyPolicyTests: XCTestCase {
         XCTAssertTrue(text.contains("Apple Health"))
     }
 
+    /// The policy describes local-only storage (no iCloud copy since the
+    /// switch to the direct iPhone and Watch sync) and how to delete the copy
+    /// earlier versions left in iCloud.
+    func test_policySaysDataStaysOnTheDevices() throws {
+        let text = try XCTUnwrap(PrivacyPolicyView.bundledText())
+        XCTAssertTrue(text.contains("stored only on your iPhone and Apple Watch"))
+        XCTAssertTrue(text.contains("does not store your data on a server or in iCloud"))
+        XCTAssertTrue(text.contains("## Earlier versions and iCloud"))
+        XCTAssertFalse(text.contains("stay in sync"), "The policy must not say iCloud keeps the devices in sync")
+    }
+
     func test_parse_readsTitleHeadingsBulletsAndParagraphs() {
         let blocks = PrivacyPolicyView.parse("""
         # Policy
