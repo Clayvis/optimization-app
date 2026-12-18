@@ -248,4 +248,41 @@ final class SyncSwitchTests: XCTestCase {
         XCTAssertEqual(box.requests, requestsBefore + 1)
         XCTAssertEqual(watchSync.pendingCount, 1, "Nothing is dropped until the phone confirms it")
     }
+
+    // MARK: - One-time catch-up at the switch
+
+    func test_watchCatchUp_queuesRecentRowsOnce_andThePhoneAddsOnlyWhatItLacks() throws {
+        let now = Date()
+        let watchContainer = try InMemoryContainer.make()
+        let watch = watchContainer.mainContext
+        watch.insert(onboardedProfile("Watch"))
+        let shared = HydrationEntry(date: now.addingTimeInterval(-3_600), amountOz: 8)
+        let onlyOnWatch = HydrationEntry(date: now.addingTimeInterval(-600), amountOz: 12)
+        let old = HydrationEntry(date: now.addingTimeInterval(-5 * 86_400), amountOz: 16)
+        [shared, onlyOnWatch, old].forEach { watch.insert($0) }
+        try watch.save()
+
+        let box = Box()
+        let watchSync = makeWatchCoordinator(container: watchContainer, box: box)
+        let defaults = try XCTUnwrap(makeDefaults())
+        watchSync.catchUpIfNeeded(defaults: defaults, now: now)
+        XCTAssertEqual(watchSync.pendingCount, 2, "Only the last few days go over")
+        watchSync.catchUpIfNeeded(defaults: defaults, now: now)
+        XCTAssertEqual(watchSync.pendingCount, 2, "The catch-up runs once")
+
+        // The phone already has the first drink through iCloud.
+        let phoneContainer = try InMemoryContainer.make()
+        let phone = phoneContainer.mainContext
+        phone.insert(onboardedProfile("Phone"))
+        phone.insert(HydrationEntry(date: shared.date, amountOz: 8))
+        try phone.save()
+        let changes = try WatchSyncCatchUp.changes(in: watch, now: now)
+        let calendar = UserCalendar.current(modelContext: phone)
+        let added = try changes.filter { try WatchChangeApplier.apply($0, context: phone, calendar: calendar) }
+        try phone.save()
+
+        XCTAssertEqual(added.count, 1, "The drink the phone already has is not added twice")
+        let amounts = try phone.fetch(FetchDescriptor<HydrationEntry>()).map(\.amountOz).sorted()
+        XCTAssertEqual(amounts, [8, 12])
+    }
 }

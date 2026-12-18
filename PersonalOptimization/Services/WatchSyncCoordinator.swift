@@ -22,6 +22,7 @@ final class WatchSyncCoordinator {
         guard shared == nil else { return }
         let coordinator = WatchSyncCoordinator(container: container, onSnapshotApplied: onSnapshotApplied)
         shared = coordinator
+        coordinator.catchUpIfNeeded()
         coordinator.start()
     }
 
@@ -108,6 +109,21 @@ final class WatchSyncCoordinator {
             guard !Task.isCancelled else { return }
             self?.flushTask = nil
             self?.flushNow()
+        }
+    }
+
+    /// Queues the Watch's recent rows once, the first time the direct sync
+    /// runs, so nothing iCloud had not yet carried to the iPhone is lost
+    /// (see `WatchSyncCatchUp`). Marked done only once every row is queued.
+    func catchUpIfNeeded(defaults: UserDefaults = .standard, now: Date = Date()) {
+        guard !defaults.bool(forKey: WatchSyncCatchUp.doneKey) else { return }
+        do {
+            let changes = try WatchSyncCatchUp.changes(in: container.mainContext, now: now)
+            for change in changes { try outbox.enqueue(change) }
+            defaults.set(true, forKey: WatchSyncCatchUp.doneKey)
+            Logger.sync.info("Watch catch-up queued \(changes.count, privacy: .public) recent rows for the iPhone")
+        } catch {
+            Logger.sync.error("Watch catch-up not queued: \(error.localizedDescription, privacy: .public)")
         }
     }
 

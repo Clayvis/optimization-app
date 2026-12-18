@@ -208,6 +208,7 @@ targets:
       - path: PersonalOptimization/Services/SyncHooks.swift
       - path: PersonalOptimization/Services/SyncSaveObserver.swift
       - path: PersonalOptimization/Services/WatchSyncCoordinator.swift
+      - path: PersonalOptimization/Services/WatchSyncCatchUp.swift
       - path: PersonalOptimization/Services/PhoneSyncCoordinator.swift
       - path: PersonalOptimization/Services/AppGroupContainer.swift
       - path: PersonalOptimization/Services/AppNotifications.swift

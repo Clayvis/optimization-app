@@ -136,11 +136,12 @@ bash scripts/check_assets.sh
 
 ## Known limits
 
-- No cutover back-fill from the Watch: anything the Watch saved that CloudKit had not yet
-  delivered to the phone before the update is replaced by the first snapshot inside its
-  window. Normally CloudKit had delivered it within minutes, so the exposure is small, but it
-  is a loss path. A one-time back-fill (enqueue the Watch's window rows as changes, which the
-  phone applies by key) is still open.
+- Cutover catch-up (`WatchSyncCatchUp`): the first time the Watch's direct sync starts, it
+  queues its last 3 days of drinks, completions, finished workout events, effort records and
+  finished sessions, so nothing CloudKit had not yet carried to the phone is lost. The phone
+  adds only rows it lacks, by key. Minutes and fasts are left out (minutes would add twice).
+  A drink deleted on an already-updated phone and still on a not-yet-updated Watch can come
+  back once; it can be deleted again.
 - A second iPhone or an iPad with the same Apple ID no longer syncs with the first.
 - Deleting the app deletes the data; the export in Settings > Data is the way to move it.
 - The iPhone builds a snapshot after every save even with no Watch (cheap fetches; nothing is
