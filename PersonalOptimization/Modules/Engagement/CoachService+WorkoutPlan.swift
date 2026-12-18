@@ -101,7 +101,9 @@ extension CoachService {
                 userPrompt: context.summaryForPrompt,
                 maxTokens: CoachPrompts.defaultMaxTokens(for: .prescribeWorkout)
             )
-        } catch ClaudeAPIError.missingAPIKey {
+        } catch ClaudeAPIError.missingAPIKey, ClaudeAPIError.consentRequired {
+            // No key, or the user has not allowed sharing with Anthropic: the
+            // local plan is the plan, with no "coach offline" note.
             return try saveLocalPlan(inputs, note: nil, tokens: 0, day: today)
         } catch {
             // A cancelled request (the screen went away, or a newer request

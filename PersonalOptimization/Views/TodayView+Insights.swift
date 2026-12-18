@@ -169,7 +169,8 @@ extension TodayView {
         dailyQuote = await quoteService.dailyQuote(
             style: profile.motivationStyle,
             customStylePrompt: profile.customStylePrompt,
-            aiEnabled: profile.aiQuotesEnabled
+            // The AI quote also goes through Anthropic, so it needs consent too.
+            aiEnabled: profile.aiQuotesEnabled && AIConsent.isGranted()
         )
     }
 }

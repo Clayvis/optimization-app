@@ -21,7 +21,9 @@ private struct MascotHomeEntry: TimelineEntry {
 }
 
 private struct MascotHomeProvider: TimelineProvider {
-    private let appGroupID = "group.com.rawlins.PersonalOptimization"
+    /// Same App Group the app writes to (BuildConfig is compiled into this
+    /// extension and reads TeamBundlePrefix from its Info.plist).
+    private let appGroupID = BuildConfig.appGroupID
 
     func placeholder(in context: Context) -> MascotHomeEntry {
         MascotHomeEntry(

@@ -6,6 +6,9 @@ extension SettingsView {
     func aiSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
         Section("AI") {
+            // Consent first: without it no AI request leaves the device,
+            // whatever the key, model or budget below say.
+            AIConsentSettingsRow()
             Picker("Anthropic model", selection: $profile.anthropicModel) {
                 Text("Sonnet 4.6").tag("claude-sonnet-4-6")
                 Text("Opus 4.7").tag("claude-opus-4-7")

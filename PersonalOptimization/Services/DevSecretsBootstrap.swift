@@ -3,14 +3,20 @@ import os
 
 /// DEBUG-only convenience for local development. Reads an Anthropic API key
 /// from a gitignored file at `.dev-secrets/anthropic_key.txt` (relative to the
-/// repo root, copied into the bundle by the `Resources` build phase) and seeds
-/// the Keychain with it on launch when the Keychain has no key yet.
+/// repo root, copied into the bundle by the `Resources` build phase in Debug
+/// only) and seeds the Keychain with it on launch when the Keychain has no
+/// key yet.
 ///
 /// Workflow:
 ///   1. Create `.dev-secrets/anthropic_key.txt` with the API key on its own
 ///      first line. The file is gitignored so the key never gets committed.
-///   2. Launch the app in DEBUG. The bootstrap moves the key into Keychain.
-///   3. After the first launch the file can be removed; the Keychain copy
+///   2. Run `xcodegen generate` so the project picks the file up (the
+///      committed project.pbxproj does not list it). Do not commit the
+///      regenerated project while the file is present. The Release
+///      configuration excludes it (`EXCLUDED_SOURCE_FILE_NAMES =
+///      anthropic_key.txt`), so archives never carry it.
+///   3. Launch the app in DEBUG. The bootstrap moves the key into Keychain.
+///   4. After the first launch the file can be removed; the Keychain copy
 ///      survives `simctl erase` only if the simulator is not erased after.
 ///      In practice the file stays in place during dev so re-runs after erase
 ///      automatically restore the key.

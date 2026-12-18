@@ -18,8 +18,13 @@ struct CoachInsightCard: View {
     /// True while the card is on screen (scroll visibility).
     @State private var onScreen = false
     @State private var feedbackTrigger = 0
+    /// Consent to send data to Anthropic (AIConsent). Read through AppStorage
+    /// so a change in Settings or on the consent sheet redraws the card.
+    @AppStorage(AIConsent.grantedVersionKey) private var consentVersion = 0
+    @State private var showingConsent = false
 
     private var profile: UserProfile? { profiles.first }
+    private var aiConsentGranted: Bool { consentVersion >= AIConsent.currentVersion }
     private var latest: CoachInsight? { insights.first }
 
     var body: some View {
@@ -29,6 +34,8 @@ struct CoachInsightCard: View {
             // opens the detail sheet.
             if !apiKeyMissing, latest != nil {
                 showingDetail = true
+            } else if !apiKeyMissing, !aiConsentGranted {
+                showingConsent = true
             }
         } label: {
             cardBody
@@ -39,7 +46,8 @@ struct CoachInsightCard: View {
             // Re-check key status whenever the card appears so a Settings-side
             // change is reflected without restart.
             apiKeyMissing = !keychainHasApiKey()
-            if !apiKeyMissing, onScreen {
+            // No call before consent: the card shows a calm prompt instead.
+            if !apiKeyMissing, aiConsentGranted, onScreen {
                 Task { await loadIfNeeded() }
             }
         }
@@ -50,7 +58,7 @@ struct CoachInsightCard: View {
             onScreen = visible
             if visible {
                 startVisibilityTimer()
-                if !apiKeyMissing { Task { await loadIfNeeded() } }
+                if !apiKeyMissing, aiConsentGranted { Task { await loadIfNeeded() } }
             } else {
                 viewVisibleSince = nil
             }
@@ -65,6 +73,11 @@ struct CoachInsightCard: View {
         }) {
             if let latest {
                 CoachInsightDetailSheet(insight: latest)
+            }
+        }
+        .sheet(isPresented: $showingConsent) {
+            AIConsentSheet {
+                Task { await loadIfNeeded() }
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: refreshCount)
@@ -149,7 +162,11 @@ struct CoachInsightCard: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    Task { await refresh() }
+                    if aiConsentGranted {
+                        Task { await refresh() }
+                    } else {
+                        showingConsent = true
+                    }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.subheadline)
@@ -184,6 +201,8 @@ struct CoachInsightCard: View {
                 Text(errorMessage)
                     .font(.subheadline)
                     .foregroundStyle(.orange)
+            } else if !aiConsentGranted {
+                consentPrompt
             } else {
                 Text("Today's insight is on the way.")
                     .font(.subheadline)
@@ -195,13 +214,27 @@ struct CoachInsightCard: View {
         .dojoCardSurface()
     }
 
+    /// Shown instead of calling the API until the user allows sharing.
+    private var consentPrompt: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Coach writes a daily insight from your health and training data. It sends that data to Anthropic only after you allow it.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text("Review and allow")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.tint)
+        }
+        .accessibilityIdentifier("coach.consentPrompt")
+    }
+
     private var accessibilityLabel: String {
         if apiKeyMissing { return "Coach notes are optional. Add an Anthropic API key in Settings to turn them on." }
+        if latest == nil, !aiConsentGranted { return "Coach is off until you allow sharing with Anthropic. Double tap to review." }
         return latest?.insightText ?? "Coach insight loading"
     }
 
     private func loadIfNeeded(force: Bool = false) async {
-        guard !loading else { return }
+        guard !loading, AIConsent.isGranted() else { return }
         loading = true
         defer { loading = false }
         let service = CoachService(modelContext: modelContext)
@@ -260,6 +293,11 @@ private struct CoachInsightDetailSheet: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                    Text("Coach insights are general wellness information, not medical advice. Check with your doctor before making medical decisions.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("coach.medicalNote")
                 }
                 .padding()
             }

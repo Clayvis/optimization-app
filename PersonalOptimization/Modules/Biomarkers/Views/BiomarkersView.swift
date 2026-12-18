@@ -22,6 +22,7 @@ struct BiomarkersView: View {
     @State private var interpretError: String?
     /// The missing-key note is an optional setup step, shown calmly.
     @State private var interpretNeedsKey = false
+    @State private var showingConsent = false
 
     private var profile: UserProfile? { profiles.first }
     private var sex: String { BiomarkerCatalog.referenceSex(for: profile?.sex) }
@@ -43,6 +44,7 @@ struct BiomarkersView: View {
                     if let latest {
                         phenoAgeCard(for: latest)
                         summaryRow(for: latest)
+                        medicalNote
                         patternsCard(for: latest)
                         interpretationCard(for: latest)
                         categorySections(for: latest)
@@ -98,6 +100,11 @@ struct BiomarkersView: View {
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(Theme.inkRaised))
                 }
         }
+        .sheet(isPresented: $showingConsent) {
+            AIConsentSheet {
+                Task { await runInterpretation() }
+            }
+        }
         .alert("Import failed", isPresented: Binding(
                 get: { importError != nil },
                 set: { if !$0 { importError = nil } }
@@ -123,7 +130,7 @@ struct BiomarkersView: View {
                             Text(String(format: "%.1f", pheno))
                                 .font(Theme.numeral(24))
                                 .foregroundStyle(Theme.textPrimary)
-                            Text("bio age")
+                            Text("est. bio age")
                                 .font(.caption2)
                                 .foregroundStyle(Theme.textSecondary)
                         } else {
@@ -136,7 +143,7 @@ struct BiomarkersView: View {
                 .frame(width: 96, height: 96)
 
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    SectionEyebrow(title: "PhenoAge")
+                    SectionEyebrow(title: "PhenoAge estimate")
                     if let pheno, let chrono {
                         let delta = pheno - chrono
                         Text(deltaLabel(delta))
@@ -145,6 +152,10 @@ struct BiomarkersView: View {
                         Text("Chronological: \(String(format: "%.1f", chrono))")
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
+                        Text("Estimated with the Levine 2018 PhenoAge method. An estimate, not a diagnosis.")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         let missing = PhenoAgeCalculator.missingMarkers(in: draw.values)
                         Text("Needs \(missing.count) more marker\(missing.count == 1 ? "" : "s")")
@@ -158,7 +169,17 @@ struct BiomarkersView: View {
                 }
             }
         }
-        .accessibilityLabel("Biological age card")
+        .accessibilityLabel("Estimated biological age card")
+    }
+
+    /// App Review 1.4.1: remind the user to check with a doctor.
+    private var medicalNote: some View {
+        Label("Ranges, flags and the PhenoAge estimate are for information, not diagnosis. Check with your doctor before making medical decisions.",
+              systemImage: "stethoscope")
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("labs.medicalNote")
     }
 
     private func ringProgress(pheno: Double?, chrono: Double?) -> Double {
@@ -224,7 +245,7 @@ struct BiomarkersView: View {
                     Spacer()
                     if interpretation != nil {
                         Button {
-                            Task { await runInterpretation() }
+                            requestInterpretation()
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.caption)
@@ -239,6 +260,9 @@ struct BiomarkersView: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("AI-generated. Not medical advice; review it with your doctor.")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textTertiary)
                 } else if interpretBusy {
                     HStack(spacing: Theme.Space.s) {
                         ProgressView().controlSize(.small)
@@ -247,11 +271,11 @@ struct BiomarkersView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                 } else {
-                    Text("Get a longevity-focused read of this draw from Claude. Uses your API key; counts against today's token budget. Values stay on device; only marker names, flags, and numbers are sent.")
+                    Text("Get a longevity-focused read of this draw from Claude. Sends this draw's marker names, values, units, ranges and flags, your PhenoAge estimate, sex and age to Anthropic with your API key; counts against today's token budget. Your PDF, notes and name are not sent.")
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Interpret this draw") {
-                        Task { await runInterpretation() }
+                        requestInterpretation()
                     }
                     .buttonStyle(BladeButtonStyle())
                 }
@@ -262,6 +286,15 @@ struct BiomarkersView: View {
                         .foregroundStyle(interpretNeedsKey ? Theme.textSecondary : Theme.kurenai)
                 }
             }
+        }
+    }
+
+    /// Asks for consent the first time, then interprets.
+    private func requestInterpretation() {
+        if AIConsent.isGranted() {
+            Task { await runInterpretation() }
+        } else {
+            showingConsent = true
         }
     }
 

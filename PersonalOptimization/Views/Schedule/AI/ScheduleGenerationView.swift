@@ -18,6 +18,7 @@ struct ScheduleGenerationView: View {
     /// The missing-key note is an optional setup step, not a failure.
     @State private var generationNeedsKey = false
     @State private var proposalResult: ScheduleAIService.Result?
+    @State private var showingConsent = false
 
     /// Caller can opt out of dismiss-on-apply (onboarding wants to advance to
     /// the next screen instead of dismissing the navigation stack).
@@ -128,7 +129,12 @@ struct ScheduleGenerationView: View {
 
             Section {
                 Button {
-                    Task { await runGenerate() }
+                    // Ask once before the first request sends data to Anthropic.
+                    if AIConsent.isGranted() {
+                        Task { await runGenerate() }
+                    } else {
+                        showingConsent = true
+                    }
                 } label: {
                     HStack {
                         if isGenerating {
@@ -147,6 +153,11 @@ struct ScheduleGenerationView: View {
             }
         }
         .navigationTitle("Build my schedule")
+        .sheet(isPresented: $showingConsent) {
+            AIConsentSheet {
+                Task { await runGenerate() }
+            }
+        }
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(isPresented: Binding(
             get: { proposalResult != nil },

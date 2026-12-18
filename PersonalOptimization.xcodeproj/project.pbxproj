@@ -685,6 +685,17 @@
 		FEE0CA719335CD12E7091C0B /* EngagementMetricsServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AF27A7DB17992CFB76C16F0 /* EngagementMetricsServiceTests.swift */; };
 		FF0203AF91CD22E7F50B498D /* WatchWorkoutRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024B1F01A601848F25B0409D /* WatchWorkoutRecovery.swift */; };
 		FFF0502D54A687E6A77D4865 /* PomodoroSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FBC6A799A4179DC17D2A708 /* PomodoroSession.swift */; };
+		258BDEFE7D8F8F02F7DBAD48 /* AIConsent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D53151D72C9784AB7023F2E /* AIConsent.swift */; };
+		7FC37B776515B6409A3C687B /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C6754EC6E883EFC681745F3 /* AppLinks.swift */; };
+		42570C5B1B53B57E3CB4B4F9 /* AIConsentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88AD93A53CA3A051D9F8FD55 /* AIConsentSheet.swift */; };
+		09BFC2DD176E278486977305 /* PrivacyPolicyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEFBB6FF180D155904BA5FE /* PrivacyPolicyView.swift */; };
+		09CF4A0411D796FDCFA297B6 /* PRIVACY_POLICY.md in Resources */ = {isa = PBXBuildFile; fileRef = D0B1A78294D2AFFDA93921D0 /* PRIVACY_POLICY.md */; };
+		F294D085B850D8FF1B9AE403 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F8EAADBB1C2105164EA7A3B0 /* PrivacyInfo.xcprivacy */; };
+		E0CE9EF63D3ED6D5DB9985CE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 73CC45FCDD2CC5B064F3D065 /* PrivacyInfo.xcprivacy */; };
+		A6DB6D2F93A4D39558C04C25 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CCE477F0F34838711850EC9B /* PrivacyInfo.xcprivacy */; };
+		2DC61788C84BAF046C8492F8 /* AIConsentGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01656BFA87794300FCEE371F /* AIConsentGateTests.swift */; };
+		2259003ED0ADCE44A10942BA /* PrivacyPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388D76E17F314C52B15B7B3A /* PrivacyPolicyTests.swift */; };
+		39DE892B2B99FF32200E5E53 /* BuildConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E7C9764A9D195C10496DDE /* BuildConfig.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1227,6 +1238,16 @@
 		FF3E8E2C56CA679596E1AC22 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		FFE7DF0CFB3575D37BEBB8A7 /* HydrationComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HydrationComplication.swift; sourceTree = "<group>"; };
 		FFE9E9465BD252E3D3BE2D98 /* StreakService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreakService.swift; sourceTree = "<group>"; };
+		8D53151D72C9784AB7023F2E /* AIConsent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsent.swift; sourceTree = "<group>"; };
+		4C6754EC6E883EFC681745F3 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
+		88AD93A53CA3A051D9F8FD55 /* AIConsentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentSheet.swift; sourceTree = "<group>"; };
+		9BEFBB6FF180D155904BA5FE /* PrivacyPolicyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyPolicyView.swift; sourceTree = "<group>"; };
+		D0B1A78294D2AFFDA93921D0 /* PRIVACY_POLICY.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = PRIVACY_POLICY.md; sourceTree = "<group>"; };
+		F8EAADBB1C2105164EA7A3B0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		73CC45FCDD2CC5B064F3D065 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		CCE477F0F34838711850EC9B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		01656BFA87794300FCEE371F /* AIConsentGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentGateTests.swift; sourceTree = "<group>"; };
+		388D76E17F314C52B15B7B3A /* PrivacyPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyPolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -1376,6 +1397,7 @@
 				EFE07D74DECEAE97388D869D /* Info.plist */,
 				6CF9747FFFE5089E9B33D74F /* PersonalOptimizationWatch.entitlements */,
 				6BB3766332CCC85C5B7A7765 /* PersonalOptimizationWatchApp.swift */,
+				F8EAADBB1C2105164EA7A3B0 /* PrivacyInfo.xcprivacy */,
 				A99013EB133D0D84822BA14D /* WatchAppDelegate.swift */,
 			);
 			path = PersonalOptimizationWatch;
@@ -1516,6 +1538,7 @@
 				424CC7EBA7731934A798C2B9 /* LiveActivityBundle.swift */,
 				6B738302B36D188439DF8FE6 /* MascotHomeWidget.swift */,
 				7A52017AF0403E7BFD35E053 /* PersonalOptimizationLiveActivity.entitlements */,
+				73CC45FCDD2CC5B064F3D065 /* PrivacyInfo.xcprivacy */,
 				7F095AE1CB9BE0D92DEE423F /* WorkoutLiveActivity.swift */,
 			);
 			path = PersonalOptimizationLiveActivity;
@@ -1810,6 +1833,7 @@
 			isa = PBXGroup;
 			children = (
 				A9C0C6B841C7320B90630DFE /* ActiveStatusServiceTests.swift */,
+				01656BFA87794300FCEE371F /* AIConsentGateTests.swift */,
 				AFC968E36E24AFF44D49F5FD /* ClaudeAPIClientRetryTests.swift */,
 				C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */,
 				BE63CB8083365B8B8BD6AEEB /* HabitReminderPlanTests.swift */,
@@ -1819,6 +1843,7 @@
 				AAFBD30EE98B4C356DAD8AA8 /* HealthKitSyncServiceTests.swift */,
 				F8784746AB1A5E716335FC51 /* JSONExportImportTests.swift */,
 				09E6C552F0EB2127E15D09F2 /* RestoreFileSummaryTests.swift */,
+				388D76E17F314C52B15B7B3A /* PrivacyPolicyTests.swift */,
 				7838EE32258FECAA2335A612 /* KeychainServiceTests.swift */,
 				FB5C5E575D4F1E3161A6E62C /* LiftBRenameOnceTests.swift */,
 				8AB249478EBFEEE38FB7CB8C /* NotificationActionHandlerTests.swift */,
@@ -1841,7 +1866,9 @@
 			isa = PBXGroup;
 			children = (
 				E25FF402D81A82437F21671E /* ActiveStatusService.swift */,
+				8D53151D72C9784AB7023F2E /* AIConsent.swift */,
 				1BCE71AEA316FE1447CBB073 /* AppGroupContainer.swift */,
+				4C6754EC6E883EFC681745F3 /* AppLinks.swift */,
 				10321A55932502F23BC01B7D /* AppNotifications.swift */,
 				256B1B8FB28C96B3F972B502 /* ArchiveBackgroundScheduler.swift */,
 				37E7C9764A9D195C10496DDE /* BuildConfig.swift */,
@@ -1912,6 +1939,14 @@
 			path = Schedule;
 			sourceTree = "<group>";
 		};
+		A9E0D7BCDA827E469B418259 /* docs */ = {
+			isa = PBXGroup;
+			children = (
+				D0B1A78294D2AFFDA93921D0 /* PRIVACY_POLICY.md */,
+			);
+			path = docs;
+			sourceTree = "<group>";
+		};
 		C639785B92A808472899B083 /* References */ = {
 			isa = PBXGroup;
 			children = (
@@ -1949,9 +1984,11 @@
 				9E422B0BF42DBE3D05388C9B /* Schedule */,
 				07E3D20FA03EEBEEC5E68704 /* Settings */,
 				50B7DB7679D00596FBE16B0E /* AboutView.swift */,
+				88AD93A53CA3A051D9F8FD55 /* AIConsentSheet.swift */,
 				C3417029E301F6F5A5E07DCB /* DiagnosticsView.swift */,
 				3CDD02E05635F577AB5F176A /* OnboardingView.swift */,
 				C6FB2D4B626DF44D38A644E8 /* PersistenceRecoveryView.swift */,
+				9BEFBB6FF180D155904BA5FE /* PrivacyPolicyView.swift */,
 				1F84967C0773B287E1F8B349 /* ProtocolDetailView.swift */,
 				FF3E8E2C56CA679596E1AC22 /* RootView.swift */,
 				D2890BCBC13A3A36541B1425 /* SettingsView.swift */,
@@ -2044,6 +2081,7 @@
 				35549F935C6A83DE7059536F /* PersonalOptimizationWatch */,
 				E36BB1747AD928926C4AD7EE /* PersonalOptimizationWatchComplications */,
 				C639785B92A808472899B083 /* References */,
+				A9E0D7BCDA827E469B418259 /* docs */,
 				1F9F3C1E1CF2920C51985F65 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -2062,6 +2100,7 @@
 				AFE3C14010480A8A180A4158 /* MascotComplication.swift */,
 				D336D7B9EFE5E76B62ADDB3F /* PersonalOptimizationWatchComplications.entitlements */,
 				B1FDAEACF6E7BD19DCB489A5 /* ProtocolGoalComplication.swift */,
+				CCE477F0F34838711850EC9B /* PrivacyInfo.xcprivacy */,
 			);
 			path = PersonalOptimizationWatchComplications;
 			sourceTree = "<group>";
@@ -2248,6 +2287,7 @@
 			buildConfigurationList = 61AAC01AFF425BFF7C50C9A5 /* Build configuration list for PBXNativeTarget "PersonalOptimizationLiveActivity" */;
 			buildPhases = (
 				D5E0E33CE0131CB8F8C58BF0 /* Sources */,
+				BE3DD31FD97E672C965A532F /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2285,6 +2325,7 @@
 			buildConfigurationList = 0DD3FF0049391A9E7ADAA399 /* Build configuration list for PBXNativeTarget "PersonalOptimizationWatchComplications" */;
 			buildPhases = (
 				CD32E0E4E9FFCAEC9B2DCB7A /* Sources */,
+				A78262A6D774DC1D94062304 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2365,6 +2406,7 @@
 				C62D1AFF50CD757514110FAF /* Assets.xcassets in Resources */,
 				07574945A03F1F1905372289 /* MascotAssets.xcassets in Resources */,
 				C992BFF071290C2800F971FD /* PrivacyInfo.xcprivacy in Resources */,
+				09CF4A0411D796FDCFA297B6 /* PRIVACY_POLICY.md in Resources */,
 				0A44E9D67E3B460AEFB44FE4 /* biomarker_aliases.json in Resources */,
 				725DD658A8E1E78F55F88DD8 /* biomarker_catalog.json in Resources */,
 				0DB87612ACCE386EC13E771C /* default_schedule.json in Resources */,
@@ -2381,6 +2423,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				77FB59D5842EFAAE0025483C /* Assets.xcassets in Resources */,
+				F294D085B850D8FF1B9AE403 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2392,6 +2435,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BE3DD31FD97E672C965A532F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E0CE9EF63D3ED6D5DB9985CE /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A78262A6D774DC1D94062304 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A6DB6D2F93A4D39558C04C25 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -2399,6 +2458,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2DC61788C84BAF046C8492F8 /* AIConsentGateTests.swift in Sources */,
+				2259003ED0ADCE44A10942BA /* PrivacyPolicyTests.swift in Sources */,
 				0A6998F783C4E9E5B8CAAFF8 /* AchievementServiceTests.swift in Sources */,
 				D6F7B356DE3F4BE27C099AF8 /* ActiveStatusServiceTests.swift in Sources */,
 				486AEA43F8F038099A271298 /* AdaptiveLayoutTests.swift in Sources */,
@@ -2522,6 +2583,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				258BDEFE7D8F8F02F7DBAD48 /* AIConsent.swift in Sources */,
+				7FC37B776515B6409A3C687B /* AppLinks.swift in Sources */,
+				42570C5B1B53B57E3CB4B4F9 /* AIConsentSheet.swift in Sources */,
+				09BFC2DD176E278486977305 /* PrivacyPolicyView.swift in Sources */,
 				0C9763EB7A2CC4CD1C1876C2 /* AboutView.swift in Sources */,
 				BD32108E478C210DBF8C4C33 /* Achievement.swift in Sources */,
 				C27AB0E1EFC5D0E494B2DCB6 /* AchievementRegistry.swift in Sources */,
@@ -3087,6 +3152,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				39DE892B2B99FF32200E5E53 /* BuildConfig.swift in Sources */,
 				71CE92DB329BC6047A20B32E /* DailyGoalActivityAttributes.swift in Sources */,
 				3FEE296AF64449B1F5DAA86D /* DailyGoalLiveActivity.swift in Sources */,
 				9917F8765CFAF3D69DB3FC23 /* FastingActivityAttributes.swift in Sources */,
@@ -3451,6 +3517,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = anthropic_key.txt;
 				INFOPLIST_FILE = PersonalOptimization/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (

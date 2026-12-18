@@ -79,6 +79,14 @@ final class CoachWorkoutPlanTests: XCTestCase {
         XCTAssertLessThanOrEqual(template(plan).estimatedMinutes ?? 99, 30)
     }
 
+    func test_withoutAIConsent_savesTheLocalPlanWithoutTheOfflineNote() async throws {
+        let api = PlanStubAPI(error: ClaudeAPIError.consentRequired)
+        let plan = try await awaitPlan(service(api))
+        XCTAssertEqual(plan.modelUsed, "local-rules")
+        XCTAssertEqual(plan.status, .suggested)
+        XCTAssertNil(template(plan).note, "Sharing turned off is a choice, not an outage")
+    }
+
     func test_coachFailure_savesTheLocalPlanWithTheOfflineNote() async throws {
         let api = PlanStubAPI(error: ClaudeAPIError.http(500, "overloaded"))
         let plan = try await awaitPlan(service(api))
