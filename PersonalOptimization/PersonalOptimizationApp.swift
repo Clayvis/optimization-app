@@ -58,19 +58,22 @@ struct PersonalOptimizationApp: App {
                     _ = close(devNull)
                 }
                 WorkoutPresenceService.shared.end()
+                // Fixture dates use the app's single day calendar (UserCalendar),
+                // the same one the screens under test read them with.
+                let fixtureCalendar = UserCalendar.current(modelContext: container.mainContext)
                 let profile = UserProfile(name: "UI Test")
                 profile.onboardingCompleted = !ProcessInfo.processInfo.arguments.contains("--ui-testing-onboarding")
                 profile.mascotEnabled = ProcessInfo.processInfo.arguments.contains("--ui-testing-mascot")
                 // Body info set so the one-time Today prompt (dob sentinel)
                 // stays out of smoke-test screenshots.
-                profile.dob = Calendar.current.date(from: DateComponents(year: 1995, month: 1, day: 1)) ?? .distantPast
+                profile.dob = fixtureCalendar.date(from: DateComponents(year: 1995, month: 1, day: 1)) ?? .distantPast
                 container.mainContext.insert(profile)
                 if ProcessInfo.processInfo.arguments.contains("--ui-testing-repeat-meals") {
                     do {
-                        let service = NutritionService(modelContext: container.mainContext, calendar: .current)
+                        let service = NutritionService(modelContext: container.mainContext, calendar: fixtureCalendar)
                         let food = try service.createFood(name: "Test oats", servingSize: 40, servingUnit: "g",
                             macros: MacroTotals(calories: 150, protein: 5, carbs: 27, fat: 3))
-                        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+                        let yesterday = fixtureCalendar.date(byAdding: .day, value: -1, to: Date()) ?? Date()
                         let entry = try service.logEntry(food: food, servings: 2, meal: .breakfast, at: yesterday)
                         try service.saveMeal(name: "Usual breakfast", entries: [entry])
                         try service.setTargets(NutritionTargetValues(calories: 2000, proteinGrams: 150,
@@ -92,7 +95,7 @@ struct PersonalOptimizationApp: App {
                 }
                 if ProcessInfo.processInfo.arguments.contains("--ui-testing-suggested-lift") {
                     let plan = #"{"exercises":[{"name":"Goblet squat","sets":3,"reps":10,"weightLbs":40,"restSec":90,"rir":2},{"name":"Seated calf raise","sets":3,"reps":12}]}"#
-                    let suggestion = PrescribedWorkout(generatedAt: Date(), forDate: Calendar.current.startOfDay(for: Date()),
+                    let suggestion = PrescribedWorkout(generatedAt: Date(), forDate: fixtureCalendar.startOfDay(for: Date()),
                                                        workoutType: .liftA, template: plan, rationale: "UI test plan")
                     suggestion.creativeTitle = "Leg focus"
                     container.mainContext.insert(suggestion)

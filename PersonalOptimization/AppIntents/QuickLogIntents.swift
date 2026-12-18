@@ -158,8 +158,7 @@ struct LogLearningIntent: AppIntent {
             } else {
                 // Coursework has no LearningModule (no streak row), so credit
                 // the minutes and the learning domain directly.
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = timezone
+                let cal = UserCalendar.current(modelContext: context)
                 let log = DailyLogStore(modelContext: context, calendar: cal).upsertToday()
                 log.courseworkMinutes += minutes
                 try context.save()
@@ -254,9 +253,7 @@ struct LogWorkoutIntent: AppIntent {
             return .result(dialog: "Couldn't open the database.")
         }
         let context = wrapper.mainContext
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = UserCalendar.timezone(modelContext: context)
-        let day = cal.startOfDay(for: Date())
+        let day = UserCalendar.current(modelContext: context).startOfDay(for: Date())
         context.insert(WorkoutEvent(date: day, completed: true, source: type.toSource()))
         do {
             try context.save()

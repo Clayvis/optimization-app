@@ -149,12 +149,13 @@ private struct WeekAtAGlanceCard: View {
 
     /// Bounds every query to rows the card can show, since history is kept
     /// forever. Sessions start at this week's start; effort records at the
-    /// load window plus slack, because the exact cut-off below is taken on
-    /// the user's calendar, which can differ from `Calendar.current`. The
-    /// body still filters exactly as before; the bounds only drop rows it
-    /// would have filtered out anyway.
+    /// load window plus slack. The environment (and so the ModelContext) is
+    /// not readable in `init`, so the bounds use UserCalendar's context-free
+    /// twin with the same locale week start as the body; the exact cut-offs
+    /// are taken in the body on `UserCalendar.current(modelContext:)`. The
+    /// bounds only drop rows the body would have filtered out anyway.
     init() {
-        let cal = Calendar.current
+        let cal = UserCalendar.withLocaleWeekStart(UserCalendar.deviceCalendar())
         let now = Date()
         let weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? cal.startOfDay(for: now)
         let effortSince = cal.date(byAdding: .day, value: -(TrainingLoad.chronicDays + 3),
@@ -190,7 +191,9 @@ private struct WeekAtAGlanceCard: View {
     }
 
     var body: some View {
-        let cal = Calendar.current
+        // The app's day calendar, keeping the device week start this card has
+        // always used (Sunday or Monday per locale and Settings).
+        let cal = UserCalendar.withLocaleWeekStart(UserCalendar.current(modelContext: modelContext))
         let week = cal.dateInterval(of: .weekOfYear, for: Date())
             ?? DateInterval(start: cal.startOfDay(for: Date()), duration: 7 * 86_400)
 
@@ -226,7 +229,7 @@ private struct WeekAtAGlanceCard: View {
                 Spacer()
             }
 
-            WeekDayDots(trainedDays: trainedDays, weekStart: week.start)
+            WeekDayDots(trainedDays: trainedDays, weekStart: week.start, calendar: cal)
 
             if minutes > 0 {
                 HStack(spacing: Theme.Space.s) {
@@ -262,9 +265,11 @@ private struct WeekAtAGlanceCard: View {
 private struct WeekDayDots: View {
     let trainedDays: Set<Int>
     let weekStart: Date
+    /// The card's calendar, so the dots and the week they index agree.
+    let calendar: Calendar
 
     var body: some View {
-        let cal = Calendar.current
+        let cal = calendar
         let todayIndex = cal.dateComponents([.day], from: weekStart,
                                             to: cal.startOfDay(for: Date())).day ?? -1
 
@@ -393,7 +398,7 @@ private struct StartSessionGrid: View {
     /// analysis ("sending closure risks data races") under Release WMO.
     private func loadRecaps() async {
         let now = Date()
-        let start = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
+        let start = UserCalendar.deviceCalendar().date(byAdding: .day, value: -30, to: now) ?? now
         guard let workouts = try? await LiveHealthKitService.shared.fetchWorkouts(
             in: DateInterval(start: start, end: now)
         ) else { return } // MARK: try? justified - recap line is decorative; unauthorized/no-data hides it.
@@ -491,11 +496,12 @@ private struct TodaysSessionsCard: View {
     @Query private var effortRecords: [WorkoutEffortRecord]
 
     /// Bounds the queries to recent rows (history is kept forever). "Today"
-    /// is decided below on the user's calendar, which can differ from
-    /// `Calendar.current`, so the lower bound keeps two days of slack; the
-    /// body's same-day filters are unchanged.
+    /// is decided below on `UserCalendar.current(modelContext:)`; the context
+    /// is not readable in `init`, so the bound uses UserCalendar's context-free
+    /// twin and keeps two days of slack; the body's same-day filters are
+    /// unchanged.
     init() {
-        let cal = Calendar.current
+        let cal = UserCalendar.deviceCalendar()
         let since = cal.date(byAdding: .day, value: -2, to: cal.startOfDay(for: Date())) ?? Date()
         _lifts = Query(filter: #Predicate<LiftSession> { $0.date >= since })
         _bball = Query(filter: #Predicate<BasketballSession> { $0.date >= since })
@@ -652,7 +658,7 @@ private func formatTime(_ date: Date) -> String {
     lift.totalVolumeLbs = 12450
     lift.durationMinutes = 52
     context.insert(lift)
-    let swim = SwimSession(date: Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? Date())
+    let swim = SwimSession(date: UserCalendar.deviceCalendar().date(byAdding: .day, value: -2, to: Date()) ?? Date())
     swim.totalMeters = 1000
     swim.durationMinutes = 30
     context.insert(swim)

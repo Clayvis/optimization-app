@@ -9,6 +9,7 @@ struct LearningTimerView: View {
     let module: LearningModule
     let service: LearningService
 
+    @Environment(\.modelContext) private var modelContext
     @Query private var logs: [DailyLog]
     @Query private var streaks: [LearningStreak]
 
@@ -18,8 +19,8 @@ struct LearningTimerView: View {
     init(module: LearningModule, service: LearningService) {
         self.module = module
         self.service = service
-        let since = Calendar.current.date(byAdding: .day, value: -1,
-                                          to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let cal = UserCalendar.deviceCalendar()
+        let since = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: Date())) ?? Date()
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
     }
 
@@ -47,8 +48,9 @@ struct LearningTimerView: View {
     }
 
     private var loggedToday: Int {
-        let today = Calendar.current.startOfDay(for: Date())
-        let todayLog = logs.first { $0.supersededAt == nil && Calendar.current.isDate($0.date, inSameDayAs: today) }
+        let cal = UserCalendar.current(modelContext: modelContext)
+        let today = cal.startOfDay(for: Date())
+        let todayLog = logs.first { $0.supersededAt == nil && cal.isDate($0.date, inSameDayAs: today) }
         switch module {
         case .japanese: return todayLog?.japaneseMinutes ?? 0
         case .guitar:   return todayLog?.guitarMinutes ?? 0

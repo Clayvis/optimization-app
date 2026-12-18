@@ -103,8 +103,7 @@ struct LearningWatchView: View {
     // MARK: - Logging
 
     private func addMinutes(_ minutes: Int, into key: String) {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = UserCalendar.timezone(modelContext: modelContext)
+        let cal = UserCalendar.current(modelContext: modelContext)
         let log = DailyLogStore(modelContext: modelContext, calendar: cal).upsertToday()
         switch key {
         case "japanese":   log.japaneseMinutes += minutes
@@ -119,12 +118,11 @@ struct LearningWatchView: View {
     }
 
     private func todayLog() -> DailyLog? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
-        let day = cal.startOfDay(for: Date())
+        let day = UserCalendar.current(modelContext: modelContext).startOfDay(for: Date())
         let descriptor = FetchDescriptor<DailyLog>(
             predicate: #Predicate<DailyLog> { $0.date == day }
         )
+        // MARK: - try? justified because a failed fetch reads as no log yet; the rows show zero minutes.
         return (try? modelContext.fetch(descriptor))?.first
     }
 }

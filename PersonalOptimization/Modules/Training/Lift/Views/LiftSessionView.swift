@@ -583,8 +583,7 @@ struct LiftSessionView: View {
     /// Active LiftSession matching `templateName` from today (durationMinutes==0).
     /// Used to resume a workout the user navigated away from.
     private func inProgressSession(for templateName: String) -> LiftSession? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone.current
+        let cal = UserCalendar.current(modelContext: modelContext)
         let today = cal.startOfDay(for: Date())
         let descriptor = FetchDescriptor<LiftSession>(
             sortBy: [SortDescriptor(\.date, order: .reverse)]

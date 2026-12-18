@@ -16,9 +16,38 @@ import SwiftData
 @MainActor
 enum UserCalendar {
     static func current(modelContext: ModelContext) -> Calendar {
-        var cal = Calendar(identifier: .gregorian)
+        var cal = deviceCalendar()
         cal.timeZone = timezone(modelContext: modelContext)
         return cal
+    }
+
+    /// Context-free twin of `current(modelContext:)` for code that cannot reach a
+    /// ModelContext: a view's `init` that bounds a `@Query` window (the
+    /// environment is not readable there) or a nonisolated helper. Gregorian in
+    /// the device timezone, which is exactly what `current(modelContext:)` returns
+    /// today. Not `Calendar.current`: that follows the user's Settings calendar
+    /// (Japanese, Buddhist, ...) and locale week start, which the app's day math
+    /// must not. If a pinned home timezone ever returns through
+    /// `timezone(modelContext:)`, callers of this must either keep a day of slack
+    /// (query lower bounds already do) or move to `current(modelContext:)`.
+    nonisolated static func deviceCalendar() -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        return cal
+    }
+
+    /// `calendar` with the week rules of `Calendar.current` (the locale's or the
+    /// user's chosen first day of week, and its minimum days in the first week).
+    /// A bare gregorian calendar does not promise those, so week grids that have
+    /// always followed the device week start keep doing so after moving onto
+    /// `current(modelContext:)` or `deviceCalendar()`. Day boundaries are
+    /// unaffected: only `.weekOfYear` intervals and week numbering read these.
+    nonisolated static func withLocaleWeekStart(_ calendar: Calendar) -> Calendar {
+        var out = calendar
+        let device = Calendar.current
+        out.firstWeekday = device.firstWeekday
+        out.minimumDaysInFirstWeek = device.minimumDaysInFirstWeek
+        return out
     }
 
     static func timezone(modelContext: ModelContext) -> TimeZone {

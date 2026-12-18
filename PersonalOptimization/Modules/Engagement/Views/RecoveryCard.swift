@@ -223,21 +223,25 @@ enum WatchReadings {
 /// explainer (`WatchMetricGuide`).
 @MainActor
 struct WatchReadingsCard: View {
+    @Environment(\.modelContext) private var modelContext
     @Query private var logs: [DailyLog]
     let now: Date
     @State private var explained: WatchMetricGuide?
 
     init(now: Date) {
         self.now = now
-        let day = Calendar.current.startOfDay(for: now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? now
-        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: day) ?? day
+        // The environment is not readable in init, so the query window uses
+        // UserCalendar's context-free twin of the calendar `readings` uses.
+        let cal = UserCalendar.deviceCalendar()
+        let day = cal.startOfDay(for: now)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: day) ?? now
+        let weekAgo = cal.date(byAdding: .day, value: -7, to: day) ?? day
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= weekAgo && $0.date < tomorrow && $0.supersededAt == nil },
                       sort: \DailyLog.date)
     }
 
     private var readings: [WatchReading] {
-        let calendar = Calendar.current
+        let calendar = UserCalendar.current(modelContext: modelContext)
         let today = logs.last { calendar.isDate($0.date, inSameDayAs: now) }
         guard let today else { return [] }
         let history = logs.filter { !calendar.isDate($0.date, inSameDayAs: now) }.map(WatchDay.init(log:))
@@ -413,8 +417,7 @@ struct WatchMetricSheet: View {
     let context = container.mainContext
     let profile = UserProfile()
     context.insert(profile)
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = .current
+    let cal = UserCalendar.current(modelContext: context)
     // Seed a few days of HK signals so the card has data to render.
     for i in 0..<5 {
         let log = DailyLog(date: cal.date(byAdding: .day, value: -i, to: Date())!)
