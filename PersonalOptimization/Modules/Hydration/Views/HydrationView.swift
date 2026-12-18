@@ -48,10 +48,18 @@ struct HydrationView: View {
         var id: String { rawValue }
     }
 
+    /// Millilitres for people who chose metric; storage stays in ounces.
+    private var metric: Bool { profiles.first?.usesMetric == true }
+
     private var quickPicks: [Double] {
-        let csv = profiles.first?.hydrationQuickPicksOzCSV ?? "4,8,12,16,20,24,32"
+        let csv = profiles.first?.hydrationQuickPicksOzCSV ?? HydrationView.defaultQuickPicksCSV
+        // A metric user who never edited the imperial presets gets glass and
+        // bottle sizes in millilitres instead of 118, 237, 355 mL...
+        if metric && csv == HydrationView.defaultQuickPicksCSV { return WaterUnits.metricPresetsOz }
         return HydrationService.parseQuickPicksCSV(csv)
     }
+
+    static let defaultQuickPicksCSV = "4,8,12,16,20,24,32"
 
     var body: some View {
         NavigationStack {
@@ -60,7 +68,10 @@ struct HydrationView: View {
                 .scrollContentBackground(.hidden)
                 .background(DojoBackground())
         }
-        .task { loadService() }
+        .task {
+            loadService()
+            if metric { customUnit = .mL }
+        }
         .sensoryFeedback(.increase, trigger: celebrationTrigger)
         .sheet(item: $editingEntry) { entry in
             if let service {
@@ -85,7 +96,7 @@ struct HydrationView: View {
     private func mainContent(service: HydrationService) -> some View {
         // The first render reads synchronously; the task below rereads when a
         // log, an edit or a sync changes the inputs.
-        let snap = snapshot ?? HydrationSnapshot.make(service: service, at: Date())
+        let snap = snapshot ?? HydrationSnapshot.make(service: service, at: Date(), metric: metric)
 
         ScrollView {
             VStack(spacing: 16) {
@@ -110,7 +121,7 @@ struct HydrationView: View {
         }
         .readableWidth()
         .task(id: HydrationRefreshKey(trigger: refreshTrigger, signature: syncSignature)) {
-            snapshot = HydrationSnapshot.make(service: service, at: Date())
+            snapshot = HydrationSnapshot.make(service: service, at: Date(), metric: metric)
         }
     }
 
@@ -135,10 +146,10 @@ struct HydrationView: View {
             .accessibilityIdentifier("hydration.dayType")
 
             HStack(alignment: .lastTextBaseline) {
-                Text("\(Int(intake))")
+                Text("\(WaterUnits.value(intake, metric: metric))")
                     .font(.system(size: 56, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text("oz")
+                Text(WaterUnits.unit(metric: metric))
                     .font(.title3)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -146,7 +157,7 @@ struct HydrationView: View {
                     Text("Target")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Text("\(Int(target.lowerBound))–\(Int(target.upperBound)) oz")
+                    Text("\(WaterUnits.value(target.lowerBound, metric: metric))–\(WaterUnits.text(target.upperBound, metric: metric))")
                         .font(.subheadline.weight(.medium))
                 }
             }
@@ -185,11 +196,12 @@ struct HydrationView: View {
             let delta = intake - idealAtNow
 
             HStack {
-                Text(delta >= 0 ? "Ahead by \(Int(abs(delta))) oz" : "Behind by \(Int(abs(delta))) oz")
+                Text(delta >= 0 ? "Ahead by \(WaterUnits.text(abs(delta), metric: metric))"
+                                : "Behind by \(WaterUnits.text(abs(delta), metric: metric))")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(delta >= 0 ? .green : .orange)
                 Spacer()
-                Text("By now: \(Int(idealAtNow)) oz")
+                Text("By now: \(WaterUnits.text(idealAtNow, metric: metric))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -242,9 +254,9 @@ struct HydrationView: View {
                         LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
                     } label: {
                         VStack(spacing: 2) {
-                            Text("\(Int(oz))")
+                            Text("\(WaterUnits.value(oz, metric: metric))")
                                 .font(.title3.weight(.bold))
-                            Text("oz")
+                            Text(WaterUnits.unit(metric: metric))
                                 .font(.caption2)
                         }
                         .frame(maxWidth: .infinity)
@@ -252,8 +264,9 @@ struct HydrationView: View {
                         .dojoCardSurface()
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Log \(Int(oz)) ounces of \(customBeverage.displayName)")
-                    .accessibilityIdentifier("hydration.quick.\(Int(oz))")
+                    .accessibilityLabel("Log \(WaterUnits.text(oz, metric: metric)) of \(customBeverage.displayName)")
+                    .accessibilityIdentifier(metric ? "hydration.quick.\(WaterUnits.value(oz, metric: true))mL"
+                                                    : "hydration.quick.\(Int(oz))")
                 }
             }
         }
@@ -316,7 +329,7 @@ struct HydrationView: View {
                         HStack {
                             Image(systemName: iconFor(beverage: entry.beverageType))
                                 .foregroundStyle(colorFor(beverage: entry.beverageType))
-                            Text("\(Int(entry.amountOz)) oz · \(entry.beverageType.displayName)")
+                            Text("\(WaterUnits.text(entry.amountOz, metric: metric)) · \(entry.beverageType.displayName)")
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
                             Spacer()
@@ -361,7 +374,7 @@ struct HydrationView: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("On target \(days.filter(\.met).count) of \(days.count) · avg \(Int(average)) oz")
+                    Text("On target \(days.filter(\.met).count) of \(days.count) · avg \(WaterUnits.text(average, metric: metric))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -372,7 +385,7 @@ struct HydrationView: View {
                             .frame(width: 44, alignment: .leading)
                         ProgressView(value: min(day.intakeOz / max(day.targetMinOz, 1), 1.0))
                             .tint(day.met ? .green : .orange)
-                        Text("\(Int(day.intakeOz))/\(Int(day.targetMinOz))")
+                        Text("\(WaterUnits.value(day.intakeOz, metric: metric))/\(WaterUnits.value(day.targetMinOz, metric: metric))")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(width: 64, alignment: .trailing)
@@ -382,7 +395,7 @@ struct HydrationView: View {
                             .frame(width: 16)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(dayFormatter.string(from: day.day)): \(Int(day.intakeOz)) of \(Int(day.targetMinOz)) ounces"
+                    .accessibilityLabel("\(dayFormatter.string(from: day.day)): \(WaterUnits.value(day.intakeOz, metric: metric)) of \(WaterUnits.text(day.targetMinOz, metric: metric))"
                                         + (day.trained ? ", training day" : ""))
                 }
             }
@@ -517,12 +530,13 @@ private struct HydrationSnapshot {
     let entries: [HydrationEntry]
 
     @MainActor
-    static func make(service: HydrationService, at now: Date) -> HydrationSnapshot {
+    static func make(service: HydrationService, at now: Date, metric: Bool = false) -> HydrationSnapshot {
         let trainingOz = service.trainingAdjustmentOz(for: now)
         let target = service.targetRange(for: now, trainingAdjustmentOz: trainingOz)
         let trainingNote = HydrationRules.trainingNote(
             adjustmentOz: trainingOz,
-            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound
+            raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound,
+            metric: metric
         )
         return HydrationSnapshot(now: now,
                                  dayType: service.dayType(for: now),

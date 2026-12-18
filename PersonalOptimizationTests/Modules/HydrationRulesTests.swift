@@ -166,4 +166,71 @@ final class HydrationRulesTests: XCTestCase {
         XCTAssertEqual(HydrationRules.mergedWaterOz(rowTotals: [50, 10], entryEffectiveOz: [10]), 50,
                        "A row with older counter water keeps it")
     }
+
+    // MARK: - Personal daily goal (HydrationGoal)
+
+    private func pounds(kg: Double) -> Double { kg / HydrationGoal.kgPerLb }
+
+    func test_bodyWeightGoal_isAbout35MlPerKg() {
+        // 60 kg x 35 ml = 2100 ml = 71 oz.
+        XCTAssertEqual(HydrationGoal.bodyWeightOz(weightLbs: pounds(kg: 60)), 71)
+    }
+
+    func test_bodyWeightGoal_clampsToOneAndAHalfToFourLitres() {
+        XCTAssertEqual(HydrationGoal.bodyWeightOz(weightLbs: pounds(kg: 30)), 51, "1500 ml floor")
+        XCTAssertEqual(HydrationGoal.bodyWeightOz(weightLbs: pounds(kg: 150)), 135, "4000 ml ceiling")
+        XCTAssertNil(HydrationGoal.bodyWeightOz(weightLbs: 0))
+        XCTAssertNil(HydrationGoal.bodyWeightOz(weightLbs: .nan))
+    }
+
+    @MainActor
+    func test_dailyGoal_legacyProfileKeepsBundledTable() {
+        let profile = UserProfile(name: "Owner")
+        XCTAssertNil(HydrationGoal.dailyOz(for: profile), "No mode and no custom goal keeps the bundled table")
+    }
+
+    @MainActor
+    func test_dailyGoal_bodyWeightModeAndCustomOverride() {
+        let profile = UserProfile(name: "New")
+        profile.weightLbs = pounds(kg: 60)
+        profile.setMetadata(HydrationGoal.modeKey, value: HydrationGoal.bodyWeightMode)
+        XCTAssertEqual(HydrationGoal.dailyOz(for: profile), 71)
+        profile.setMetadata(HydrationGoal.customDailyOzKey, value: 90.0)
+        XCTAssertEqual(HydrationGoal.dailyOz(for: profile), 90, "A goal set in Settings wins")
+        profile.setMetadata(HydrationGoal.customDailyOzKey, value: 1.0)
+        XCTAssertEqual(HydrationGoal.dailyOz(for: profile), 71, "An out-of-range custom goal is ignored")
+    }
+
+    func test_personalized_flattensRangesAndKeepsWeekdays() {
+        let table = HydrationTargetsOz.placeholder.personalized(dailyOz: 71)
+        for target in [table.rest, table.lift, table.basketball, table.swim] {
+            XCTAssertEqual(target.min, 71)
+            XCTAssertEqual(target.max, 71 + HydrationGoal.rangeWidthOz)
+        }
+        XCTAssertEqual(table.rest.appliesTo, HydrationTargetsOz.placeholder.rest.appliesTo)
+        let unchanged = HydrationTargetsOz.placeholder.personalized(dailyOz: nil)
+        XCTAssertEqual(unchanged.basketball.min, HydrationTargetsOz.placeholder.basketball.min)
+    }
+
+    func test_waterCutoff_isAnHourBeforeBedtime() {
+        XCTAssertEqual(HydrationGoal.cutoffHHMM(bedtimeHHMM: "22:30"), "21:30")
+        XCTAssertEqual(HydrationGoal.cutoffHHMM(bedtimeHHMM: "00:30"), nil, "After-midnight bedtimes keep the bundled cutoff")
+        XCTAssertNil(HydrationGoal.cutoffHHMM(bedtimeHHMM: ""))
+    }
+
+    // MARK: - Display units (WaterUnits)
+
+    func test_waterUnits_convertsBothWays() {
+        XCTAssertEqual(WaterUnits.text(16, metric: false), "16 oz")
+        XCTAssertEqual(WaterUnits.text(16, metric: true), "473 mL")
+        XCTAssertEqual(WaterUnits.ounces(fromDisplay: 500, metric: true), 16.907, accuracy: 0.001)
+        XCTAssertEqual(WaterUnits.ounces(fromDisplay: 12, metric: false), 12)
+        XCTAssertEqual(WaterUnits.metricPresetsOz.map { WaterUnits.value($0, metric: true) },
+                       [100, 200, 250, 330, 500, 750, 1000])
+    }
+
+    func test_trainingNote_metric() {
+        XCTAssertEqual(HydrationRules.trainingNote(adjustmentOz: 16, raisedTarget: true, metric: true),
+                       "+473 mL for today's training")
+    }
 }

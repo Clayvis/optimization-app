@@ -12,6 +12,11 @@ extension SettingsView {
                 TextField("Name", text: $profile.name)
                     .multilineTextAlignment(.trailing)
             }
+            Picker("Units", selection: $profile.usesMetric) {
+                Text("ft / lb / oz").tag(false)
+                Text("cm / kg / mL").tag(true)
+            }
+            .accessibilityIdentifier("settings.units")
         }
     }
 
@@ -23,7 +28,8 @@ extension SettingsView {
                 dob: $profile.dob,
                 sex: $profile.sex,
                 heightInches: $profile.heightInches,
-                weightLbs: $profile.weightLbs
+                weightLbs: $profile.weightLbs,
+                usesMetric: profile.usesMetric
             )
             Button {
                 let lbs = profile.weightLbs
@@ -54,9 +60,8 @@ extension SettingsView {
     func timeZoneSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
         Section("Time zone") {
-            LabeledContent("IANA identifier", value: profile.timezone)
-            Toggle("Travel mode: follow device", isOn: $profile.travelModeFollowsDevice)
-            Text("When on, day boundaries follow the device's time zone instead of your pinned profile time zone.")
+            LabeledContent("Time zone", value: TimeZone.current.identifier)
+            Text("Days, streaks and reminders follow your iPhone's time zone, so they stay in step with the clock when you travel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -118,17 +123,29 @@ extension SettingsView {
     @ViewBuilder
     func hydrationSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
-        Section("Hydration") {
-            LabeledContent("Bottle size (oz)") {
-                TextField("32", value: $profile.bottleSizeOz, format: .number)
+        Section {
+            HydrationGoalRow(profile: profile)
+            LabeledContent(profile.usesMetric ? "Bottle size (mL)" : "Bottle size (oz)") {
+                TextField(profile.usesMetric ? "750" : "32", value: Binding(
+                    get: { Double(WaterUnits.value(profile.bottleSizeOz, metric: profile.usesMetric)) },
+                    set: { profile.bottleSizeOz = WaterUnits.ounces(fromDisplay: $0, metric: profile.usesMetric) }
+                ), format: .number)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
             }
-            LabeledContent("Quick-pick presets (oz)") {
-                TextField("4,8,12,16,20,24,32", text: $profile.hydrationQuickPicksOzCSV)
-                    .multilineTextAlignment(.trailing)
-                    .autocapitalization(.none)
+            if !profile.usesMetric {
+                LabeledContent("Quick-pick presets (oz)") {
+                    TextField("4,8,12,16,20,24,32", text: $profile.hydrationQuickPicksOzCSV)
+                        .multilineTextAlignment(.trailing)
+                        .autocapitalization(.none)
+                }
             }
+        } header: {
+            Text("Hydration")
+        } footer: {
+            Text(profile.usesMetric
+                 ? "Quick log offers common glass and bottle sizes in millilitres."
+                 : "Quick log offers these amounts.")
         }
     }
 
@@ -162,5 +179,72 @@ extension SettingsView {
                     .autocapitalization(.none)
             }
         }
+    }
+}
+
+/// The daily water goal: the suggested number (about 35 mL per kg of body
+/// weight) or the person's own. Typed in the person's unit, stored in ounces
+/// in profile metadata. Profiles from before quick setup show their bundled
+/// weekday table until they type a number. Training still raises a day.
+private struct HydrationGoalRow: View {
+    @Environment(\.modelContext) private var modelContext
+    let profile: UserProfile
+    @State private var text = ""
+    @State private var loaded = false
+    @FocusState private var focused: Bool
+
+    private var metric: Bool { profile.usesMetric }
+    private var custom: Double? { profile.metadata(HydrationGoal.customDailyOzKey, as: Double.self) }
+    private var suggestedOz: Double? { HydrationGoal.bodyWeightOz(weightLbs: profile.weightLbs) }
+
+    var body: some View {
+        LabeledContent(metric ? "Daily goal (mL)" : "Daily goal (oz)") {
+            TextField(suggestedOz.map { "\(WaterUnits.value($0, metric: metric))" } ?? "", text: $text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .onSubmit(commit)
+                .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+                .accessibilityIdentifier("settings.hydrationGoal")
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let custom { text = "\(WaterUnits.value(custom, metric: metric))" }
+        }
+        Text(caption)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        if custom != nil {
+            Button("Use the suggested goal") {
+                profile.setMetadata(HydrationGoal.customDailyOzKey, value: Double?.none)
+                text = ""
+                modelContext.saveOrLog()
+            }
+        }
+    }
+
+    private var caption: String {
+        let suggestion = suggestedOz.map { "Suggested from your weight: \(WaterUnits.text($0, metric: metric))." } ?? ""
+        if custom != nil { return "Your own goal. \(suggestion) Workouts add to it on the day." }
+        if HydrationGoal.dailyOz(for: profile) != nil {
+            return "\(suggestion) Type your own number to change it. Workouts add to it on the day."
+        }
+        return "Following your weekday table. Type a number to set your own daily goal."
+    }
+
+    private func commit() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let typed = QuickProfileDraft.number(trimmed) else {
+            if let custom { text = "\(WaterUnits.value(custom, metric: metric))" }
+            return
+        }
+        let ounces = WaterUnits.ounces(fromDisplay: typed, metric: metric)
+        guard HydrationGoal.customRangeOz.contains(ounces) else {
+            text = custom.map { "\(WaterUnits.value($0, metric: metric))" } ?? ""
+            return
+        }
+        profile.setMetadata(HydrationGoal.customDailyOzKey, value: ounces)
+        modelContext.saveOrLog()
     }
 }

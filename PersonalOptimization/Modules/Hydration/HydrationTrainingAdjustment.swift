@@ -98,9 +98,81 @@ extension HydrationTargetsOz {
                                   basketball: target(basketball, .basketball), swim: target(swim, .swim))
     }
 
-    /// These ranges with their weekdays set from the user's stored schedule.
+    /// These ranges with their weekdays set from the user's stored schedule,
+    /// and the person's own daily goal (HydrationGoal) when they have one.
     func followingSchedule(modelContext: ModelContext) -> HydrationTargetsOz {
-        followingSchedule(blocks: modelContext.fetchOrEmpty(FetchDescriptor<ScheduleBlock>(
+        let profile = modelContext.fetchFirstOrNil(FetchDescriptor<UserProfile>())
+        return followingSchedule(blocks: modelContext.fetchOrEmpty(FetchDescriptor<ScheduleBlock>(
             predicate: #Predicate { $0.isOverride == false })))
+            .personalized(dailyOz: profile.flatMap { HydrationGoal.dailyOz(for: $0) })
+    }
+
+    /// Every day type set to one daily goal (`dailyOz` up to
+    /// `dailyOz + HydrationGoal.rangeWidthOz`), weekdays unchanged. Training
+    /// still raises a day through the recorded-workout adjustment
+    /// (HydrationRules.targetMin), so the day types need no extra margin.
+    /// Nil keeps the bundled table.
+    func personalized(dailyOz: Double?) -> HydrationTargetsOz {
+        guard let dailyOz, dailyOz.isFinite, dailyOz > 0 else { return self }
+        func flat(_ target: HydrationTarget) -> HydrationTarget {
+            HydrationTarget(min: dailyOz, max: dailyOz + HydrationGoal.rangeWidthOz, appliesTo: target.appliesTo)
+        }
+        return HydrationTargetsOz(rest: flat(rest), lift: flat(lift), basketball: flat(basketball), swim: flat(swim))
+    }
+}
+
+/// The person's own daily water goal. Profiles set up in quick setup follow
+/// body weight (about 35 ml per kg, a common starting rule, clamped to 1.5 to
+/// 4 litres); anyone can set their own number in Settings. Profiles from
+/// before quick setup keep the bundled weekday table until they set one.
+/// Stored in profile metadata (no schema change), in ounces like every other
+/// hydration value; screens convert to millilitres for metric users.
+enum HydrationGoal {
+    static let modeKey = "hydration.goalMode"
+    static let bodyWeightMode = "bodyWeight"
+    /// A number the person chose in Settings, in ounces. Wins over body weight.
+    static let customDailyOzKey = "hydration.customDailyOz"
+
+    static let mlPerKg = 35.0
+    static let mlPerOz = 29.5735295625
+    static let kgPerLb = 0.45359237
+    /// 1.5 and 4 litres in ounces.
+    static let minDailyOz = 1500 / mlPerOz
+    static let maxDailyOz = 4000 / mlPerOz
+    /// Accepted range for a goal typed in Settings (0.5 to 8 litres).
+    static let customRangeOz: ClosedRange<Double> = (500 / mlPerOz)...(8000 / mlPerOz)
+    static let rangeWidthOz = 16.0
+
+    /// About 35 ml per kg of `weightLbs`, in whole ounces, clamped to 1.5-4 L.
+    /// Nil for a weight that is not a positive finite number.
+    static func bodyWeightOz(weightLbs: Double) -> Double? {
+        guard weightLbs.isFinite, weightLbs > 0 else { return nil }
+        let ounces = weightLbs * kgPerLb * mlPerKg / mlPerOz
+        return min(max(ounces, minDailyOz), maxDailyOz).rounded()
+    }
+
+    /// Water reminders stop an hour before bedtime ("HH:mm").
+    /// Nil for a time that does not parse, or for a cutoff before noon (a
+    /// bedtime after midnight), where the reminder plan's same-day window
+    /// would not make sense; callers then keep the bundled cutoff.
+    static func cutoffHHMM(bedtimeHHMM: String) -> String? {
+        let parts = bedtimeHHMM.trimmingCharacters(in: .whitespaces).split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        let cutoff = (hour * 60 + minute - 60 + 1440) % 1440
+        guard cutoff >= 12 * 60 else { return nil }
+        return String(format: "%02d:%02d", cutoff / 60, cutoff % 60)
+    }
+
+    /// The profile's own daily minimum in ounces: the number chosen in
+    /// Settings, else the body-weight goal for quick-setup profiles, else nil
+    /// (the bundled weekday table stays).
+    static func dailyOz(for profile: UserProfile) -> Double? {
+        if let custom = profile.metadata(customDailyOzKey, as: Double.self),
+           custom.isFinite, customRangeOz.contains(custom) {
+            return custom
+        }
+        guard profile.metadata(modeKey, as: String.self) == bodyWeightMode else { return nil }
+        return bodyWeightOz(weightLbs: profile.weightLbs)
     }
 }
