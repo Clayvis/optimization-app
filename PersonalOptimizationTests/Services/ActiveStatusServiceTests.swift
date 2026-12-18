@@ -82,8 +82,9 @@ final class StatusRefreshCoordinatorTests: XCTestCase {
         self.probe = probe
         // The first pass parks until the test releases it, standing in for a
         // Live Activity round trip and a reminder rewrite still under way.
-        coordinator = StatusRefreshCoordinator { _, startIfNeeded in
+        coordinator = StatusRefreshCoordinator { _, startIfNeeded, reminders in
             probe.runs.append(startIfNeeded)
+            probe.reminders.append(reminders)
             if probe.runs.count == 1 { await probe.hold() }
         }
     }
@@ -132,12 +133,69 @@ final class StatusRefreshCoordinatorTests: XCTestCase {
         await coordinator.request(context: context, startIfNeeded: true)
         XCTAssertEqual(probe.runs, [true, false, true], "The OR never carries past a finished run")
     }
+
+    // MARK: - HealthKit observer deliveries
+
+    /// Starts a Health delivery and returns once its own pass is parked.
+    private func startParkedDelivery() async -> Task<Void, Never> {
+        let first = Task { @MainActor in
+            await self.coordinator.requestAfterHealthDelivery(context: self.context)
+        }
+        while !probe.isHeld { await Task.yield() }
+        return first
+    }
+
+    func test_healthDeliveryDuringARunReturnsOnlyAfterTheFoldedPass() async {
+        let first = await startParkedRun(startIfNeeded: true)
+        let delivery = Task { @MainActor in
+            await self.coordinator.requestAfterHealthDelivery(context: self.context)
+            self.probe.deliveryReturned = true
+        }
+        while coordinator.waitingCount == 0 { await Task.yield() }
+        XCTAssertFalse(probe.deliveryReturned, "The completion handler must wait for a pass that reads the new sample")
+        XCTAssertEqual(probe.runs, [true], "A folded delivery starts nothing while a pass runs")
+        probe.release()
+        await delivery.value
+        XCTAssertTrue(probe.deliveryReturned)
+        XCTAssertEqual(probe.runs, [true, false], "The delivery folds into exactly one more pass, never starting the activity")
+        XCTAssertEqual(probe.reminders, [true, false], "A pass made only of Health deliveries leaves reminders alone")
+        await first.value
+        XCTAssertEqual(coordinator.waitingCount, 0)
+    }
+
+    func test_healthDeliveryWhileIdleRunsStatusOnly() async {
+        let delivery = await startParkedDelivery()
+        XCTAssertEqual(probe.reminders, [false])
+        probe.release()
+        await delivery.value
+        await coordinator.request(context: context, startIfNeeded: false)
+        XCTAssertEqual(probe.runs, [false, false])
+        XCTAssertEqual(probe.reminders, [false, true], "The status-only flag never carries into a later request")
+    }
+
+    func test_remindersOfFoldedRequestsAreOred() async {
+        let delivery = await startParkedDelivery()
+        await coordinator.request(context: context, startIfNeeded: false)
+        let second = Task { @MainActor in
+            await self.coordinator.requestAfterHealthDelivery(context: self.context)
+        }
+        while coordinator.waitingCount == 0 { await Task.yield() }
+        probe.release()
+        await delivery.value
+        await second.value
+        XCTAssertEqual(probe.runs.count, 2, "A log and a delivery during a delivery's pass fold into one more")
+        XCTAssertEqual(probe.reminders, [false, true], "A log folded with a delivery still rewrites reminders")
+    }
 }
 
 /// Records each refresh pass and can park one until released.
 @MainActor
 private final class RefreshProbe {
     var runs: [Bool] = []
+    /// The `reminders` flag of each pass.
+    var reminders: [Bool] = []
+    /// Set by a test once a Health delivery's request returned.
+    var deliveryReturned = false
     private var gate: CheckedContinuation<Void, Never>?
 
     var isHeld: Bool { gate != nil }

@@ -91,16 +91,29 @@ final class HealthKitObserverService {
     private let logger = Logger.healthkit
     private(set) var isObserving: Bool = false
     private let skipsDataSync: Bool
+    /// Lock Screen status refreshes go through the coordinator RootView uses,
+    /// so a Health delivery never overlaps a launch, foreground or log refresh
+    /// and a burst of deliveries runs one refresh plus at most one more. Nil
+    /// when data sync is skipped and no coordinator was injected.
+    private let statusRefresh: StatusRefreshCoordinator?
 
-    /// The default initializer wires the live backend and performs data syncs.
+    /// The default initializer wires the live backend, performs data syncs and
+    /// refreshes the Lock Screen status through `StatusRefreshCoordinator.shared`.
     /// Observer-routing tests can inject a fake backend and skip the separate
-    /// HealthKit query pipeline so they remain deterministic in XCTest.
+    /// HealthKit query pipeline so they remain deterministic in XCTest; they
+    /// refresh status only through a coordinator they inject.
     init(
         backend: HKObserverBackend = LiveHKObserverBackend(),
-        skipsDataSync: Bool = false
+        skipsDataSync: Bool = false,
+        statusRefresh: StatusRefreshCoordinator? = nil
     ) {
         self.backend = backend
         self.skipsDataSync = skipsDataSync
+        if let statusRefresh {
+            self.statusRefresh = statusRefresh
+        } else {
+            self.statusRefresh = skipsDataSync ? nil : StatusRefreshCoordinator.shared
+        }
     }
 
     /// Sample types we observe with the full 7-day resync + workout import.
@@ -185,12 +198,17 @@ final class HealthKitObserverService {
     }
 
     /// Refresh the three activity totals on every delivery, including the last
-    /// update of a burst. Await persistence before acknowledging the delivery.
+    /// update of a burst. Await persistence and the status refresh before
+    /// acknowledging the delivery (the backend calls HealthKit's completion
+    /// handler when this returns).
     private func handleFastUpdate() async {
         guard let container = modelContainer else { return }
+        let context = container.mainContext
         if !skipsDataSync {
-            await HealthKitSyncService(modelContext: container.mainContext).refreshActivityToday()
-            await ActiveStatusService.refresh(context: container.mainContext, startIfNeeded: false)
+            await HealthKitSyncService(modelContext: context).refreshActivityToday()
+        }
+        await statusRefresh?.requestAfterHealthDelivery(context: context)
+        if !skipsDataSync {
             // New exercise minutes may mean a workout is under way with nothing
             // open in the app. Off unless the user turned it on in Settings.
             await WorkoutNudgeService.checkInProgress()
@@ -210,8 +228,8 @@ final class HealthKitObserverService {
             // app realizes the user trained without them opening it and starting a
             // manual timer. Deduped by HealthKit UUID, so it is safe on every fire.
             await importRecentWorkouts(modelContext: context)
-            await ActiveStatusService.refresh(context: context, startIfNeeded: false)
         }
+        await statusRefresh?.requestAfterHealthDelivery(context: container.mainContext)
         // Test hook: fire a notification so tests can assert the observer
         // path reached the sync layer without depending on SwiftData state.
         NotificationCenter.default.post(name: .healthKitObserverDidFire, object: nil)
