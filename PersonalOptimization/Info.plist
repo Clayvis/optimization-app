@@ -47,8 +47,6 @@
 	<string>Writes workouts, water intake, and logged meals (calories and macros) to Apple Health so other apps can see them.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
-	<key>NSUserNotificationUsageDescription</key>
-	<string>Sends reminders for hydration, fast transitions, and scheduled blocks.</string>
 	<key>TeamBundlePrefix</key>
 	<string>$(TEAM_BUNDLE_PREFIX)</string>
 	<key>UIApplicationSceneManifest</key>
