@@ -190,4 +190,66 @@ final class SchedulePlannerTests: XCTestCase {
         let set = SchedulePlanner.AnchorSet.from(profile: profile)
         XCTAssertEqual(set.trainingStartHHMM, "06:00")
     }
+
+    // MARK: - No school run (empty kid anchors)
+
+    func test_noSchoolRun_preKidDropBecomesHourAfterWake() throws {
+        let set = anchors(wake: "06:30", kidDrop: "", kidPickup: "")
+        XCTAssertFalse(set.hasSchoolRun)
+        let b = block(anchor: .preKidDrop, duration: 30, activity: "Breakfast", module: nil)
+        let (s, e) = try SchedulePlanner.resolve(block: b, anchors: set, stackedOffsetMinutes: 0)
+        XCTAssertEqual(s, "07:30")
+        XCTAssertEqual(e, "08:00")
+    }
+
+    func test_noSchoolRun_postKidPickupFiveHoursBeforeBed() throws {
+        let set = anchors(bedtime: "22:00", kidDrop: "", kidPickup: "")
+        let b = block(anchor: .postKidPickup, duration: 30, activity: "Family", module: nil)
+        let (s, e) = try SchedulePlanner.resolve(block: b, anchors: set, stackedOffsetMinutes: 0)
+        XCTAssertEqual(s, "17:00")
+        XCTAssertEqual(e, "17:30")
+    }
+
+    func test_noSchoolRun_eveningMidpointUsesAfternoonSlot() throws {
+        let set = anchors(bedtime: "23:00", kidDrop: "", kidPickup: "")
+        // Afternoon 18:00, bedtime 23:00 -> midpoint 20:30.
+        let b = block(anchor: .evening, duration: 30, activity: "Admin", module: nil)
+        let (s, _) = try SchedulePlanner.resolve(block: b, anchors: set, stackedOffsetMinutes: 0)
+        XCTAssertEqual(s, "20:30")
+    }
+
+    func test_halfSetSchoolRunCountsAsNone() {
+        let set = anchors(kidDrop: "09:00", kidPickup: "")
+        XCTAssertFalse(set.hasSchoolRun)
+        XCTAssertNil(set.schoolDropMinutes)
+        XCTAssertNil(set.schoolPickupMinutes)
+    }
+
+    func test_afternoonNeverBeforeAnHourAfterWake() {
+        let set = anchors(wake: "14:00", bedtime: "18:00", kidDrop: "", kidPickup: "")
+        XCTAssertEqual(set.afternoonMinutes, 15 * 60)
+    }
+
+    func test_balancedTemplateResolvesWithoutSchoolRun() throws {
+        let set = anchors(kidDrop: "", kidPickup: "")
+        let blocks = [
+            block(day: 1, anchor: .preKidDrop, duration: 30, activity: "Breakfast", module: nil),
+            block(day: 1, anchor: .postKidPickup, duration: 60, activity: "Walk", module: nil),
+            block(day: 1, anchor: .evening, duration: 30, activity: "Review", module: nil)
+        ]
+        let resolved = try SchedulePlanner.resolveAll(templateBlocks: blocks, anchors: set)
+        XCTAssertEqual(resolved.map(\.startHHMM), ["07:00", "17:00", "19:30"])
+    }
+
+    func test_parseOptionalHHMM() {
+        XCTAssertNil(SchedulePlanner.parseOptionalHHMM(""))
+        XCTAssertNil(SchedulePlanner.parseOptionalHHMM("25:00"))
+        XCTAssertNil(SchedulePlanner.parseOptionalHHMM("9"))
+        XCTAssertEqual(SchedulePlanner.parseOptionalHHMM("09:15"), 555)
+    }
+
+    func test_anchorSet_fromNewProfileHasNoSchoolRun() {
+        let set = SchedulePlanner.AnchorSet.from(profile: UserProfile(name: "New"))
+        XCTAssertFalse(set.hasSchoolRun)
+    }
 }

@@ -29,7 +29,7 @@ final class ScheduleAIService {
         var errorDescription: String? {
             switch self {
             case .missingAPIKey:
-                return "Anthropic API key is not set. Add it in Settings."
+                return "Optional: add your Anthropic API key in Settings to draft a schedule with AI. Templates and the editor work without it."
             case .decodeFailed(let e):
                 return "Couldn't parse the AI's response: \(e.localizedDescription)"
             case .validationFailedAfterRetry(let errors):

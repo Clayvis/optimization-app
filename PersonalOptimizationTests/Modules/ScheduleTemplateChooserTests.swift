@@ -57,4 +57,44 @@ final class ScheduleTemplateChooserTests: XCTestCase {
         XCTAssertEqual(ScheduleTemplate.gymFocused.displayName, "Gym focused")
         XCTAssertEqual(ScheduleTemplate.blank.displayName, "Blank slate")
     }
+
+    // MARK: - Any-user setup
+
+    func test_resetToBundledWeek_onlyForOwnerInstalls() {
+        XCTAssertTrue(ScheduleSeedGate.resetsToBundledWeek(onboardingCompleted: true, quickProfileCompleted: false),
+                      "Profiles from before quick setup keep their bundled week")
+        XCTAssertFalse(ScheduleSeedGate.resetsToBundledWeek(onboardingCompleted: true, quickProfileCompleted: true),
+                       "Quick-setup installs reset to a generic template")
+        XCTAssertFalse(ScheduleSeedGate.resetsToBundledWeek(onboardingCompleted: false, quickProfileCompleted: false))
+    }
+
+    func test_apply_balanced_withNewProfileAnchors_noSchoolRun() throws {
+        let profile = UserProfile(name: "New")
+        XCTAssertFalse(profile.hasSchoolRun)
+        try ScheduleTemplateApplier.apply(.balanced,
+                                          modelContext: context,
+                                          anchors: SchedulePlanner.AnchorSet.from(profile: profile),
+                                          bundle: ScheduleSeedTests.resourceBundle())
+        XCTAssertFalse(try context.fetch(FetchDescriptor<ScheduleBlock>()).isEmpty)
+    }
+
+    func test_anchorDraft_withoutSchoolRunSavesEmptyAnchors() {
+        let profile = UserProfile(name: "New")
+        profile.kidDropoffHHMM = "08:30"
+        profile.kidPickupHHMM = "15:00"
+        var draft = ScheduleAnchorDraft.from(profile: profile)
+        XCTAssertTrue(draft.hasSchoolRun)
+        draft.hasSchoolRun = false
+        draft.kidPickupDate = draft.kidDropDate
+        XCTAssertTrue(draft.isValid, "School-run times are ignored when there is no school run")
+        draft.writeTo(profile: profile)
+        XCTAssertEqual(profile.kidDropoffHHMM, "")
+        XCTAssertEqual(profile.kidPickupHHMM, "")
+        XCTAssertFalse(ScheduleAnchorDraft.from(profile: profile).hasSchoolRun)
+    }
+
+    func test_anchorDraft_defaultsToNoSchoolRun() {
+        XCTAssertFalse(ScheduleAnchorDraft().hasSchoolRun)
+        XCTAssertFalse(ScheduleAnchorDraft.from(profile: UserProfile(name: "New")).hasSchoolRun)
+    }
 }

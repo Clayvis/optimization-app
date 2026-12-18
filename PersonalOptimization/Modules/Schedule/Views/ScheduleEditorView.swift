@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import os
 
 /// In-app CRUD on ScheduleBlock. Custom blocks (`isCustom == true`) are preserved
 /// across re-seeds. Identity-framed copy reinforces ownership: "Your schedule. Your protocol."
@@ -7,10 +8,21 @@ struct ScheduleEditorView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\ScheduleBlock.dayOfWeek), SortDescriptor(\ScheduleBlock.startTime)])
     private var allBlocks: [ScheduleBlock]
+    @Query private var profiles: [UserProfile]
 
     @State private var editing: ScheduleBlock?
     @State private var addingForDay: Int?
     @State private var showingResetConfirm = false
+    @State private var resetError: String?
+
+    /// True only for an install set up before quick setup, the one kind of
+    /// install whose starting week was the bundled personal schedule.
+    private var resetsToBundledWeek: Bool {
+        guard let profile = profiles.first else { return false }
+        return ScheduleSeedGate.resetsToBundledWeek(
+            onboardingCompleted: profile.onboardingCompleted,
+            quickProfileCompleted: profile.metadata("quickProfile.completed", as: Bool.self) == true)
+    }
 
     var body: some View {
         List {
@@ -56,7 +68,14 @@ struct ScheduleEditorView: View {
                     Label("Reset to default", systemImage: "arrow.counterclockwise")
                 }
             } footer: {
-                Text("Removes seeded blocks and reseeds from the bundled default. Your custom blocks survive.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(resetsToBundledWeek
+                         ? "Removes seeded blocks and reseeds from the bundled default. Your custom blocks survive."
+                         : "Replaces seeded blocks with the Balanced starter week, timed to your anchors. Your custom blocks survive.")
+                    if let resetError {
+                        Text(resetError).foregroundStyle(.orange)
+                    }
+                }
             }
         }
         .navigationTitle("Schedule")
@@ -79,7 +98,9 @@ struct ScheduleEditorView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Seeded blocks will be replaced by the bundled default schedule. Blocks you added (marked custom) are preserved.")
+            Text(resetsToBundledWeek
+                 ? "Seeded blocks will be replaced by the bundled default schedule. Blocks you added (marked custom) are preserved."
+                 : "Seeded blocks will be replaced by the Balanced starter week. Blocks you added (marked custom) are preserved.")
         }
     }
 
@@ -119,7 +140,18 @@ struct ScheduleEditorView: View {
     }
 
     private func resetSeededOnly() {
-        try? ScheduleSeed.resetToDefault(modelContext: modelContext)  // MARK: try? justified - best-effort; failure logged inside the called function.
+        resetError = nil
+        do {
+            if resetsToBundledWeek {
+                try ScheduleSeed.resetToDefault(modelContext: modelContext)
+            } else {
+                let anchors = profiles.first.map { SchedulePlanner.AnchorSet.from(profile: $0) } ?? .defaultForFallback
+                try ScheduleTemplateApplier.apply(.balanced, modelContext: modelContext, anchors: anchors)
+            }
+        } catch {
+            Logger.schedule.error("Schedule reset failed: \(error.localizedDescription, privacy: .public)")
+            resetError = "Could not reset the schedule. Try again."
+        }
     }
 
     private func weekdayName(_ iso: Int) -> String {

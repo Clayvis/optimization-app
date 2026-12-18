@@ -9,6 +9,7 @@ import SwiftData
 struct ScheduleTemplateChooserView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Query private var profiles: [UserProfile]
 
     @State private var pendingChoice: ScheduleTemplate?
     @State private var showConfirmation = false
@@ -78,8 +79,11 @@ struct ScheduleTemplateChooserView: View {
     }
 
     private func apply(_ template: ScheduleTemplate) {
+        // The person's own wake, bedtime, training and learning times; the
+        // fallback set only stands in before a profile exists.
+        let anchors = profiles.first.map { SchedulePlanner.AnchorSet.from(profile: $0) } ?? .defaultForFallback
         do {
-            try ScheduleTemplateApplier.apply(template, modelContext: modelContext)
+            try ScheduleTemplateApplier.apply(template, modelContext: modelContext, anchors: anchors)
             feedback = "Applied: \(template.displayName)"
         } catch {
             feedback = "Failed: \(error.localizedDescription)"
@@ -108,7 +112,7 @@ enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .balanced:        return "Default mix: lift, basketball, swim, learning, fasting."
+        case .balanced:        return "A mix of strength, cardio, learning and fasting."
         case .gymFocused:      return "Lifts on Mon/Wed/Fri; recovery in between."
         case .languageFocused: return "Daily learning blocks; lighter training cadence."
         case .fastingFocused:  return "Built around the fasting window; minimal disruption."
@@ -188,15 +192,16 @@ enum ScheduleTemplateApplier {
 
 extension SchedulePlanner.AnchorSet {
     /// Fallback anchors used by callers that haven't collected the user's
-    /// preferences yet. Mirrors the original v1 hardcoded times so the
-    /// behavior is no worse than before the re-haul. Production code paths
+    /// preferences yet. Mirrors the original v1 hardcoded times (no school
+    /// run: the afternoon slot works out to 17:00 from the 22:00 bedtime) so
+    /// the behavior is no worse than before the re-haul. Production code paths
     /// (onboarding, settings, re-apply) should pass the live profile's
     /// anchors via `.from(profile:)` instead of relying on this.
     static let defaultForFallback = SchedulePlanner.AnchorSet(
         wakeHHMM: "06:00",
         bedtimeHHMM: "22:00",
-        kidDropHHMM: "09:00",
-        kidPickupHHMM: "17:00",
+        kidDropHHMM: "",
+        kidPickupHHMM: "",
         trainingStartHHMM: "18:00",
         learningStartHHMM: "19:00"
     )
