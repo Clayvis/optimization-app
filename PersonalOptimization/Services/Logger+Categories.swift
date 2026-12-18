@@ -12,6 +12,7 @@ extension Logger {
     static let api = Logger(subsystem: subsystem, category: "api")
     static let keychain = Logger(subsystem: subsystem, category: "keychain")
     static let persistence = Logger(subsystem: subsystem, category: "persistence")
+    static let sync = Logger(subsystem: subsystem, category: "sync")
     static let coach = Logger(subsystem: subsystem, category: "coach")
     static let wc = Logger(subsystem: subsystem, category: "wc")
 }

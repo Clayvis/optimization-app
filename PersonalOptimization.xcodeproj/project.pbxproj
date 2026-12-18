@@ -57,6 +57,12 @@
 		0FC2AB134C086DA6484170ED /* DailyGoalLiveActivityControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 915812EB1D57BF7E834BF4F3 /* DailyGoalLiveActivityControllerTests.swift */; };
 		1010CD77E02850FD282ED7A5 /* LiftSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 177EF30368767AF7EBD3F9D1 /* LiftSession.swift */; };
 		10332B686AD5D0D6BDAB4BC3 /* WatchConnectivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD10E6A03C2E680DC668FCD /* WatchConnectivityService.swift */; };
+		B399D272C227E9B550AEC1E6 /* WatchSnapshotApplier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C7CCB3D376976A3ABE47A7 /* WatchSnapshotApplier.swift */; };
+		E360C3E393BDDFD46C93FBDA /* WatchChangeApplier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F749091A033EDC8CB2D7BB3 /* WatchChangeApplier.swift */; };
+		DD210EAE9C27E736BC5CCD24 /* SnapshotBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1497913DB5621F252887FA15 /* SnapshotBuilder.swift */; };
+		5DEFE226157C146CB04381E9 /* SyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF9A1999F92568869511BF9 /* SyncState.swift */; };
+		8ACEFD118DE316861AB8ADB7 /* SyncKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317019ABA9FBFC18FEB5A51 /* SyncKeys.swift */; };
+		53DD48EB8F38BADE94A985C9 /* SyncPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5905823FD873C9D717CA89 /* SyncPayloads.swift */; };
 		108B3C450B47A1ED54943082 /* SavedMeal.swift in Sources */ = {isa = PBXBuildFile; fileRef = E101C23255DD5128BB1F00BE /* SavedMeal.swift */; };
 		112CF695517D31A1E87892F7 /* ScheduleSeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED2D23DD34DD2309E97F4747 /* ScheduleSeed.swift */; };
 		1145C0EF7B104874838C0AC8 /* DailyWorkoutProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FE88D2664433A27E8CDBC4 /* DailyWorkoutProgress.swift */; };
@@ -290,6 +296,14 @@
 		6EC342BFB167D0BE05F79464 /* WorkoutPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DDABDAA4F34D1833B0CBED3 /* WorkoutPlan.swift */; };
 		6F3798E21919A4DA4CF40418 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2980B95DAC2C5D2BF8D46211 /* ContentView.swift */; };
 		7037E8C814865D98BE6B7812 /* WatchConnectivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD10E6A03C2E680DC668FCD /* WatchConnectivityService.swift */; };
+		C527CEB8339144489D156902 /* JSONImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29B2ED03B44C2BC7563DECA8 /* JSONImportService.swift */; };
+		FC9EE51E4B8FB890BCB84887 /* JSONExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90525181D5415FCDC1A8AD83 /* JSONExportService.swift */; };
+		7DA078C97078DE13C448CF49 /* WatchSnapshotApplier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C7CCB3D376976A3ABE47A7 /* WatchSnapshotApplier.swift */; };
+		05729756F99508BFB2D38690 /* WatchChangeApplier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F749091A033EDC8CB2D7BB3 /* WatchChangeApplier.swift */; };
+		A575FEF19C73A2C18BC195AB /* SnapshotBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1497913DB5621F252887FA15 /* SnapshotBuilder.swift */; };
+		88E442C383B477A849DA915E /* SyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF9A1999F92568869511BF9 /* SyncState.swift */; };
+		B41F6781DB5B382804BACE84 /* SyncKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317019ABA9FBFC18FEB5A51 /* SyncKeys.swift */; };
+		8EC2C54B27CC1DF12901D3ED /* SyncPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5905823FD873C9D717CA89 /* SyncPayloads.swift */; };
 		70C9C1F4468BEFE08106B3A6 /* WorkoutPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DDABDAA4F34D1833B0CBED3 /* WorkoutPlan.swift */; };
 		710D7DCFCD5ED3869E8918D1 /* WatchTrainMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48EC7DDB51926CD54A29AFF6 /* WatchTrainMenuTests.swift */; };
 		7147113C2529BB7745FF6914 /* KeychainServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7838EE32258FECAA2335A612 /* KeychainServiceTests.swift */; };
@@ -466,6 +480,7 @@
 		AC105C105A803DA62232DC65 /* CoachPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D30B063C68322173BE73D76 /* CoachPrompts.swift */; };
 		AC319DC7CE785B82CB26B0E5 /* PhenoAgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C71C9A7AF70C7B57BD81300 /* PhenoAgeTests.swift */; };
 		AC591B76D74C4FB613F3B7BC /* DailyLogStoreDedupeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */; };
+		89A228AB726CE4BC9D7558FA /* SyncCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73B2B745197DD6835EFC558E /* SyncCoreTests.swift */; };
 		AC61B37DA22A6624EFCAAC91 /* HydrationWatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476F48D9D87CCC605C712ABE /* HydrationWatchView.swift */; };
 		ACA572767664C7DF00AC2761 /* QuickLogIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3DE72E68A979B73C9CAB33E /* QuickLogIntents.swift */; };
 		ACB9D8131008131C02B44868 /* ScheduleValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F885F8A95056A831CDE7B512 /* ScheduleValidator.swift */; };
@@ -1114,6 +1129,7 @@
 		A6058F6507E7DA50EAA67D82 /* WorkoutNudgePlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutNudgePlanTests.swift; sourceTree = "<group>"; };
 		C0C275068EB991EE7F2A58B5 /* ImplementationIntentionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImplementationIntentionsView.swift; sourceTree = "<group>"; };
 		C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLogStoreDedupeTests.swift; sourceTree = "<group>"; };
+		73B2B745197DD6835EFC558E /* SyncCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoreTests.swift; sourceTree = "<group>"; };
 		C3417029E301F6F5A5E07DCB /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		C3F31266DF504D0F540B369D /* ScheduleBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleBlock.swift; sourceTree = "<group>"; };
 		C48F4695A6BBE5F3E70C2B89 /* ScheduleTemplateChooserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTemplateChooserTests.swift; sourceTree = "<group>"; };
@@ -1210,6 +1226,12 @@
 		ED2D23DD34DD2309E97F4747 /* ScheduleSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleSeed.swift; sourceTree = "<group>"; };
 		ED7470D9C54626DCDFF25C9B /* ProtocolGoalSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolGoalSnapshot.swift; sourceTree = "<group>"; };
 		EDD10E6A03C2E680DC668FCD /* WatchConnectivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectivityService.swift; sourceTree = "<group>"; };
+		B3C7CCB3D376976A3ABE47A7 /* WatchSnapshotApplier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSnapshotApplier.swift; sourceTree = "<group>"; };
+		5F749091A033EDC8CB2D7BB3 /* WatchChangeApplier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChangeApplier.swift; sourceTree = "<group>"; };
+		1497913DB5621F252887FA15 /* SnapshotBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotBuilder.swift; sourceTree = "<group>"; };
+		2FF9A1999F92568869511BF9 /* SyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncState.swift; sourceTree = "<group>"; };
+		D317019ABA9FBFC18FEB5A51 /* SyncKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncKeys.swift; sourceTree = "<group>"; };
+		EF5905823FD873C9D717CA89 /* SyncPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncPayloads.swift; sourceTree = "<group>"; };
 		EE3B375BE82E1D175DD2CAD0 /* BiomarkerParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiomarkerParserTests.swift; sourceTree = "<group>"; };
 		EFE07D74DECEAE97388D869D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		F233B018660E5EECB49C281C /* NutritionDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionDayView.swift; sourceTree = "<group>"; };
@@ -1836,6 +1858,7 @@
 				01656BFA87794300FCEE371F /* AIConsentGateTests.swift */,
 				AFC968E36E24AFF44D49F5FD /* ClaudeAPIClientRetryTests.swift */,
 				C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */,
+				73B2B745197DD6835EFC558E /* SyncCoreTests.swift */,
 				BE63CB8083365B8B8BD6AEEB /* HabitReminderPlanTests.swift */,
 				A6058F6507E7DA50EAA67D82 /* WorkoutNudgePlanTests.swift */,
 				6661476503868300A642FD25 /* HealthKitObserverServiceTests.swift */,
@@ -1899,6 +1922,12 @@
 				A8FEC052CD852E3744F42807 /* TokenBudgetService.swift */,
 				0412E4614AB05A94BDCA6C6C /* UserCalendar.swift */,
 				EDD10E6A03C2E680DC668FCD /* WatchConnectivityService.swift */,
+				B3C7CCB3D376976A3ABE47A7 /* WatchSnapshotApplier.swift */,
+				5F749091A033EDC8CB2D7BB3 /* WatchChangeApplier.swift */,
+				1497913DB5621F252887FA15 /* SnapshotBuilder.swift */,
+				2FF9A1999F92568869511BF9 /* SyncState.swift */,
+				D317019ABA9FBFC18FEB5A51 /* SyncKeys.swift */,
+				EF5905823FD873C9D717CA89 /* SyncPayloads.swift */,
 				710F0B5AF0B8A8B5560990F3 /* WorkoutImportService.swift */,
 				5AB177432CC2683F231064CA /* WorkoutPresenceService.swift */,
 			);
@@ -2480,6 +2509,7 @@
 				A31708A5B8103B3B6C6276EC /* DSTBoundaryTests.swift in Sources */,
 				0FC2AB134C086DA6484170ED /* DailyGoalLiveActivityControllerTests.swift in Sources */,
 				AC591B76D74C4FB613F3B7BC /* DailyLogStoreDedupeTests.swift in Sources */,
+				89A228AB726CE4BC9D7558FA /* SyncCoreTests.swift in Sources */,
 				E2AAE3114A5543E6B0032622 /* DailyQuoteServiceTests.swift in Sources */,
 				8B347EA451C4CDD42BDCA11C /* DailySummaryServiceTests.swift in Sources */,
 				26482BCE11033E9B5DC96A87 /* DailyWorkoutProgressTests.swift in Sources */,
@@ -2854,6 +2884,12 @@
 				5EE0A0E6249303771463179B /* UserPersona.swift in Sources */,
 				0C496AA97A7A343CB905C178 /* UserProfile.swift in Sources */,
 				10332B686AD5D0D6BDAB4BC3 /* WatchConnectivityService.swift in Sources */,
+				B399D272C227E9B550AEC1E6 /* WatchSnapshotApplier.swift in Sources */,
+				E360C3E393BDDFD46C93FBDA /* WatchChangeApplier.swift in Sources */,
+				DD210EAE9C27E736BC5CCD24 /* SnapshotBuilder.swift in Sources */,
+				5DEFE226157C146CB04381E9 /* SyncState.swift in Sources */,
+				8ACEFD118DE316861AB8ADB7 /* SyncKeys.swift in Sources */,
+				53DD48EB8F38BADE94A985C9 /* SyncPayloads.swift in Sources */,
 				0B826B85F25D5D3C88245282 /* WatchSetEntry.swift in Sources */,
 				8765FB14B46D8128A050C31E /* WatchTrainMenu.swift in Sources */,
 				E3671262DF547F8B71F77E6B /* WearableEntry.swift in Sources */,
@@ -3122,6 +3158,14 @@
 				AB969C804B20974D57997D7F /* WatchAppDelegate.swift in Sources */,
 				A31E23BA540E20994DD0E9A8 /* WatchComplications.swift in Sources */,
 				7037E8C814865D98BE6B7812 /* WatchConnectivityService.swift in Sources */,
+				C527CEB8339144489D156902 /* JSONImportService.swift in Sources */,
+				FC9EE51E4B8FB890BCB84887 /* JSONExportService.swift in Sources */,
+				7DA078C97078DE13C448CF49 /* WatchSnapshotApplier.swift in Sources */,
+				05729756F99508BFB2D38690 /* WatchChangeApplier.swift in Sources */,
+				A575FEF19C73A2C18BC195AB /* SnapshotBuilder.swift in Sources */,
+				88E442C383B477A849DA915E /* SyncState.swift in Sources */,
+				B41F6781DB5B382804BACE84 /* SyncKeys.swift in Sources */,
+				8EC2C54B27CC1DF12901D3ED /* SyncPayloads.swift in Sources */,
 				9AF80D3C992DA6998BE92C34 /* WatchHealthAuthorization.swift in Sources */,
 				4BEC83706EB801164CA2A9B2 /* WatchScheduleSeeder.swift in Sources */,
 				0BAE3E76AD4E93D6812A13E1 /* WatchSetEntry.swift in Sources */,
