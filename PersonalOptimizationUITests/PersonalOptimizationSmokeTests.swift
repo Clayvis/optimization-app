@@ -761,17 +761,28 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             let keyboard = app.keyboards.firstMatch
             return keyboard.exists && element.frame.midY > keyboard.frame.minY - 8
         }
-        // Short-circuit order matters: frame and isHittable need an existing element.
+        // A lazy form can list a row that is not laid out yet: it exists, but
+        // its frame is empty or off the window. Asking isHittable then records
+        // "Failed to determine hittability" as a test failure instead of
+        // returning false, so check the frame first and scroll until it is real.
+        func laidOut() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return !frame.isEmpty && frame.minX.isFinite && frame.minY.isFinite
+                && app.frame.intersects(frame)
+        }
+        // Short-circuit order matters: frame and isHittable need a laid-out element.
         // A plain exists check: a failed waitForExistence also captures three
         // full UI snapshots for its debug description, and those piled up until
         // a snapshot timed out on the Duo.
         _ = element.waitForExistence(timeout: 2)
-        for _ in 0..<10 where !element.exists || !element.isHittable || covered() {
+        for _ in 0..<10 where !laidOut() || !element.isHittable || covered() {
             let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
             dragForm(from: 0.45, to: 0.25, besides: element.exists ? element : focused, in: app)
         }
         XCTAssertTrue(element.exists, "Control exists")
-        XCTAssertTrue(element.isHittable && !covered(), "Control is clear of the keyboard")
+        XCTAssertTrue(laidOut(), "Control is laid out on screen")
+        XCTAssertTrue(laidOut() && element.isHittable && !covered(), "Control is clear of the keyboard")
         element.tap()
     }
 
