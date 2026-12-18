@@ -280,7 +280,8 @@ final class LiftService {
     /// `planSessionIDs`, see `planSessionIDs(modelContext:)`), or a Repeat's
     /// 10-15 trained at 10 reps or more, is a choice that
     /// `addCustomExercise` copies forward; a row from before SchemaV12, or
-    /// one restored from JSON, that holds 10-15 but was trained below it
+    /// one restored from a JSON backup written before 2026-12-17 (no
+    /// `isCustom`), that holds 10-15 but was trained below it
     /// (4 x 5) is not. Sets are read only for rows not added by name and
     /// not from a plan that hold the default, the only rows whose top set
     /// decides.

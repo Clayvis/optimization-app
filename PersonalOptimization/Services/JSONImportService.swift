@@ -43,6 +43,7 @@ enum JSONImportService {
                 try modelContext.delete(model: SavedMealItem.self)
                 try modelContext.delete(model: SavedMeal.self)
             }
+            try wipeCoveragePassTypes(present: payload, modelContext: modelContext)
             try wipe(modelContext: modelContext)
             try insertAll(from: payload, into: modelContext)
             try modelContext.save()
@@ -82,6 +83,32 @@ enum JSONImportService {
         try modelContext.delete(model: WeeklyProgram.self)
     }
 
+    /// The 2026-12-17 coverage pass types. Each is replaced only when the
+    /// backup carries its key, so an older backup leaves current rows alone
+    /// (same rule as InBody scans, saved meals and effort records).
+    private static func wipeCoveragePassTypes(present p: ExportPayload, modelContext: ModelContext) throws {
+        if p.streakCounters != nil { try modelContext.delete(model: StreakCounter.self) }
+        if p.workoutEvents != nil { try modelContext.delete(model: WorkoutEvent.self) }
+        if p.completionHistory != nil { try modelContext.delete(model: CompletionHistory.self) }
+        if p.freezeApplications != nil { try modelContext.delete(model: FreezeApplication.self) }
+        if p.hydrationEntries != nil { try modelContext.delete(model: HydrationEntry.self) }
+        if p.coachInsights != nil { try modelContext.delete(model: CoachInsight.self) }
+        if p.customActivityTemplates != nil { try modelContext.delete(model: CustomActivityTemplate.self) }
+        if p.customActivitySessions != nil { try modelContext.delete(model: CustomActivitySession.self) }
+        if p.implementationIntentions != nil { try modelContext.delete(model: ImplementationIntention.self) }
+        if p.weeklyReflections != nil { try modelContext.delete(model: WeeklyReflection.self) }
+        if p.coachMemories != nil { try modelContext.delete(model: CoachMemory.self) }
+        if p.lapseEvents != nil { try modelContext.delete(model: LapseEvent.self) }
+        if p.milestoneUnlocks != nil { try modelContext.delete(model: MilestoneUnlock.self) }
+        if p.achievements != nil { try modelContext.delete(model: Achievement.self) }
+        if p.userPersonas != nil { try modelContext.delete(model: UserPersona.self) }
+        if p.scheduleGenerationRuns != nil { try modelContext.delete(model: ScheduleGenerationRun.self) }
+        if p.tokenUsageEntries != nil { try modelContext.delete(model: TokenUsageEntry.self) }
+        if p.foodItems != nil { try modelContext.delete(model: FoodItem.self) }
+        if p.foodEntries != nil { try modelContext.delete(model: FoodEntry.self) }
+        if p.nutritionTargets != nil { try modelContext.delete(model: NutritionTargets.self) }
+    }
+
     private static func insertAll(from payload: ExportPayload, into ctx: ModelContext) throws {
         for value in payload.inBodyScans ?? [] { ctx.insert(InBodyScan(values: value)) }
         for meal in payload.savedNutritionMeals ?? [] { ctx.insert(meal.model()) }
@@ -106,6 +133,30 @@ enum JSONImportService {
         for dto in payload.prescribedWorkouts ?? [] { ctx.insert(makePrescribedWorkout(from: dto)) }
         for dto in payload.scheduleSuggestions ?? [] { ctx.insert(makeScheduleSuggestion(from: dto)) }
         for dto in payload.weeklyPrograms ?? [] { ctx.insert(makeWeeklyProgram(from: dto)) }
+        insertCoveragePassRows(from: payload, into: ctx)
+    }
+
+    private static func insertCoveragePassRows(from p: ExportPayload, into ctx: ModelContext) {
+        for dto in p.streakCounters ?? [] { ctx.insert(makeStreakCounter(from: dto)) }
+        for dto in p.workoutEvents ?? [] { ctx.insert(makeWorkoutEvent(from: dto)) }
+        for dto in p.completionHistory ?? [] { ctx.insert(makeCompletionHistory(from: dto)) }
+        for dto in p.freezeApplications ?? [] { ctx.insert(makeFreezeApplication(from: dto)) }
+        for dto in p.hydrationEntries ?? [] { ctx.insert(makeHydrationEntry(from: dto)) }
+        for dto in p.coachInsights ?? [] { ctx.insert(makeCoachInsight(from: dto)) }
+        for dto in p.customActivityTemplates ?? [] { ctx.insert(makeCustomActivityTemplate(from: dto)) }
+        for dto in p.customActivitySessions ?? [] { ctx.insert(makeCustomActivitySession(from: dto)) }
+        for dto in p.implementationIntentions ?? [] { ctx.insert(makeImplementationIntention(from: dto)) }
+        for dto in p.weeklyReflections ?? [] { ctx.insert(makeWeeklyReflection(from: dto)) }
+        for dto in p.coachMemories ?? [] { ctx.insert(makeCoachMemory(from: dto)) }
+        for dto in p.lapseEvents ?? [] { ctx.insert(makeLapseEvent(from: dto)) }
+        for dto in p.milestoneUnlocks ?? [] { ctx.insert(makeMilestoneUnlock(from: dto)) }
+        for dto in p.achievements ?? [] { ctx.insert(makeAchievement(from: dto)) }
+        for dto in p.userPersonas ?? [] { ctx.insert(makeUserPersona(from: dto)) }
+        for dto in p.scheduleGenerationRuns ?? [] { ctx.insert(makeScheduleGenerationRun(from: dto)) }
+        for dto in p.tokenUsageEntries ?? [] { ctx.insert(makeTokenUsageEntry(from: dto)) }
+        for dto in p.foodItems ?? [] { ctx.insert(makeFoodItem(from: dto)) }
+        for dto in p.foodEntries ?? [] { ctx.insert(makeFoodEntry(from: dto)) }
+        for dto in p.nutritionTargets ?? [] { ctx.insert(makeNutritionTargets(from: dto)) }
     }
 
     // MARK: - DTO -> Model factories
@@ -132,7 +183,310 @@ enum JSONImportService {
         if let v = d.restrictionsCSV { p.restrictionsCSV = v }
         // Absent in older backups; the profile then keeps its empty blob.
         if let v = d.metadataBlob { p.metadataBlob = v }
+        // 2026-12-17 coverage pass. Optional model fields take the backup's
+        // value (absent means nil, the fresh profile's value anyway);
+        // non-optional ones keep the model default when the key is absent.
+        p.sickDayActiveUntil = d.sickDayActiveUntil
+        p.travelModeActiveUntil = d.travelModeActiveUntil
+        if let v = d.motivationStyle { p.motivationStyle = v }
+        p.customStylePrompt = d.customStylePrompt
+        if let v = d.achillesCheckInEnabled { p.achillesCheckInEnabled = v }
+        if let v = d.aiQuotesEnabled { p.aiQuotesEnabled = v }
+        if let v = d.onboardingCompleted { p.onboardingCompleted = v }
+        if let v = d.hydrationQuickPicksOzCSV { p.hydrationQuickPicksOzCSV = v }
+        p.partnerPairingCode = d.partnerPairingCode
+        p.partnerPairingCodeExpiresAt = d.partnerPairingCodeExpiresAt
+        p.partnerRecordID = d.partnerRecordID
+        p.partnerLinkedAt = d.partnerLinkedAt
+        if let v = d.partnerOptedIntoSharing { p.partnerOptedIntoSharing = v }
+        p.lastRecoveryOverrideAt = d.lastRecoveryOverrideAt
+        if let v = d.recoveryOverrideCountThisMonth { p.recoveryOverrideCountThisMonth = v }
+        if let v = d.anchorEventsCSV { p.anchorEventsCSV = v }
+        p.lastGeneratedAt = d.lastGeneratedAt
+        p.lastIntakeJSON = d.lastIntakeJSON
+        if let v = d.optimizationFocusesCSV { p.optimizationFocusesCSV = v }
+        p.lastFocusPromptAt = d.lastFocusPromptAt
+        if let v = d.travelModeFollowsDevice { p.travelModeFollowsDevice = v }
+        if let v = d.sleepWindowStartHHMM { p.sleepWindowStartHHMM = v }
+        if let v = d.sleepWindowEndHHMM { p.sleepWindowEndHHMM = v }
+        if let v = d.dailyTokenBudget { p.dailyTokenBudget = v }
+        if let v = d.apiKeyICloudSync { p.apiKeyICloudSync = v }
+        if let v = d.wakeHHMM { p.wakeHHMM = v }
+        if let v = d.bedtimeHHMM { p.bedtimeHHMM = v }
+        if let v = d.kidDropoffHHMM { p.kidDropoffHHMM = v }
+        if let v = d.kidPickupHHMM { p.kidPickupHHMM = v }
+        if let v = d.trainingWindowStartHHMM { p.trainingWindowStartHHMM = v }
+        if let v = d.trainingWindowEndHHMM { p.trainingWindowEndHHMM = v }
+        if let v = d.preferredTrainingTimeOfDayRaw { p.preferredTrainingTimeOfDayRaw = v }
+        if let v = d.learningWindowStartHHMM { p.learningWindowStartHHMM = v }
+        if let v = d.learningWindowEndHHMM { p.learningWindowEndHHMM = v }
         return p
+    }
+
+    // MARK: - Coverage pass factories (2026-12-17)
+    //
+    // Raw strings are written back as exported, so a value this build does not
+    // know (written by a newer build) survives a restore instead of collapsing
+    // to the enum's fallback. Timestamps that a model init stamps with Date()
+    // are overwritten with the exported value.
+
+    private static func makeStreakCounter(from d: StreakCounterDTO) -> StreakCounter {
+        let c = StreakCounter(domain: StreakDomain(rawValue: d.domain) ?? .workout)
+        c.domain = d.domain
+        c.currentStreak = d.currentStreak
+        c.longestStreak = d.longestStreak
+        c.lastCompletedDate = d.lastCompletedDate
+        c.freezesAvailable = d.freezesAvailable
+        c.freezesUsedThisMonth = d.freezesUsedThisMonth
+        c.freezeMonthAnchor = d.freezeMonthAnchor
+        return c
+    }
+
+    private static func makeWorkoutEvent(from d: WorkoutEventDTO) -> WorkoutEvent {
+        let e = WorkoutEvent(
+            date: d.date,
+            completed: d.completed,
+            source: WorkoutEventSource(rawValue: d.source) ?? .lift,
+            sourceID: d.sourceID,
+            hkWorkoutUUID: d.hkWorkoutUUID
+        )
+        e.source = d.source
+        return e
+    }
+
+    private static func makeCompletionHistory(from d: CompletionHistoryDTO) -> CompletionHistory {
+        let h = CompletionHistory(domain: StreakDomain(rawValue: d.domain) ?? .workout, timestamp: d.timestamp)
+        h.domain = d.domain
+        return h
+    }
+
+    private static func makeFreezeApplication(from d: FreezeApplicationDTO) -> FreezeApplication {
+        let f = FreezeApplication(domain: StreakDomain(rawValue: d.domain) ?? .workout, date: d.date)
+        f.domain = d.domain
+        return f
+    }
+
+    private static func makeHydrationEntry(from d: HydrationEntryDTO) -> HydrationEntry {
+        let h = HydrationEntry(date: d.date, amountOz: d.amountOz, note: d.note)
+        h.beverageTypeRaw = d.beverageTypeRaw
+        return h
+    }
+
+    private static func makeCoachInsight(from d: CoachInsightDTO) -> CoachInsight {
+        let i = CoachInsight(
+            generatedAt: d.generatedAt,
+            insightText: d.insightText,
+            contextSummary: d.contextSummary,
+            tokenUsage: d.tokenUsage,
+            refreshCount: d.refreshCount
+        )
+        i.userInteractionRaw = d.userInteractionRaw
+        return i
+    }
+
+    private static func makeCustomActivityTemplate(from d: CustomActivityTemplateDTO) -> CustomActivityTemplate {
+        let t = CustomActivityTemplate(
+            name: d.name,
+            systemImageName: d.systemImageName,
+            defaultDurationMinutes: d.defaultDurationMinutes,
+            trackDistance: d.trackDistance,
+            notes: d.notes
+        )
+        t.createdAt = d.createdAt
+        t.archived = d.archived
+        return t
+    }
+
+    private static func makeCustomActivitySession(from d: CustomActivitySessionDTO) -> CustomActivitySession {
+        let s = CustomActivitySession(
+            date: d.date,
+            templateName: d.templateName,
+            durationMinutes: d.durationMinutes,
+            distanceMeters: d.distanceMeters,
+            intensity: d.intensity,
+            notes: d.notes
+        )
+        s.avgHR = d.avgHR
+        s.caloriesKcal = d.caloriesKcal
+        s.templateID = d.templateID
+        return s
+    }
+
+    private static func makeImplementationIntention(from d: ImplementationIntentionDTO) -> ImplementationIntention {
+        let i = ImplementationIntention(
+            trigger: d.trigger,
+            triggerType: TriggerType(rawValue: d.triggerTypeRaw) ?? .afterEvent,
+            action: d.action,
+            triggerTimeMinutes: d.triggerTimeMinutes
+        )
+        i.triggerTypeRaw = d.triggerTypeRaw
+        i.scheduleBlockUUIDString = d.scheduleBlockUUIDString
+        i.createdAt = d.createdAt
+        i.lastCompletedAt = d.lastCompletedAt
+        i.active = d.active
+        return i
+    }
+
+    private static func makeWeeklyReflection(from d: WeeklyReflectionDTO) -> WeeklyReflection {
+        WeeklyReflection(
+            weekStartDate: d.weekStartDate,
+            generatedAt: d.generatedAt,
+            adherencePercent: d.adherencePercent,
+            bestDomain: d.bestDomain,
+            weakestDomain: d.weakestDomain,
+            bestDayOfWeek: d.bestDayOfWeek,
+            workoutCount: d.workoutCount,
+            hydrationDaysMet: d.hydrationDaysMet,
+            fastingDaysCompleted: d.fastingDaysCompleted,
+            learningMinutesTotal: d.learningMinutesTotal,
+            dominantMascotState: d.dominantMascotState,
+            coachMessage: d.coachMessage,
+            userNote: d.userNote
+        )
+    }
+
+    /// The init clamps importance to 1...5, the range every stored row
+    /// already holds.
+    private static func makeCoachMemory(from d: CoachMemoryDTO) -> CoachMemory {
+        let m = CoachMemory(key: d.key, value: d.value, importance: d.importance, expiresAt: d.expiresAt)
+        m.createdAt = d.createdAt
+        return m
+    }
+
+    private static func makeLapseEvent(from d: LapseEventDTO) -> LapseEvent {
+        let e = LapseEvent(
+            startedAt: d.startedAt,
+            detectedAt: d.detectedAt,
+            severity: LapseSeverity(rawValue: d.severityRaw) ?? .soft
+        )
+        e.severityRaw = d.severityRaw
+        e.resolvedAt = d.resolvedAt
+        e.welcomeBackShown = d.welcomeBackShown
+        return e
+    }
+
+    private static func makeMilestoneUnlock(from d: MilestoneUnlockDTO) -> MilestoneUnlock {
+        let m = MilestoneUnlock(
+            identifier: d.identifier,
+            milestoneType: MilestoneType(rawValue: d.milestoneTypeRaw) ?? .streakDays,
+            unlockedAt: d.unlockedAt
+        )
+        m.milestoneTypeRaw = d.milestoneTypeRaw
+        m.celebrationShown = d.celebrationShown
+        return m
+    }
+
+    private static func makeAchievement(from d: AchievementDTO) -> Achievement {
+        let a = Achievement(identifier: d.identifier, unlockedAt: d.unlockedAt)
+        a.celebrationShown = d.celebrationShown
+        return a
+    }
+
+    private static func makeUserPersona(from d: UserPersonaDTO) -> UserPersona {
+        let p = UserPersona()
+        p.motivationDriverRaw = d.motivationDriverRaw
+        p.communicationStyleRaw = d.communicationStyleRaw
+        p.accountabilityPreferenceRaw = d.accountabilityPreferenceRaw
+        p.failureResponseRaw = d.failureResponseRaw
+        p.recoverySensitivityRaw = d.recoverySensitivityRaw
+        p.peakAlertnessRaw = d.peakAlertnessRaw
+        p.decisionStyleRaw = d.decisionStyleRaw
+        p.identityAnchorsCSV = d.identityAnchorsCSV
+        p.historicalAttemptsCSV = d.historicalAttemptsCSV
+        p.goodWeekDescription = d.goodWeekDescription
+        p.idealCoachLine = d.idealCoachLine
+        p.confidence = d.confidence
+        p.lastQuestionAskedAt = d.lastQuestionAskedAt
+        p.answeredQuestionKeysCSV = d.answeredQuestionKeysCSV
+        return p
+    }
+
+    private static func makeScheduleGenerationRun(from d: ScheduleGenerationRunDTO) -> ScheduleGenerationRun {
+        let r = ScheduleGenerationRun(
+            generatedAt: d.generatedAt,
+            modelUsed: d.modelUsed,
+            intakeJSON: d.intakeJSON,
+            proposalJSON: d.proposalJSON,
+            tokenUsage: d.tokenUsage,
+            costEstimateCents: d.costEstimateCents
+        )
+        r.statusRaw = d.statusRaw
+        return r
+    }
+
+    private static func makeTokenUsageEntry(from d: TokenUsageEntryDTO) -> TokenUsageEntry {
+        TokenUsageEntry(
+            date: d.date,
+            inputTokens: d.inputTokens,
+            outputTokens: d.outputTokens,
+            callCount: d.callCount,
+            lastCallAt: d.lastCallAt
+        )
+    }
+
+    private static func makeFoodItem(from d: FoodItemDTO) -> FoodItem {
+        let f = FoodItem(
+            name: d.name,
+            brand: d.brand,
+            barcode: d.barcode,
+            externalID: d.externalID,
+            servingSize: d.servingSize,
+            servingUnit: d.servingUnit,
+            servingsPerContainer: d.servingsPerContainer,
+            calories: d.calories,
+            protein: d.protein,
+            carbs: d.carbs,
+            fat: d.fat,
+            fiber: d.fiber,
+            sugar: d.sugar,
+            createdAt: d.createdAt
+        )
+        f.id = d.id
+        f.source = d.source
+        f.isFavorite = d.isFavorite
+        f.lastUsed = d.lastUsed
+        f.useCount = d.useCount
+        return f
+    }
+
+    /// FoodEntry's only init copies a snapshot from a FoodItem. An uninserted
+    /// FoodItem carries the exported snapshot in (same adapter approach as
+    /// NutritionPortion.foodSnapshot); it is never inserted, so no catalog row
+    /// appears. Every field is then set from the backup.
+    private static func makeFoodEntry(from d: FoodEntryDTO) -> FoodEntry {
+        let snapshot = FoodItem(
+            name: d.name, brand: d.brand, servingSize: d.servingSize, servingUnit: d.servingUnit,
+            calories: d.calories, protein: d.protein, carbs: d.carbs, fat: d.fat,
+            fiber: d.fiber, sugar: d.sugar
+        )
+        let e = FoodEntry(
+            date: d.date,
+            loggedAt: d.loggedAt,
+            meal: MealSlot(rawValue: d.meal) ?? .snack,
+            food: snapshot,
+            servings: d.servings
+        )
+        e.id = d.id
+        e.meal = d.meal
+        e.foodID = d.foodID
+        e.healthKitSampleIDsCSV = d.healthKitSampleIDsCSV
+        e.healthKitSyncedAt = d.healthKitSyncedAt
+        return e
+    }
+
+    private static func makeNutritionTargets(from d: NutritionTargetsDTO) -> NutritionTargets {
+        let t = NutritionTargets(
+            effectiveFrom: d.effectiveFrom,
+            values: NutritionTargetValues(calories: d.calories,
+                                          proteinGrams: d.proteinGrams,
+                                          carbsGrams: d.carbsGrams,
+                                          fatGrams: d.fatGrams,
+                                          eatBackExerciseCalories: d.eatBackExerciseCalories,
+                                          exerciseEatBackPercent: d.exerciseEatBackPercent),
+            createdAt: d.createdAt
+        )
+        t.id = d.id
+        return t
     }
 
     // MARK: - SchemaV14 factories
@@ -212,6 +566,7 @@ enum JSONImportService {
         )
         pw.statusRaw = d.statusRaw
         pw.sessionUUIDString = d.sessionUUIDString
+        if let v = d.creativeTitle { pw.creativeTitle = v }
         return pw
     }
 
@@ -251,6 +606,9 @@ enum JSONImportService {
         )
         b.isOverride = d.isOverride
         b.overrideDate = d.overrideDate
+        if let v = d.isCustom { b.isCustom = v }
+        b.anchorEvent = d.anchorEvent
+        b.anchorOffsetMinutes = d.anchorOffsetMinutes
         return b
     }
 
@@ -272,6 +630,31 @@ enum JSONImportService {
         l.hrvRmssd = d.hrvRmssd
         l.weightLbs = d.weightLbs
         l.notes = d.notes
+        // 2026-12-17 coverage pass. Absent in older backups: nil (or 0 for
+        // musicMinutes), which is what a fresh row holds.
+        if let v = d.musicMinutes { l.musicMinutes = v }
+        l.respiratoryRate = d.respiratoryRate
+        l.oxygenSaturationPercent = d.oxygenSaturationPercent
+        l.bodyFatPercentage = d.bodyFatPercentage
+        l.leanBodyMassLbs = d.leanBodyMassLbs
+        l.heartRateRecovery1minBpm = d.heartRateRecovery1minBpm
+        l.appleExerciseMinutes = d.appleExerciseMinutes
+        l.appleStandHours = d.appleStandHours
+        l.distanceMeters = d.distanceMeters
+        l.environmentalAudioDb = d.environmentalAudioDb
+        l.wristTemperatureCelsius = d.wristTemperatureCelsius
+        l.mindfulMinutes = d.mindfulMinutes
+        l.dietaryKcal = d.dietaryKcal
+        l.dietaryProteinG = d.dietaryProteinG
+        l.dietaryCarbsG = d.dietaryCarbsG
+        l.dietaryFatG = d.dietaryFatG
+        l.caffeineMg = d.caffeineMg
+        l.timeInDaylightMinutes = d.timeInDaylightMinutes
+        l.stepCount = d.stepCount
+        l.activeEnergyBurnedKcal = d.activeEnergyBurnedKcal
+        l.healthKitSyncedAt = d.healthKitSyncedAt
+        l.metadataBlob = d.metadataBlob
+        l.supersededAt = d.supersededAt
         return l
     }
 
@@ -284,7 +667,7 @@ enum JSONImportService {
         session.notes = d.notes
         var exercises: [LiftExercise] = []
         for ed in d.exercises {
-            let e = LiftExercise(name: ed.name, orderIndex: ed.orderIndex)
+            let e = LiftExercise(name: ed.name, orderIndex: ed.orderIndex, isCustom: ed.isCustom ?? false)
             e.rpe = ed.rpe
             e.progressionSets = ed.progressionSets ?? 3
             e.progressionLowerReps = ed.progressionLowerReps ?? 10
@@ -321,6 +704,7 @@ enum JSONImportService {
         s.durationMinutes = d.durationMinutes
         s.avgHR = d.avgHR
         s.location = d.location
+        if let v = d.waterTypeRaw { s.waterTypeRaw = v }
         return s
     }
 

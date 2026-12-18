@@ -77,7 +77,8 @@ final class DailyLogStore {
     ///
     /// `resolvingRowsWithoutID` false (the watch) leaves a day alone when its
     /// canonical row would be picked by fetch order: rows from before row IDs
-    /// (or from a JSON restore) have none, and each device fetches its own
+    /// (or restored from a JSON backup written before 2026-12-17, which did
+    /// not carry DailyLog.metadataBlob) have none, and each device fetches its own
     /// row first, so two devices would keep different rows and supersede
     /// each other's. Only the phone merges such days; the watch receives the
     /// result through CloudKit.
