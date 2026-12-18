@@ -108,4 +108,32 @@ final class HealthKitObserverServiceTests: XCTestCase {
         await fulfillment(of: [notification], timeout: 3)
     }
 
+    /// Both delivery paths refresh the Lock Screen through the shared kind of
+    /// coordinator (status only, never starting the activity), and the handler
+    /// that HealthKit's completion waits on returns only after that pass ran.
+    func test_observerFires_refreshStatusThroughCoordinatorBeforeReturning() async throws {
+        let fake = FakeHKObserverBackend()
+        let passes = StatusPassLog()
+        let coordinator = StatusRefreshCoordinator { _, startIfNeeded, reminders in
+            passes.starts.append(startIfNeeded)
+            passes.reminders.append(reminders)
+        }
+        let service = HealthKitObserverService(backend: fake, skipsDataSync: true, statusRefresh: coordinator)
+        let container = try InMemoryContainer.make()
+        await service.startObserving(modelContainer: container)
+
+        await fake.fireObserverAndWait(for: HKQuantityType(.restingHeartRate))
+        XCTAssertEqual(passes.starts, [false], "The heavy path refreshed status before its handler returned")
+        await fake.fireObserverAndWait(for: HKQuantityType(.activeEnergyBurned))
+        XCTAssertEqual(passes.starts, [false, false], "The fast path refreshed status before its handler returned")
+        XCTAssertEqual(passes.reminders, [false, false], "Health deliveries leave habit reminders alone")
+    }
+
+}
+
+/// Records the passes an injected StatusRefreshCoordinator ran.
+@MainActor
+private final class StatusPassLog {
+    var starts: [Bool] = []
+    var reminders: [Bool] = []
 }

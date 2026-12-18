@@ -111,58 +111,123 @@ enum ActiveStatusService {
 }
 
 /// Coalesces Lock Screen and reminder refreshes. Launch, foreground, a
-/// confirmed log and a recompute can all ask within the same moment (a water
-/// log alone posts more than one notification), and each used to run its own
-/// refresh in its own Task, so Live Activity updates and pending reminder
-/// rewrites could interleave. Here one refresh runs at a time; a request that
-/// arrives while one is running marks the coordinator dirty, and exactly one
-/// more refresh runs afterwards. `startIfNeeded` from every request folded
-/// into that next run is OR-ed, so a foreground request is never lost to a
-/// concurrent log.
+/// confirmed log, a recompute and HealthKit observer deliveries can all ask
+/// within the same moment (a water log alone posts more than one
+/// notification), and each used to run its own refresh in its own Task, so
+/// Live Activity updates and pending reminder rewrites could interleave. Here
+/// one refresh runs at a time; a request that arrives while one is running
+/// marks the coordinator dirty, and exactly one more refresh runs afterwards.
+/// `startIfNeeded` and `reminders` from every request folded into that next
+/// run are OR-ed, so a foreground request is never lost to a concurrent log
+/// or Health delivery.
 @MainActor
 final class StatusRefreshCoordinator {
-    /// One refresh pass. Receives the model context of the latest request
-    /// and whether the Live Activity may be started.
-    typealias Refresh = @MainActor (_ context: ModelContext, _ startIfNeeded: Bool) async -> Void
+    /// One refresh pass. Receives the model context of the latest request,
+    /// whether the Live Activity may be started, and whether the habit
+    /// reminders are rewritten too.
+    typealias Refresh = @MainActor (_ context: ModelContext, _ startIfNeeded: Bool, _ reminders: Bool) async -> Void
 
     /// The app's coordinator: the Lock Screen status first, then the habit
     /// reminders, the order RootView has always used.
-    static let shared = StatusRefreshCoordinator { context, startIfNeeded in
+    static let shared = StatusRefreshCoordinator { context, startIfNeeded, reminders in
         await ActiveStatusService.refresh(context: context, startIfNeeded: startIfNeeded)
-        // A water log or a fast change rewrites the fast-end line.
-        await HabitReminderInstaller.refresh(context: context)
+        // A water log or a fast change rewrites the fast-end line. A pass made
+        // only of Health deliveries skips it: those never rewrote reminders,
+        // and they arrive often, in background launches too.
+        if reminders {
+            await HabitReminderInstaller.refresh(context: context)
+        }
+    }
+
+    /// A caller waiting for the pass numbered `pass` to finish.
+    private struct Waiter {
+        let pass: Int
+        let continuation: CheckedContinuation<Void, Never>
     }
 
     private let refresh: Refresh
     private var isRunning = false
     private var isDirty = false
     private var pendingStart = false
+    private var pendingReminders = false
     private var pendingContext: ModelContext?
+    /// Passes started and finished since launch. A Health delivery that folds
+    /// into a running refresh waits for the next pass, numbered
+    /// `passesStarted + 1` at the time it folds.
+    private var passesStarted = 0
+    private var passesFinished = 0
+    private var waiters: [Waiter] = []
+
+    /// Callers parked until their pass finishes. Test visibility only.
+    var waitingCount: Int { waiters.count }
 
     /// Test seam: inject the refresh pass.
     init(refresh: @escaping Refresh) {
         self.refresh = refresh
     }
 
-    /// Runs a refresh now, or folds this request into the one queued behind
-    /// the refresh already running. Returns at once in the second case; the
-    /// caller that started the run awaits every pass it drains.
+    /// Lock Screen status and habit reminders. Runs a refresh now, or folds
+    /// this request into the one queued behind the refresh already running.
+    /// Returns at once in the second case; the caller that started the run
+    /// awaits every pass it drains.
     func request(context: ModelContext, startIfNeeded: Bool) async {
+        await enqueue(context: context, startIfNeeded: startIfNeeded, reminders: true, waitsForPass: false)
+    }
+
+    /// Lock Screen status only, for a HealthKit observer delivery. Coalesced
+    /// with every other request like `request`, but it never returns before a
+    /// pass that started after this call has finished (its own pass, or the
+    /// one it folded into), so the observer calls HealthKit's completion
+    /// handler after the refresh, as HKObserverQuery requires. Never starts
+    /// the Live Activity, as before.
+    func requestAfterHealthDelivery(context: ModelContext) async {
+        await enqueue(context: context, startIfNeeded: false, reminders: false, waitsForPass: true)
+    }
+
+    private func enqueue(context: ModelContext, startIfNeeded: Bool, reminders: Bool, waitsForPass: Bool) async {
         pendingContext = context
         pendingStart = pendingStart || startIfNeeded
+        pendingReminders = pendingReminders || reminders
         if isRunning {
             isDirty = true
+            guard waitsForPass else { return }
+            // The running pass is `passesStarted`; isDirty guarantees one more.
+            let pass = passesStarted + 1
+            await withCheckedContinuation { waiters.append(Waiter(pass: pass, continuation: $0)) }
             return
         }
         isRunning = true
-        defer { isRunning = false }
+        defer {
+            isRunning = false
+            // Nothing should still wait once the drain ends; release any
+            // waiter anyway so an observer delivery is never left unanswered.
+            resumeWaiters(throughPass: Int.max)
+        }
         repeat {
             isDirty = false
             let start = pendingStart
+            let withReminders = pendingReminders
             pendingStart = false
-            guard let target = pendingContext else { return }
+            pendingReminders = false
+            guard let target = pendingContext else { break }
             pendingContext = nil
-            await refresh(target, start)
+            passesStarted += 1
+            await refresh(target, start, withReminders)
+            passesFinished += 1
+            resumeWaiters(throughPass: passesFinished)
         } while isDirty
+    }
+
+    private func resumeWaiters(throughPass pass: Int) {
+        guard !waiters.isEmpty else { return }
+        var remaining: [Waiter] = []
+        for waiter in waiters {
+            if waiter.pass <= pass {
+                waiter.continuation.resume()
+            } else {
+                remaining.append(waiter)
+            }
+        }
+        waiters = remaining
     }
 }
