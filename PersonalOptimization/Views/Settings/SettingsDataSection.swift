@@ -34,6 +34,13 @@ extension SettingsView {
                 }
             }
 
+            Button {
+                showingRestoreSheet = true
+            } label: {
+                Label("Restore from export", systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("settings.restoreData")
+
             HStack {
                 Label("iCloud account", systemImage: iCloudIcon)
                 Spacer()

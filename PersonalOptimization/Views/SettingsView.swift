@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State var exportData: Data?
     @State var exportFeedback: String?
     @State var showingResetSheet = false
+    @State var showingRestoreSheet = false
     @State var showingFastingPlan = false
     @State var bodySyncFeedback: String?
     @State var notificationFeedback: String?
@@ -68,6 +69,11 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showingResetSheet) {
             ResetAppSheet()
+        }
+        // Attached here, outside the profile form, so the sheet stays up
+        // while a restore replaces the profile the form is showing.
+        .sheet(isPresented: $showingRestoreSheet) {
+            RestoreDataView()
         }
     }
 
