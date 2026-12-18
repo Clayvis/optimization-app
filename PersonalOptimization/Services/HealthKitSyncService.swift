@@ -55,9 +55,41 @@ final class HealthKitSyncService {
 
     /// Pulls today's HealthKit data into today's DailyLog row. Returns the
     /// row written to so callers can introspect what landed.
+    ///
+    /// Concurrent callers share one sync. Launch and the first foreground,
+    /// a watch workout event and pull to refresh can all ask within the same
+    /// second, each from its own service instance, and each used to run the
+    /// full set of Health queries and write the same row. A caller that
+    /// arrives while a sync of today is running for the same store awaits
+    /// that sync and adopts its outcome (`lastSyncedAt`, `lastSyncError`).
+    /// A caller after it finishes reads Health again. Observer deliveries go
+    /// through `sync(for:)` and `refreshActivityToday()`, which never join,
+    /// so a newly delivered sample is always read.
     @discardableResult
     func syncToday() async -> DailyLog {
-        await sync(for: now())
+        let date = now()
+        let key = TodaySyncRegistry.Key(
+            store: ObjectIdentifier(modelContext),
+            day: UserCalendar.current(modelContext: modelContext).startOfDay(for: date))
+        if let running = TodaySyncRegistry.inFlight[key] {
+            isSyncing = true
+            lastSyncError = nil
+            await running.task.value
+            isSyncing = false
+            lastSyncedAt = running.leader.lastSyncedAt
+            lastSyncError = running.leader.lastSyncError
+            lastSyncDurationMs = running.leader.lastSyncDurationMs
+            logger.info("HealthKit sync joined the one already running for today")
+            return ensureLog(for: date)
+        }
+        let written = TodaySyncRegistry.LogBox()
+        let task = Task { @MainActor [self] in
+            written.log = await self.sync(for: date)
+            TodaySyncRegistry.inFlight[key] = nil
+        }
+        TodaySyncRegistry.inFlight[key] = TodaySyncRegistry.Entry(leader: self, task: task)
+        await task.value
+        return written.log ?? ensureLog(for: date)
     }
 
     /// For-effect refresh used by fire-and-forget callers (scene activation,
@@ -304,4 +336,28 @@ final class HealthKitSyncService {
             lastSyncError = error.localizedDescription
         }
     }
+}
+
+/// Today's full syncs in flight, one per model store and day, so concurrent
+/// `syncToday()` callers on different service instances share one pass.
+@MainActor
+private enum TodaySyncRegistry {
+    struct Key: Hashable {
+        let store: ObjectIdentifier
+        let day: Date
+    }
+
+    struct Entry {
+        let leader: HealthKitSyncService
+        let task: Task<Void, Never>
+    }
+
+    /// Carries the row the shared sync wrote back to the caller that started
+    /// it. `@Model` rows are not Sendable, so they cannot be a Task's result.
+    @MainActor
+    final class LogBox {
+        var log: DailyLog?
+    }
+
+    static var inFlight: [Key: Entry] = [:]
 }

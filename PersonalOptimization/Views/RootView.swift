@@ -90,31 +90,23 @@ struct RootView: View {
             if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
             FastingService.recordFinishedFast(modelContext: modelContext)
             await NotificationService.shared.cancelHabitReminders()
-            await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
-            await HabitReminderInstaller.refresh(context: modelContext)
+            await refreshStatus(startIfNeeded: true)
         }
+        // Every Lock Screen and reminder refresh goes through one coordinator,
+        // so a burst of notifications (a water log posts several) runs one
+        // refresh plus at most one more, never overlapping ones.
         .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
-            Task {
-                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false)
-                await HabitReminderInstaller.refresh(context: modelContext)
-            }
+            Task { await refreshStatus(startIfNeeded: false) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in
-            Task {
-                await ActiveStatusService.refresh(context: modelContext, startIfNeeded: scenePhase == .active)
-                // A water log or a fast change rewrites the fast-end line.
-                await HabitReminderInstaller.refresh(context: modelContext)
-            }
+            Task { await refreshStatus(startIfNeeded: scenePhase == .active) }
         }
         .onDisappear { CharacterStateService.shared.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startCharacterService()
                 FastingService.recordFinishedFast(modelContext: modelContext)
-                Task {
-                    await ActiveStatusService.refresh(context: modelContext, startIfNeeded: true)
-                    await HabitReminderInstaller.refresh(context: modelContext)
-                }
+                Task { await refreshStatus(startIfNeeded: true) }
             }
             else if phase == .background { CharacterStateService.shared.stop() }
         }
@@ -146,6 +138,11 @@ struct RootView: View {
 
     private func startCharacterService() {
         CharacterStateService.shared.start(modelContext: modelContext)
+    }
+
+    /// Lock Screen status, then habit reminders, coalesced across callers.
+    private func refreshStatus(startIfNeeded: Bool) async {
+        await StatusRefreshCoordinator.shared.request(context: modelContext, startIfNeeded: startIfNeeded)
     }
 
 }

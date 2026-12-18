@@ -32,6 +32,23 @@ final class HealthKitSyncServiceTests: XCTestCase {
         XCTAssertEqual(fake.workoutFetchCount, 1)
     }
 
+    /// Launch, foreground and pull to refresh can each ask from their own
+    /// service instance at once; they share one set of Health reads.
+    func test_concurrentTodaySyncsShareOneHealthRead() async {
+        let launch = HealthKitSyncService(modelContext: context, healthKit: fake)
+        let foreground = HealthKitSyncService(modelContext: context, healthKit: fake)
+        let first = Task { @MainActor in await launch.refreshToday() }
+        let second = Task { @MainActor in await foreground.refreshToday() }
+        await first.value
+        await second.value
+        XCTAssertEqual(fake.workoutFetchCount, 1)
+        XCTAssertNotNil(foreground.lastSyncedAt)
+        XCTAssertEqual(foreground.lastSyncedAt, launch.lastSyncedAt, "The joining caller adopts the shared outcome")
+        XCTAssertFalse(foreground.isSyncing)
+        await foreground.refreshToday()
+        XCTAssertEqual(fake.workoutFetchCount, 2, "A sync after the shared one finished reads Health again")
+    }
+
     func test_failedWorkoutFetchDoesNotAdvanceSuccessfulSyncTime() async throws {
         let day = Date(timeIntervalSince1970: 1_788_864_000)
         let previous = day.addingTimeInterval(-3600)

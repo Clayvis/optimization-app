@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import PersonalOptimization
 
 @MainActor
@@ -60,5 +61,93 @@ final class ActiveStatusServiceTests: XCTestCase {
         XCTAssertNil(content.message)
         XCTAssertNil(content.freshUntil)
         XCTAssertNil(content.focusTitle)
+    }
+}
+
+/// RootView asks for a Lock Screen and reminder refresh from launch,
+/// foreground, confirmed logs and recomputes. The coordinator runs one at a
+/// time and folds requests that arrive mid-run into exactly one more run.
+@MainActor
+final class StatusRefreshCoordinatorTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var probe: RefreshProbe!
+    private var coordinator: StatusRefreshCoordinator!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        container = try InMemoryContainer.make()
+        context = container.mainContext
+        let probe = RefreshProbe()
+        self.probe = probe
+        // The first pass parks until the test releases it, standing in for a
+        // Live Activity round trip and a reminder rewrite still under way.
+        coordinator = StatusRefreshCoordinator { _, startIfNeeded in
+            probe.runs.append(startIfNeeded)
+            if probe.runs.count == 1 { await probe.hold() }
+        }
+    }
+
+    override func tearDown() async throws {
+        coordinator = nil
+        probe = nil
+        context = nil
+        container = nil
+        try await super.tearDown()
+    }
+
+    /// Starts the first request and returns once its pass is parked.
+    private func startParkedRun(startIfNeeded: Bool) async -> Task<Void, Never> {
+        let first = Task { @MainActor in
+            await self.coordinator.request(context: self.context, startIfNeeded: startIfNeeded)
+        }
+        while !probe.isHeld { await Task.yield() }
+        return first
+    }
+
+    func test_twoRequestsDuringARunLeadToExactlyOneMoreRun() async {
+        let first = await startParkedRun(startIfNeeded: false)
+        await coordinator.request(context: context, startIfNeeded: false)
+        await coordinator.request(context: context, startIfNeeded: false)
+        XCTAssertEqual(probe.runs, [false], "Requests during a run return at once and start nothing")
+        probe.release()
+        await first.value
+        XCTAssertEqual(probe.runs, [false, false], "Both requests fold into one more run")
+    }
+
+    func test_startIfNeededOfFoldedRequestsIsOred() async {
+        let first = await startParkedRun(startIfNeeded: false)
+        await coordinator.request(context: context, startIfNeeded: true)
+        await coordinator.request(context: context, startIfNeeded: false)
+        probe.release()
+        await first.value
+        XCTAssertEqual(probe.runs, [false, true], "A foreground request is not lost to a later log")
+    }
+
+    func test_requestsWhileIdleEachRunWithTheirOwnFlag() async {
+        let first = await startParkedRun(startIfNeeded: true)
+        probe.release()
+        await first.value
+        await coordinator.request(context: context, startIfNeeded: false)
+        await coordinator.request(context: context, startIfNeeded: true)
+        XCTAssertEqual(probe.runs, [true, false, true], "The OR never carries past a finished run")
+    }
+}
+
+/// Records each refresh pass and can park one until released.
+@MainActor
+private final class RefreshProbe {
+    var runs: [Bool] = []
+    private var gate: CheckedContinuation<Void, Never>?
+
+    var isHeld: Bool { gate != nil }
+
+    func hold() async {
+        await withCheckedContinuation { gate = $0 }
+    }
+
+    func release() {
+        gate?.resume()
+        gate = nil
     }
 }
