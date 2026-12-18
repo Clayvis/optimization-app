@@ -15,7 +15,6 @@ final class PersistenceBootstrapTests: XCTestCase {
 
     func testDurabilityMapping() {
         XCTAssertTrue(PersistenceMode.full.isDurable)
-        XCTAssertTrue(PersistenceMode.localOnly(reason: "x").isDurable)
         XCTAssertFalse(PersistenceMode.recovery(reason: "x").isDurable,
                        "Recovery is in-memory; writes must not be treated as durable.")
     }
@@ -45,11 +44,43 @@ final class PersistenceBootstrapTests: XCTestCase {
         XCTAssertEqual(fetched.first?.name, "Test")
     }
 
+    // MARK: - Disk store
+
+    /// The production store opens on disk with no CloudKit mirroring (health
+    /// data stays on the device), and what it saves is there the next time
+    /// it opens.
+    func testDiskStoreOpensWithoutCloudKitAndKeepsItsRows() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PersistenceBootstrapTests-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: directory)  // MARK: try? justified - cleanup of a temp folder.
+        }
+        let url = directory.appendingPathComponent("store.sqlite")
+
+        do {
+            let first = PersistenceBootstrap.makeAppContainer(storeURL: url)
+            XCTAssertEqual(first.mode, .full)
+            XCTAssertTrue(first.diagnostics.isEmpty)
+            XCTAssertFalse(first.container.configurations.isEmpty)
+            for configuration in first.container.configurations {
+                XCTAssertNil(configuration.cloudKitContainerIdentifier, "The store must not mirror to iCloud")
+                XCTAssertFalse(configuration.isStoredInMemoryOnly)
+            }
+            first.container.mainContext.insert(UserProfile(name: "On disk", dob: dob, sex: "male"))
+            try first.container.mainContext.save()
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let reopened = PersistenceBootstrap.makeAppContainer(storeURL: url)
+        XCTAssertEqual(reopened.mode, .full)
+        XCTAssertEqual(try reopened.container.mainContext.fetch(FetchDescriptor<UserProfile>()).map(\.name), ["On disk"])
+    }
+
     // MARK: - Recovery ladder
 
     /// An on-disk store that cannot be created (path under /dev/null is not a
-    /// directory) must NOT crash. Both disk rungs throw, so the ladder lands on
-    /// the in-memory recovery rung, reports `.recovery`, and still hands back a
+    /// directory) must NOT crash. The disk rung cannot run, so the ladder lands
+    /// on the in-memory recovery rung, reports `.recovery`, and still hands back a
     /// usable container so the app can launch to a recovery screen.
     func testUnopenableStoreDegradesToRecoveryWithoutCrashing() throws {
         let unwritable = URL(fileURLWithPath: "/dev/null/PersonalOptimization/cannot.store")

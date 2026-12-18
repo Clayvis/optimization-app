@@ -72,8 +72,8 @@ struct AboutView: View {
                 }
             } footer: {
                 // The AI coach (after consent) and barcode lookups are the
-                // only things that leave the device and iCloud.
-                Text("Data lives on your devices and in your private iCloud. Nothing leaves them unless you allow the AI coach to send data to Anthropic, or scan a barcode (only the number is looked up).")
+                // only things that leave the iPhone and the watch.
+                Text("Data stays on your iPhone and Apple Watch, which sync directly with each other. Nothing leaves them unless you allow the AI coach to send data to Anthropic, or scan a barcode (only the number is looked up).")
             }
         }
         .navigationTitle("About")

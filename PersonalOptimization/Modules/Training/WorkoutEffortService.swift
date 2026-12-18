@@ -415,7 +415,7 @@ final class WorkoutEffortService {
     }
 
     /// Writes only real changes, so a refresh that finds nothing new leaves
-    /// the context clean (no save, no CloudKit traffic).
+    /// the context clean (no save, no sync traffic).
     private func assign<Value: Equatable>(_ record: WorkoutEffortRecord,
                                           _ keyPath: ReferenceWritableKeyPath<WorkoutEffortRecord, Value>,
                                           _ value: Value) {

@@ -110,7 +110,7 @@ final class WorkoutImportServiceTests: XCTestCase {
     }
 
     /// Previously asserted one WorkoutEvent here, which double-counted the
-    /// workout once the watch's own event arrived by CloudKit. The watch's
+    /// workout once the watch's own event arrived by sync. The watch's
     /// event is the credit; the import only writes the effort record.
     func test_ownWatchWorkoutWritesEffortRecordButNoSecondWorkoutEvent() throws {
         let start = Date(timeIntervalSince1970: 1_760_000_000)
@@ -237,7 +237,7 @@ final class WorkoutImportServiceTests: XCTestCase {
                                       sourceBundleIdentifier: "\(BuildConfig.bundlePrefix).watchkitapp",
                                       averageHR: 135, estimatedEffort: 5)
         try service().importWorkouts([workout])
-        // The watch's own record syncs in through CloudKit as a separate row.
+        // The watch's own record syncs in from the watch as a separate row.
         let watch = WorkoutEffortRecord(activity: .custom, origin: .watch, startDate: start,
                                         endDate: start.addingTimeInterval(1200))
         watch.hkWorkoutUUID = uuid.uuidString

@@ -582,7 +582,7 @@ struct DailyWorkoutCard: View {
         }
     }
 
-    /// Profile metadata follows iCloud to the user's other devices. Preserve
+    /// Profile metadata follows the sync to the watch. Preserve
     /// existing local targets for older profiles until they choose a new one.
     private func saveGoalPreference(_ key: String, value: Int) {
         if let profile = profiles.first {

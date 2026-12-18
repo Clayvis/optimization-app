@@ -9,7 +9,7 @@ struct PersistenceRecoveryView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                Image(systemName: "exclamationmark.icloud")
+                Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 52))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)

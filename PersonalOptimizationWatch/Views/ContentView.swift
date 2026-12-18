@@ -30,7 +30,7 @@ struct ContentView: View {
                 .id(router.token)
             } else {
                 TabView(selection: $page) {
-                    IdleHomeWatchView(syncPaused: isLocalOnly)
+                    IdleHomeWatchView()
                         .tag(0)
                     HydrationWatchView()
                         .tag(1)
@@ -46,11 +46,6 @@ struct ContentView: View {
         }
         .onAppear(perform: openRecoveredWorkout)
         .onChange(of: live.recoveredContext) { _, _ in openRecoveredWorkout() }
-    }
-
-    private var isLocalOnly: Bool {
-        if case .localOnly = persistenceMode { return true }
-        return false
     }
 
     /// Reopens the screen of a workout watchOS kept running across a

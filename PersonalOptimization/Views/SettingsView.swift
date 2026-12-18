@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import CloudKit
 
 /// Settings screen. The sections live in extensions under Views/Settings/,
 /// one file per group of sections; this file keeps the stored state, the
@@ -16,7 +15,6 @@ struct SettingsView: View {
     @State var lastSyncDate: Date?
     @State var hkSyncBusy: Bool = false
     @State var hkSyncFeedback: String?
-    @State var iCloudAccountStatus: CKAccountStatus = .couldNotDetermine
     @State var exportData: Data?
     @State var exportFeedback: String?
     @State var showingResetSheet = false

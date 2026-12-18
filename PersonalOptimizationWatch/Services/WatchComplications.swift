@@ -21,7 +21,7 @@ enum WatchComplications {
         reload([hydrationKind, protocolGoalKind, mascotKind])
     }
 
-    /// After CloudKit brings in changes from the phone.
+    /// After a snapshot from the phone is applied.
     static func reloadAfterSync() {
         WidgetCenter.shared.reloadAllTimelines()
     }

@@ -51,10 +51,10 @@ struct FastCountdownTimelineProvider: TimelineProvider {
         }
 
         let context = container.mainContext
-        // Read only. A complication must never insert a profile: this store
-        // syncs to the phone through CloudKit, where the first profile decides
-        // onboarding. Without a synced profile, a never-inserted default value
-        // supplies the default fasting plan.
+        // Read only. A complication must never insert a profile: the profile
+        // is the phone's and reaches the watch in its sync snapshot. Without
+        // a synced profile, a never-inserted default value supplies the
+        // default fasting plan.
         let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) ?? UserProfile()
         let service = FastingService(modelContext: context)
 

@@ -114,18 +114,14 @@ final class WatchTrainMenuTests: XCTestCase {
 
     // MARK: - Schedule seed gate
 
-    func test_seedGate_watchWaitsForOnboardingAndACloudImport() {
-        func gate(durable: Bool = true, onboarded: Bool = true, quick: Bool = false,
-                  requiresImport: Bool, imported: Bool) -> Bool {
+    func test_seedGate_phoneSeedsOnlyAfterFullOnboarding() {
+        func gate(durable: Bool = true, onboarded: Bool = true, quick: Bool = false) -> Bool {
             ScheduleSeedGate.shouldSeed(storeIsDurable: durable, onboardingCompleted: onboarded,
-                                        quickProfileCompleted: quick, requiresCloudImport: requiresImport,
-                                        cloudImportCompleted: imported)
+                                        quickProfileCompleted: quick)
         }
-        XCTAssertTrue(gate(requiresImport: false, imported: false), "The phone seeds after onboarding")
-        XCTAssertFalse(gate(onboarded: false, requiresImport: false, imported: true))
-        XCTAssertFalse(gate(quick: true, requiresImport: false, imported: true))
-        XCTAssertFalse(gate(requiresImport: true, imported: false), "A fresh watch waits for the phone's schedule")
-        XCTAssertTrue(gate(requiresImport: true, imported: true))
-        XCTAssertFalse(gate(durable: false, requiresImport: false, imported: true), "Never into a throwaway store")
+        XCTAssertTrue(gate(), "The phone seeds after onboarding")
+        XCTAssertFalse(gate(onboarded: false))
+        XCTAssertFalse(gate(quick: true))
+        XCTAssertFalse(gate(durable: false), "Never into a throwaway store")
     }
 }

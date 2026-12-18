@@ -219,7 +219,7 @@ struct TodayView: View {
     private var nutritionLeads: Bool { !nutritionTargets.isEmpty }
 
     /// Publishes a compact, privacy-safe snapshot to the App Group. WidgetKit
-    /// extensions should not open the live SwiftData/CloudKit store merely to
+    /// extensions should not open the live SwiftData store merely to
     /// draw a Home Screen tile; doing so is slower, less reliable under the
     /// extension time budget, and can race a migration. The phone owns the
     /// calculation and the widget only renders these primitive values.

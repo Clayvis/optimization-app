@@ -9,8 +9,8 @@ import UserNotifications
 @main
 struct PersonalOptimizationApp: App {
     /// True when the process is hosted by the XCTest runner. Set so app launch
-    /// can skip CloudKit, HealthKit, BG-task registration, and watch bridge
-    /// initialization. Those modules touch system-services that fail or stall
+    /// can skip the on-disk store, HealthKit, BG-task registration, and watch
+    /// bridge initialization. Those modules touch system-services that fail or stall
     /// under XCTest, and the unit tests stub their dependencies directly anyway.
     private static let isRunningTests: Bool =
         ProcessInfo.processInfo.arguments.contains("--unit-testing")
@@ -32,7 +32,7 @@ struct PersonalOptimizationApp: App {
         Theme.installAppearance()
 
         // Tests build their own services against an in-memory container and
-        // must not touch CloudKit/HealthKit/BG tasks/the watch bridge.
+        // must not touch the disk store/HealthKit/BG tasks/the watch bridge.
         if PersonalOptimizationApp.isRunningTests || PersonalOptimizationApp.isUITesting {
             container = PersistenceBootstrap.inMemory()
             persistenceMode = .full
@@ -107,8 +107,8 @@ struct PersonalOptimizationApp: App {
 
         // Open the store behind the non-destructive recovery ladder. This
         // replaces the previous `fatalError` on store-open failure: a migration,
-        // CloudKit, corruption, or App Group entitlement failure now degrades to
-        // a local-only or recovery launch instead of crashing.
+        // corruption, or App Group entitlement failure now degrades to a
+        // recovery launch instead of crashing.
         let bootstrap = PersistenceBootstrap.shared()
         container = bootstrap.container
         persistenceMode = bootstrap.mode
@@ -116,7 +116,7 @@ struct PersonalOptimizationApp: App {
 
         // Run the full launch sequence only against a durable store. In recovery
         // mode the store is a throwaway in-memory one; seeding, HealthKit sync,
-        // and CloudKit/observer wiring would write into it and mask the failure,
+        // and the Watch sync would write into it and mask the failure,
         // so skip them and let RootView present the recovery screen.
         guard bootstrap.mode.isDurable else {
             Logger.app.fault("Launching in recovery mode; skipping seed, HealthKit, notifications, and watch-bridge wiring.")
@@ -134,18 +134,15 @@ struct PersonalOptimizationApp: App {
         // M4.2 T0a: Gate the bundled-schedule seed. New users (no profile yet,
         // or onboardingCompleted == false) should NOT get Clay's bundled
         // default_schedule.json (onboarding picks their schedule). Existing
-        // users (onboardingCompleted == true) on a fresh device wait for
-        // CloudKit to sync their data; seedIfNeeded is a stop-gap only if the
-        // sync hasn't populated their schedule.
+        // users (onboardingCompleted == true, full profile) get it only while
+        // they have no seeded blocks (seedIfNeeded checks).
         Task { @MainActor in
             let context = container.mainContext
             let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>())
             let shouldSeed = ScheduleSeedGate.shouldSeed(
                 storeIsDurable: true,
                 onboardingCompleted: profile?.onboardingCompleted ?? false,
-                quickProfileCompleted: profile?.metadata("quickProfile.completed", as: Bool.self) == true,
-                requiresCloudImport: false,
-                cloudImportCompleted: false
+                quickProfileCompleted: profile?.metadata("quickProfile.completed", as: Bool.self) == true
             )
             if shouldSeed {
                 do {
@@ -160,12 +157,6 @@ struct PersonalOptimizationApp: App {
             // with inconsistent timezone keys before DailyLogStore landed.
             // UserDefaults-gated, no-op on subsequent launches.
             DailyLogDedupeOnce.runIfNeeded(modelContext: context)
-            // The phone and the watch can each create today's DailyLog row
-            // before CloudKit shows them the other's, and both add water to
-            // it: after every CloudKit import, merge duplicate rows and
-            // reconcile recent water totals with their entries. No events
-            // fire without CloudKit, so this is inert in local-only mode.
-            HydrationSyncRepair.observeImports(container: container)
             // One-shot label migration: seeded "Lift B" blocks become
             // "My Workout" to match the renamed Training slot.
             LiftBRenameOnce.runIfNeeded(modelContext: context)
@@ -196,7 +187,7 @@ struct PersonalOptimizationApp: App {
         FirstLaunchTracker.shared.recordIfNeeded()
         ArchiveBackgroundScheduler.registerHandler(modelContainer: container)
         // Audit perf: the rollup walks up to 31 days of history (3 unbounded
-        // fetches + a CloudKit write). Deferring it a few seconds keeps the
+        // fetches + a write). Deferring it a few seconds keeps the
         // cold-launch render path clear; BG-task scheduling still covers the
         // overnight case.
         Task { @MainActor in
@@ -229,6 +220,9 @@ struct PersonalOptimizationApp: App {
         // in real time. Cheap: the WC session activates async and is a no-op on
         // devices without a paired Watch.
         WatchConnectivityService.shared.activateIfPossible()
+        // Direct iPhone and Watch sync: applies the Watch's changes and keeps
+        // the Watch's copy current. Health data never goes through iCloud.
+        PhoneSyncCoordinator.startShared(container: container)
         // Consume the WC event stream. Each event fans out into a
         // `userStateChanged` notification (mascot + UI rederive). Workout events
         // also kick a HealthKit sync so today's DailyLog reflects what the watch
@@ -242,10 +236,9 @@ struct PersonalOptimizationApp: App {
                     await HealthKitSyncService(modelContext: container.mainContext).refreshToday()
                 case .waterLogged:
                     // The watch's drink arrives as its own HydrationEntry row
-                    // by CloudKit. Reconcile today's total with the entries
-                    // already here so a counter overwritten by the other
-                    // device cannot hide ounces; the import repair below
-                    // runs again when the watch's rows land.
+                    // through PhoneSyncCoordinator, which repairs the day
+                    // totals when it lands. Reconciling here too keeps the
+                    // total right if this hint arrives after it.
                     do {
                         if try HydrationService.forUser(modelContext: container.mainContext).reconcileRecentDays() {
                             NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)

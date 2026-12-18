@@ -29,7 +29,7 @@ final class LiftService {
         if let prescription, let id = prescription.sessionUUID {
             let sessions = try modelContext.fetch(FetchDescriptor<LiftSession>())
             if let existing = sessions.first(where: { $0.sessionID == id }) { return existing }
-            // The linked session may still be arriving through iCloud. Never duplicate it.
+            // The linked session may still be on its way from the Watch. Never duplicate it.
             throw LiftServiceError.linkedSessionUnavailable
         }
         guard !template.exercises.isEmpty,
@@ -599,7 +599,7 @@ enum LiftServiceError: LocalizedError {
         case .setNotFound: return "This set does not belong to the workout."
         case .sessionFinished: return "This workout has already finished."
         case .invalidPlan: return "The workout needs valid exercise names, sets, and rep targets. Generate a new suggestion."
-        case .linkedSessionUnavailable: return "This workout is already linked to a session that is not available on this device yet. Let iCloud finish syncing before trying again."
+        case .linkedSessionUnavailable: return "This workout is already linked to a session that is not available on this device yet. Let your iPhone and Apple Watch finish syncing before trying again."
         }
     }
 }

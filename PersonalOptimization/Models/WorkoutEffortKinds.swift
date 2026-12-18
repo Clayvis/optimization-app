@@ -22,7 +22,7 @@ enum WorkoutEffortOrigin: String, Codable, CaseIterable, Sendable {
     /// A session recorded by this app's Apple Watch app.
     case watch
     /// An HKWorkout imported from Health (Apple's Workout app, a third-party
-    /// app, or this app's watch before its own record arrives by CloudKit).
+    /// app, or this app's watch before its own record arrives by sync).
     case healthImport
 }
 

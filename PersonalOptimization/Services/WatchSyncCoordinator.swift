@@ -6,11 +6,25 @@ import os
 /// change the Watch saves until the iPhone confirms it, sends the
 /// unconfirmed changes, and applies the iPhone's snapshots and history.
 ///
-/// Not started yet: the Watch still syncs through iCloud until the switch
-/// in a later change. Tests drive it with closures in place of
-/// WatchConnectivity.
+/// The Watch app starts one at launch against its durable store
+/// (`startShared`) and keeps it in `shared`. Tests drive their own with
+/// closures in place of WatchConnectivity.
 @MainActor
 final class WatchSyncCoordinator {
+    /// The coordinator the Watch app runs. Nil everywhere else.
+    static var shared: WatchSyncCoordinator?
+
+    /// Creates, keeps and starts the Watch app's coordinator. Call once at
+    /// launch, after asking WatchConnectivity to activate, with the durable
+    /// store only. `onSnapshotApplied` runs after each snapshot that changed the
+    /// store (the Watch app reloads its complications there).
+    static func startShared(container: ModelContainer, onSnapshotApplied: (() -> Void)? = nil) {
+        guard shared == nil else { return }
+        let coordinator = WatchSyncCoordinator(container: container, onSnapshotApplied: onSnapshotApplied)
+        shared = coordinator
+        coordinator.start()
+    }
+
     private let container: ModelContainer
     private let outbox: WatchOutbox
     private let observer: SyncSaveObserver
@@ -21,12 +35,16 @@ final class WatchSyncCoordinator {
     private var flushTask: Task<Void, Never>?
     /// Wait before sending, so a burst of saves goes over as one message.
     private let flushDelay: Duration
+    /// Runs after a snapshot is applied, for what only the Watch app has
+    /// (its complications), since this file also builds into the iPhone app.
+    private let onSnapshotApplied: (() -> Void)?
 
     init(container: ModelContainer,
          outbox: WatchOutbox = WatchOutbox(),
          flushDelay: Duration = .seconds(1),
          sendEnvelope: @escaping (Data) -> Void = { WatchConnectivityService.shared.sendEnvelope($0) },
-         requestSnapshot: @escaping () -> Void = { WatchConnectivityService.shared.requestSnapshot() }) {
+         requestSnapshot: @escaping () -> Void = { WatchConnectivityService.shared.requestSnapshot() },
+         onSnapshotApplied: (() -> Void)? = nil) {
         self.container = container
         self.outbox = outbox
         // The observer's closure can't reach `self` before init ends, so it
@@ -37,6 +55,7 @@ final class WatchSyncCoordinator {
         self.flushDelay = flushDelay
         self.sendEnvelope = sendEnvelope
         self.requestSnapshot = requestSnapshot
+        self.onSnapshotApplied = onSnapshotApplied
     }
 
     var pendingCount: Int { outbox.pending.count }
@@ -106,6 +125,10 @@ final class WatchSyncCoordinator {
         switch delivery {
         case .snapshot(let data): applySnapshot(data)
         case .history(let data): applyHistory(data)
+        case .sessionActivated:
+            // What start() sent before activation was dropped.
+            flushNow()
+            requestSnapshot()
         case .envelope, .snapshotRequested: break
         }
     }
@@ -128,6 +151,7 @@ final class WatchSyncCoordinator {
         guard result == .applied else { return }
         NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
         NotificationCenter.default.post(name: .userStateChanged, object: nil)
+        onSnapshotApplied?()
         if !outbox.pending.isEmpty { scheduleFlush() }
     }
 

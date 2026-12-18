@@ -138,10 +138,10 @@ enum HydrationRules {
     /// the stored value alone.
     ///
     /// Why: every drink is its own HydrationEntry row. Rows are only ever
-    /// added by the device that logged the drink, and CloudKit merges new rows
+    /// added by the device that logged the drink, and the sync adds new rows
     /// without conflicts, so their sum is the real total. `waterOz` is one
     /// counter that the phone and the watch both add to; when both write it
-    /// before CloudKit catches up, the last writer wins and ounces disappear
+    /// before they sync, the last writer wins and ounces disappear
     /// (or a deleted drink's ounces come back).
     ///
     /// - A day without entries is never rewritten: days logged before entries

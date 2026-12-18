@@ -18,7 +18,7 @@ struct ResetAppSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("This erases your profile, schedule, logs, workouts, streaks and coach history on this iPhone, your watch and iCloud, then takes you to setup.")
+                    Text("This erases your profile, schedule, logs, workouts, streaks and coach history on this iPhone and your watch, then takes you to setup.")
                     Text("Your API key and your Apple Health data stay. A backup is saved first in Files > On My iPhone > PersonalOptimization > Backups.")
                         .foregroundStyle(.secondary)
                 }

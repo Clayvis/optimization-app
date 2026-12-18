@@ -313,8 +313,8 @@ final class HydrationService {
     /// HydrationRules.reconciledWaterOz: today matches the sum of its entries;
     /// an older day is only raised to it; a day without entries is never
     /// touched. This is what keeps ounces from vanishing when the phone and the
-    /// watch both add to the same counter before CloudKit catches up: each
-    /// drink is its own row, and the rows always sync. Does not save.
+    /// watch both add to the same counter before they sync: each drink is its
+    /// own row, and the rows always sync. Does not save.
     /// Returns true when the total changed.
     @discardableResult
     func reconcileWaterTotal(for date: Date) -> Bool {
@@ -354,8 +354,8 @@ final class HydrationService {
     }
 
     /// Reconciles today and yesterday (a drink logged on the watch just
-    /// before midnight can arrive by CloudKit after it) and saves. For the
-    /// watch's water hint and after CloudKit imports.
+    /// before midnight can reach the phone after it) and saves. For the
+    /// watch's water hint and after the phone applies the watch's changes.
     /// - Throws: SwiftData save errors.
     @discardableResult
     func reconcileRecentDays() throws -> Bool {

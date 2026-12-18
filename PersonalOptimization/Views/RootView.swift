@@ -4,7 +4,6 @@ import SwiftData
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Query private var profiles: [UserProfile]
 
     /// Persistence rung the app launched on. Defaults to `.full` so previews
@@ -12,8 +11,6 @@ struct RootView: View {
     var persistenceMode: PersistenceMode = .full
     var persistenceDiagnostics: String = ""
 
-    /// Local-only sync banner is dismissible per launch.
-    @State private var showSyncBanner: Bool = true
     @State private var selectedTab: AppTab = .today
 
     private enum AppTab: Hashable {
@@ -24,7 +21,7 @@ struct RootView: View {
         switch persistenceMode {
         case .recovery(let reason):
             PersistenceRecoveryView(reason: reason, diagnostics: persistenceDiagnostics)
-        case .full, .localOnly:
+        case .full:
             mainContent
         }
     }
@@ -36,17 +33,6 @@ struct RootView: View {
                 tabRoot
             } else {
                 OnboardingView()
-            }
-        }
-        // Regular width puts the tab bar at the top, so the banner moves to
-        // the bottom there (as the log confirmation does) and keeps a phone width.
-        .overlay(alignment: sizeClass == .regular ? .bottom : .top) {
-            if case .localOnly(let reason) = persistenceMode, showSyncBanner {
-                ErrorBanner(message: reason) { showSyncBanner = false }
-                    .frame(maxWidth: 560)
-                    .padding(.horizontal)
-                    .transition(.move(edge: sizeClass == .regular ? .bottom : .top).combined(with: .opacity))
-                    .accessibilityAddTraits(.isStaticText)
             }
         }
         .environment(\.mascotReducedMotion, profiles.first?.reducedMotion == true)
