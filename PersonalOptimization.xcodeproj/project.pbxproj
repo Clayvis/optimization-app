@@ -405,6 +405,13 @@
 		9DAA02CAB65E37762DBB85A0 /* LiftTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1B2DD2C194F0D71DB98CF8 /* LiftTemplates.swift */; };
 		9DD36C9ABAA7B70B56C61A2A /* HydrationEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A58FDE761FD415973D33B2 /* HydrationEntry.swift */; };
 		9E3778818C6E6EB9782DBB0C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2890BCBC13A3A36541B1425 /* SettingsView.swift */; };
+		7E7F52EE3C29484E081F5607 /* ResetAppSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADDC3E23E87846BB1958DB7A /* ResetAppSheet.swift */; };
+		CF5675C0AF816B11045ABDC0 /* SettingsCoachingSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E7DC41756F73E5981B83692 /* SettingsCoachingSections.swift */; };
+		48598B572CC1977AA44CF61B /* SettingsAISection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1A73BB90F0DE0E682EC06A /* SettingsAISection.swift */; };
+		11B45C665B05E09ED3DF60FD /* SettingsScheduleSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 455DD9E73C7A5C13DED065E6 /* SettingsScheduleSection.swift */; };
+		26E2F0C94CA05C388BFBC977 /* SettingsRemindersSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A3D3EF6774EC79540FB56B3 /* SettingsRemindersSection.swift */; };
+		989FDC551CCBFE9DBD311B6F /* SettingsProfileSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 426CB1518535D248DAB9255A /* SettingsProfileSections.swift */; };
+		88B48E4789778E6CEB87C11A /* SettingsDataSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0EE01CED87AA5D84FA255CD /* SettingsDataSection.swift */; };
 		9E4FC3B2CB2F38D715D0ABAE /* SchemaV8.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BE7229186366A6743640CDA /* SchemaV8.swift */; };
 		9E674F08E8EC67F756B03F08 /* SchemaV13.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE5BB703C767E48B6C8AB64 /* SchemaV13.swift */; };
 		9EE79ACCD12B359B116B25E6 /* ScheduleValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F885F8A95056A831CDE7B512 /* ScheduleValidator.swift */; };
@@ -1112,6 +1119,13 @@
 		D1B2C04F97651585073980FF /* PersonalOptimization.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PersonalOptimization.entitlements; sourceTree = "<group>"; };
 		D2185CF84672213ECD67A035 /* CoachInsight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachInsight.swift; sourceTree = "<group>"; };
 		D2890BCBC13A3A36541B1425 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		ADDC3E23E87846BB1958DB7A /* ResetAppSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetAppSheet.swift; sourceTree = "<group>"; };
+		1E7DC41756F73E5981B83692 /* SettingsCoachingSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCoachingSections.swift; sourceTree = "<group>"; };
+		3D1A73BB90F0DE0E682EC06A /* SettingsAISection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsAISection.swift; sourceTree = "<group>"; };
+		455DD9E73C7A5C13DED065E6 /* SettingsScheduleSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScheduleSection.swift; sourceTree = "<group>"; };
+		9A3D3EF6774EC79540FB56B3 /* SettingsRemindersSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRemindersSection.swift; sourceTree = "<group>"; };
+		426CB1518535D248DAB9255A /* SettingsProfileSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsProfileSections.swift; sourceTree = "<group>"; };
+		C0EE01CED87AA5D84FA255CD /* SettingsDataSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDataSection.swift; sourceTree = "<group>"; };
 		D2AF00868B5A4EEB46CEE823 /* ActivityArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityArchive.swift; sourceTree = "<group>"; };
 		D336D7B9EFE5E76B62ADDB3F /* PersonalOptimizationWatchComplications.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PersonalOptimizationWatchComplications.entitlements; sourceTree = "<group>"; };
 		D3D2FFF543001317C91A8109 /* PrescriptionGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrescriptionGuard.swift; sourceTree = "<group>"; };
@@ -1897,6 +1911,7 @@
 			isa = PBXGroup;
 			children = (
 				9E422B0BF42DBE3D05388C9B /* Schedule */,
+				07E3D20FA03EEBEEC5E68704 /* Settings */,
 				50B7DB7679D00596FBE16B0E /* AboutView.swift */,
 				C3417029E301F6F5A5E07DCB /* DiagnosticsView.swift */,
 				3CDD02E05635F577AB5F176A /* OnboardingView.swift */,
@@ -1907,6 +1922,20 @@
 				5B4A1D03EFC9DE01812670DF /* TodayView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		07E3D20FA03EEBEEC5E68704 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				ADDC3E23E87846BB1958DB7A /* ResetAppSheet.swift */,
+				3D1A73BB90F0DE0E682EC06A /* SettingsAISection.swift */,
+				1E7DC41756F73E5981B83692 /* SettingsCoachingSections.swift */,
+				C0EE01CED87AA5D84FA255CD /* SettingsDataSection.swift */,
+				426CB1518535D248DAB9255A /* SettingsProfileSections.swift */,
+				9A3D3EF6774EC79540FB56B3 /* SettingsRemindersSection.swift */,
+				455DD9E73C7A5C13DED065E6 /* SettingsScheduleSection.swift */,
+			);
+			path = Settings;
 			sourceTree = "<group>";
 		};
 		C9275BCBB82940B7663E488E /* Custom */ = {
@@ -2668,6 +2697,13 @@
 				A46A7824EC4164132DCA9F17 /* SessionEffortRecorder.swift in Sources */,
 				5B82A388F1CB30D5A1BA8867 /* SessionLifecycleService.swift in Sources */,
 				9E3778818C6E6EB9782DBB0C /* SettingsView.swift in Sources */,
+				7E7F52EE3C29484E081F5607 /* ResetAppSheet.swift in Sources */,
+				CF5675C0AF816B11045ABDC0 /* SettingsCoachingSections.swift in Sources */,
+				48598B572CC1977AA44CF61B /* SettingsAISection.swift in Sources */,
+				11B45C665B05E09ED3DF60FD /* SettingsScheduleSection.swift in Sources */,
+				26E2F0C94CA05C388BFBC977 /* SettingsRemindersSection.swift in Sources */,
+				989FDC551CCBFE9DBD311B6F /* SettingsProfileSections.swift in Sources */,
+				88B48E4789778E6CEB87C11A /* SettingsDataSection.swift in Sources */,
 				A4044AA4FFA030197C586BD3 /* StartCurrentBlockWorkoutIntent.swift in Sources */,
 				90C918CC411E53F1864CC318 /* StreakCounter.swift in Sources */,
 				5857CA6B690F61D2505895C7 /* StreakDomain.swift in Sources */,
