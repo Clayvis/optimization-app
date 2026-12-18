@@ -112,6 +112,9 @@ struct LearningWatchView: View {
         default: break
         }
         modelContext.saveOrLog()
+        if let field = MinutesField(rawValue: key) {
+            SyncHooks.minutes(field, minutes, at: Date())
+        }
         WKInterfaceDevice.current().play(.success)
         feedbackMessage = "+\(minutes) min logged"
         refreshTrigger += 1

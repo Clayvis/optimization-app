@@ -187,6 +187,7 @@ final class HydrationService {
                      newBeverageType: BeverageType) throws {
         guard newAmountOz > 0 else { return }
         let log = upsertDailyLog(for: entry.date)
+        let before = HydrationEntryDTO(entry)
         let previousEffective = entry.effectiveOz
         let wasElectrolyte = entry.beverageType == .electrolyte
         entry.amountOz = newAmountOz
@@ -197,6 +198,10 @@ final class HydrationService {
             log.electrolyteSessions = max(0, log.electrolyteSessions + (wasElectrolyte ? -1 : 1))
         }
         try modelContext.save()
+        // The iPhone matches drinks by time, amount and kind, so a changed
+        // drink goes over as the old one removed and the new one added.
+        SyncHooks.record(.hydrationDeleted(before))
+        SyncHooks.record(.hydrationAdded(HydrationEntryDTO(entry)))
         reconcileAfterWrite(day: entry.date)
         recomputeHydrationStreak(asOf: entry.date)
     }
@@ -208,6 +213,7 @@ final class HydrationService {
     /// honestly (no silent inflation).
     func deleteEntry(_ entry: HydrationEntry) throws {
         let day = entry.date
+        let removed = HydrationEntryDTO(entry)
         let log = upsertDailyLog(for: day)
         log.waterOz = max(0, log.waterOz - entry.effectiveOz)
         if entry.beverageType == .electrolyte {
@@ -215,6 +221,7 @@ final class HydrationService {
         }
         modelContext.delete(entry)
         try modelContext.save()
+        SyncHooks.record(.hydrationDeleted(removed))
         reconcileAfterWrite(day: day)
         recomputeHydrationStreak(asOf: day)
     }
