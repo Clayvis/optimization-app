@@ -140,6 +140,13 @@
 		35600A750CDD9B0E6534AE9A /* BasketballWatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F86301E221611C7691EFE2 /* BasketballWatchView.swift */; };
 		363BA72302C3D900CF67E92D /* SchemaV13.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE5BB703C767E48B6C8AB64 /* SchemaV13.swift */; };
 		36D95A9B354F48B865EFA9F0 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4A1D03EFC9DE01812670DF /* TodayView.swift */; };
+		F7BCF1AC72FDC14BE5D56A6B /* TodayDisclosureSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C3AB32C0FF6CF4D626C6D4 /* TodayDisclosureSection.swift */; };
+		B1D23567D3B1938C834F48BB /* TodayInsightsContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BDFCF04170BF086CDFDEE36 /* TodayInsightsContent.swift */; };
+		BBE9C230D0C1F20B70F1DF0C /* DayScoped.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5807E80E55F74ED6E8204436 /* DayScoped.swift */; };
+		64313DF1A29FAE6A570209A4 /* TodayView+Streaks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B388ECD776A7F180EFDE1D72 /* TodayView+Streaks.swift */; };
+		E1EADE7DC801B40D8C1D4A2E /* TodayView+Schedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5DA983A54306B43F68C24C /* TodayView+Schedule.swift */; };
+		FA239DFA4B9675321DC79C3E /* TodayView+Insights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758399E6B8208A6CF1F84FD8 /* TodayView+Insights.swift */; };
+		47558ECE6AECD1C9289541A9 /* TodayView+Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9762AAD796413477802FBD67 /* TodayView+Health.swift */; };
 		376D6F2678DB8252E110130C /* CustomActivityServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A712E2954DC8575FD6F4A7C /* CustomActivityServiceTests.swift */; };
 		3787E7B96B377424A0C78F0C /* SchedulePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ED2ACA0962070F6E75BCD94 /* SchedulePlannerTests.swift */; };
 		3789DE6F24A128CD9DB92FC6 /* WorkoutMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1303FB1D59EFCC3189A4E26 /* WorkoutMetricsTests.swift */; };
@@ -919,6 +926,13 @@
 		5A2ACC0E2498E4C2E6FBDF1A /* SwimWatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwimWatchView.swift; sourceTree = "<group>"; };
 		5AB177432CC2683F231064CA /* WorkoutPresenceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPresenceService.swift; sourceTree = "<group>"; };
 		5B4A1D03EFC9DE01812670DF /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		36C3AB32C0FF6CF4D626C6D4 /* TodayDisclosureSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayDisclosureSection.swift; sourceTree = "<group>"; };
+		9BDFCF04170BF086CDFDEE36 /* TodayInsightsContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayInsightsContent.swift; sourceTree = "<group>"; };
+		5807E80E55F74ED6E8204436 /* DayScoped.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayScoped.swift; sourceTree = "<group>"; };
+		B388ECD776A7F180EFDE1D72 /* TodayView+Streaks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TodayView+Streaks.swift"; sourceTree = "<group>"; };
+		4E5DA983A54306B43F68C24C /* TodayView+Schedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TodayView+Schedule.swift"; sourceTree = "<group>"; };
+		758399E6B8208A6CF1F84FD8 /* TodayView+Insights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TodayView+Insights.swift"; sourceTree = "<group>"; };
+		9762AAD796413477802FBD67 /* TodayView+Health.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TodayView+Health.swift"; sourceTree = "<group>"; };
 		5C173E33E25CD319154523F5 /* CoachServiceV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachServiceV2Tests.swift; sourceTree = "<group>"; };
 		5D4E80E3819864242F3C089C /* SwiftDataHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftDataHelpers.swift; sourceTree = "<group>"; };
 		5D5943FF1F56D5BB29820F4C /* InBodyValues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InBodyValues.swift; sourceTree = "<group>"; };
@@ -1920,6 +1934,13 @@
 				FF3E8E2C56CA679596E1AC22 /* RootView.swift */,
 				D2890BCBC13A3A36541B1425 /* SettingsView.swift */,
 				5B4A1D03EFC9DE01812670DF /* TodayView.swift */,
+				36C3AB32C0FF6CF4D626C6D4 /* TodayDisclosureSection.swift */,
+				9BDFCF04170BF086CDFDEE36 /* TodayInsightsContent.swift */,
+				5807E80E55F74ED6E8204436 /* DayScoped.swift */,
+				B388ECD776A7F180EFDE1D72 /* TodayView+Streaks.swift */,
+				4E5DA983A54306B43F68C24C /* TodayView+Schedule.swift */,
+				758399E6B8208A6CF1F84FD8 /* TodayView+Insights.swift */,
+				9762AAD796413477802FBD67 /* TodayView+Health.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -2702,6 +2723,13 @@
 				425C31572BA1B85792BC3514 /* Theme.swift in Sources */,
 				7B029B5C86D5F4B6706F98A1 /* TimeOfDayPreference.swift in Sources */,
 				36D95A9B354F48B865EFA9F0 /* TodayView.swift in Sources */,
+				F7BCF1AC72FDC14BE5D56A6B /* TodayDisclosureSection.swift in Sources */,
+				B1D23567D3B1938C834F48BB /* TodayInsightsContent.swift in Sources */,
+				BBE9C230D0C1F20B70F1DF0C /* DayScoped.swift in Sources */,
+				64313DF1A29FAE6A570209A4 /* TodayView+Streaks.swift in Sources */,
+				E1EADE7DC801B40D8C1D4A2E /* TodayView+Schedule.swift in Sources */,
+				FA239DFA4B9675321DC79C3E /* TodayView+Insights.swift in Sources */,
+				47558ECE6AECD1C9289541A9 /* TodayView+Health.swift in Sources */,
 				D6C5C335F1D5A1C63022E2E4 /* TokenBudgetService.swift in Sources */,
 				50F5DB6D922F7D5CB81DB084 /* TokenUsageEntry.swift in Sources */,
 				B1928834FF84846DB9B35E3D /* TrainingHistorySummary.swift in Sources */,
