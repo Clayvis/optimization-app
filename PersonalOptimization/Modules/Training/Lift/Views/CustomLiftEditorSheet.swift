@@ -102,7 +102,7 @@ struct CustomLiftEditorSheet: View {
             }
         )
         CustomLiftTemplateStore.save(dto, profile: profile)
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         onSave()
         dismiss()
     }

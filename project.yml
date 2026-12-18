@@ -171,7 +171,6 @@ targets:
         name: SharedLearning
         excludes:
           - "Views/**"
-          - "LearningReminderInstaller.swift"
       - path: PersonalOptimization/Modules/Nutrition
         name: SharedNutrition
         excludes:

@@ -163,7 +163,7 @@ struct ScheduleDiffView: View {
             if !optimizationFocusesCSV.isEmpty,
                let profile = modelContext.fetchFirstOrNil(FetchDescriptor<UserProfile>()) {
                 profile.optimizationFocusesCSV = optimizationFocusesCSV
-                try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+                modelContext.saveOrLog()
             }
             ScheduleAIService(modelContext: modelContext).markAccepted(runID: runID)
             onApplied?()

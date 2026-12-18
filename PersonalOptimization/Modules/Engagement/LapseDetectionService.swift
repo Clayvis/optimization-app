@@ -123,7 +123,7 @@ final class LapseDetectionService {
     /// open of the Today tab during the same lapse.
     func markWelcomeBackShown(_ lapse: LapseEvent) {
         lapse.welcomeBackShown = true
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
     }
 
     private func jstCalendar() -> Calendar {

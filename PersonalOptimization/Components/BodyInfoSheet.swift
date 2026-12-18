@@ -64,7 +64,7 @@ struct BodyInfoSheet: View {
         profile.sex = sex
         profile.heightInches = heightInches
         profile.weightLbs = weightLbs
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
         dismiss()
     }
 }

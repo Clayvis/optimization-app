@@ -145,7 +145,7 @@ final class SessionLifecycleService {
                 retryCount: retryCount
             )
             context.insert(failure)
-            try? context.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+            context.saveOrLog()
             Logger.healthkit.error(
                 "HK write exhausted retries; persisted failure record activity=\(activityType.rawValue, privacy: .public)"
             )

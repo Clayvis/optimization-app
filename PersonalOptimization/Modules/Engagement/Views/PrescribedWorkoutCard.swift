@@ -345,7 +345,7 @@ struct PrescribedWorkoutCard: View {
         if !reason.isEmpty {
             prescription.rationale = "[skipped: \(reason)] " + prescription.rationale
         }
-        try? modelContext.save()  // MARK: try? save() is best-effort — failures surface via os_log; in-memory state already updated.
+        modelContext.saveOrLog()
     }
 
     private func generate(force: Bool = false) async {
