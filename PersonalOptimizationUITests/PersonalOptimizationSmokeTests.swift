@@ -44,11 +44,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         tapTab("Dojo", in: app)
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
-        for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !canTap(settings, in: app) { app.swipeUp() }
         settings.tap()
         let reset = app.buttons["settings.reset"]
         _ = reset.waitForExistence(timeout: 10)
-        for _ in 0..<10 where !(reset.exists && reset.isHittable) { app.swipeUp() }
+        for _ in 0..<10 where !canTap(reset, in: app) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(reset), "Reset is in Settings > Data")
         reset.tap()
         let confirm = app.buttons["reset.confirm"]
@@ -73,7 +73,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Time anchors"].waitForExistence(timeout: 10))
         // The form creates rows only near the viewport; Save sits near the end.
         let save = app.buttons["Save anchors"]
-        for _ in 0..<8 where !(save.exists && save.isHittable) { app.swipeUp() }
+        for _ in 0..<8 where !canTap(save, in: app) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(save), "Save anchors is on screen")
         save.tap()
         let saveOnly = app.buttons["Save anchors only"]
@@ -100,7 +100,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let start = app.buttons["today.startWorkout"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         // Today's plan now lists its exercises above, so allow a longer scroll.
-        for _ in 0..<6 where !start.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !canTap(start, in: app) { app.swipeUp() }
         start.tap()
         let finish = app.buttons["customActivity.finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10), "The Today action starts the timer directly")
@@ -109,7 +109,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Training", "The mascot stays live after leaving Today")
         tapTab("Today", in: app)
-        for _ in 0..<4 where !finish.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(finish, in: app) { app.swipeUp() }
         finish.tap()
         XCTAssertTrue(app.staticTexts["Daily win earned · +50 XP"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["today.trainAnyway"].exists, "Starting a workout must not also select rest")
@@ -130,7 +130,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let card = app.descendants(matching: .any).matching(identifier: "today.nutritionCard").firstMatch
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(card.exists, "Today shows the nutrition card")
-        for _ in 0..<4 where !card.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(card, in: app) { app.swipeUp() }
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
@@ -172,7 +172,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<3 { app.swipeDown() }
         let proteinLeft = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'g protein left'")).firstMatch
         XCTAssertTrue(proteinLeft.waitForExistence(timeout: 10), "The Today card shows protein remaining once targets exist")
-        XCTAssertTrue(proteinLeft.isHittable, "Protein remaining is visible without scrolling")
+        XCTAssertTrue(canTap(proteinLeft, in: app), "Protein remaining is visible without scrolling")
     }
 
     func testTodayRestDayDoesNotStartWorkout() {
@@ -180,7 +180,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let app = launchApp(mascot: true)
         let rest = app.buttons["today.restDay"]
         XCTAssertTrue(rest.waitForExistence(timeout: 15))
-        for _ in 0..<4 where !rest.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(rest, in: app) { app.swipeUp() }
         rest.tap()
         let train = app.buttons["today.trainAnyway"]
         XCTAssertTrue(train.waitForExistence(timeout: 10), "A rest day offers Train today")
@@ -191,7 +191,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(companion.waitForExistence(timeout: 10))
         XCTAssertEqual(companion.label, "Recovery day")
         tapTab("Today", in: app)
-        for _ in 0..<4 where !(train.exists && train.isHittable) { app.swipeUp() }
+        for _ in 0..<4 where !canTap(train, in: app) { app.swipeUp() }
         train.tap()
         XCTAssertTrue(rest.waitForExistence(timeout: 10), "Train today turns the rest day back into a training day")
     }
@@ -208,7 +208,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         gallery.tap()
         for state in ["training", "recovering", "comeback", "celebrating"] {
             let preview = app.buttons["mascot.preview.\(state)"]
-            for _ in 0..<3 where !preview.isHittable { app.swipeUp() }
+            for _ in 0..<3 where !canTap(preview, in: app) { app.swipeUp() }
             XCTAssertTrue(preview.waitForExistence(timeout: 5))
             preview.tap()
             capture("Mascot \(state)", app: app)
@@ -240,17 +240,17 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         name.typeText("Alex")
         app.toolbars.buttons["Done"].tap()
         let height = app.textFields["onboarding.height"]
-        for _ in 0..<3 where !height.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(height, in: app) { app.swipeUp() }
         height.tap()
         height.typeText("5")
         app.toolbars.buttons["Done"].tap()
         let inches = app.textFields["onboarding.inches"]
-        for _ in 0..<3 where !inches.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(inches, in: app) { app.swipeUp() }
         inches.tap()
         inches.typeText(XCUIKeyboardKey.delete.rawValue + "4")
         app.toolbars.buttons["Done"].tap()
         let weight = app.textFields["onboarding.weight"]
-        for _ in 0..<3 where !weight.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(weight, in: app) { app.swipeUp() }
         weight.tap()
         weight.typeText("145")
         app.toolbars.buttons["Done"].tap()
@@ -258,7 +258,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // Fasting step: Continue waits for the fasted-training answer.
         let trainsFasted = app.segmentedControls["fasting.trainsFasted"]
         XCTAssertTrue(trainsFasted.waitForExistence(timeout: 10))
-        for _ in 0..<3 where !trainsFasted.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(trainsFasted, in: app) { app.swipeUp() }
         XCTAssertFalse(next.isEnabled)
         trainsFasted.buttons["No"].tap()
         capture("Quick profile, fasting", app: app)
@@ -268,7 +268,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         minutes.buttons["20 min"].tap()
         capture("Quick profile, goals", app: app)
         let female = app.buttons["onboarding.ninja_female"]
-        for _ in 0..<3 where !female.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(female, in: app) { app.swipeUp() }
         female.tap()
         next.tap()
         let start = app.buttons["today.startWorkout"]
@@ -347,7 +347,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         tapTab("Train", in: app)
         let newWorkout = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "New workout")).firstMatch
         XCTAssertTrue(newWorkout.waitForExistence(timeout: 15))
-        for _ in 0..<4 where !newWorkout.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(newWorkout, in: app) { app.swipeUp() }
         newWorkout.tap()
         type("Pull day", into: app.textFields["lift.new.name"], in: app)
         let start = app.buttons["lift.new.start"]
@@ -361,12 +361,12 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
                       "Adding the exercise closes its keyboard")
         tapClearOfKeyboard(app.buttons["lift.addSet"].firstMatch, in: app)
         let confirm = app.buttons["lift.confirmSet"]
-        for _ in 0..<5 where !(confirm.exists && confirm.isHittable) { app.swipeUp() }
+        for _ in 0..<5 where !canTap(confirm, in: app) { app.swipeUp() }
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.buttons["lift.editSet"].firstMatch.waitForExistence(timeout: 10), "The set is logged")
         let end = app.buttons["End workout"]
-        for _ in 0..<6 where !(end.exists && end.isHittable) { app.swipeUp() }
+        for _ in 0..<6 where !canTap(end, in: app) { app.swipeUp() }
         // The set's keyboard can still be up here: a plain tap then lands on the keyboard
         // and the workout never ends (CI run 49555976796 on iPhone 18 Pro).
         tapClearOfKeyboard(end, in: app)
@@ -378,7 +378,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         goBack(in: app)
         let repeatTile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pull day")).firstMatch
         XCTAssertTrue(repeatTile.waitForExistence(timeout: 10), "The finished workout is offered by its own name")
-        for _ in 0..<4 where !repeatTile.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(repeatTile, in: app) { app.swipeUp() }
         repeatTile.tap()
         XCTAssertTrue(app.staticTexts["Chin-up"].waitForExistence(timeout: 10), "Repeat lists the same exercises")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Last time")).firstMatch.exists)
@@ -392,7 +392,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         app.launch()
         let quickAdd = app.buttons["today.quickAddMeal"]
         XCTAssertTrue(quickAdd.waitForExistence(timeout: 15))
-        XCTAssertTrue(quickAdd.isHittable, "Quick add is visible without scrolling when nutrition has targets")
+        XCTAssertTrue(canTap(quickAdd, in: app), "Quick add is visible without scrolling when nutrition has targets")
         quickAdd.tap() // Tap 1: Home -> Recent.
         let repeatMeal = app.buttons["nutrition.repeatMeal"].firstMatch
         XCTAssertTrue(repeatMeal.waitForExistence(timeout: 10))
@@ -434,7 +434,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         tapToolbarButton("Previous day", in: app)
         let actions = app.buttons["nutrition.actions.breakfast"]
         XCTAssertTrue(actions.waitForExistence(timeout: 10))
-        for _ in 0..<3 where !actions.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(actions, in: app) { app.swipeUp() }
         actions.tap()
         app.buttons["Save meal"].tap()
         let name = app.textFields["nutrition.savedMeal.name"]
@@ -467,7 +467,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(back), "Back to Today")
         back.tap()
         let quickAdd = app.buttons["today.quickAddMeal"]
-        if !quickAdd.waitForExistence(timeout: 5), back.exists, back.isHittable { back.tap() }
+        if !quickAdd.waitForExistence(timeout: 5), canTap(back, in: app) { back.tap() }
         XCTAssertTrue(quickAdd.waitForExistence(timeout: 10))
         quickAdd.tap()
         app.buttons["Saved meals"].tap()
@@ -484,23 +484,23 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         tapTab("Train", in: app)
         let review = app.buttons["Review"]
         XCTAssertTrue(review.waitForExistence(timeout: 15), "The suggestion card offers Review")
-        for _ in 0..<3 where !review.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !canTap(review, in: app) { app.swipeUp() }
         review.tap()
         XCTAssertTrue(app.staticTexts["Goblet squat"].waitForExistence(timeout: 10), "Review shows the suggested plan")
         let start = app.buttons["lift.startWorkout"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !start.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(start, in: app) { app.swipeUp() }
         start.tap()
         let addSet = app.buttons["lift.addSet"].firstMatch
         XCTAssertTrue(addSet.waitForExistence(timeout: 10), "Start opens the active workout")
-        for _ in 0..<4 where !addSet.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(addSet, in: app) { app.swipeUp() }
         addSet.tap()
         let weight = app.textFields["lift.setWeight"]
         XCTAssertTrue(weight.waitForExistence(timeout: 10))
         XCTAssertEqual(weight.value as? String, "40", "The coach's suggested load prefills the first set")
         // Log set sits at the bottom of the form, created only once scrolled near.
         let confirm = app.buttons["lift.confirmSet"]
-        for _ in 0..<5 where !(confirm.exists && confirm.isHittable) { app.swipeUp() }
+        for _ in 0..<5 where !canTap(confirm, in: app) { app.swipeUp() }
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.buttons["lift.editSet"].firstMatch.waitForExistence(timeout: 10), "The logged set is listed and editable")
@@ -520,13 +520,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // The disclosure remembers its state between launches; open it only if closed.
         if !review.exists, plan.exists { plan.tap() }
         XCTAssertTrue(review.waitForExistence(timeout: 10), "Today's plan shows the suggestion")
-        for _ in 0..<4 where !review.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !canTap(review, in: app) { app.swipeUp() }
         review.tap()
         // A tap that lands while the swipes above are still gliding only stops
         // the scroll (seen once on the iPhone Duo in CI), so tap again while the
         // plan has not opened and Review can still take the tap.
         let exercise = app.staticTexts["Goblet squat"]
-        for _ in 0..<2 where !exercise.waitForExistence(timeout: 8) && review.exists && review.isHittable {
+        for _ in 0..<2 where !exercise.waitForExistence(timeout: 8) && canTap(review, in: app) {
             review.tap()
         }
         XCTAssertTrue(exercise.waitForExistence(timeout: 10), "Review opens the plan from Today")
@@ -557,7 +557,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // The day's list creates rows only near the viewport, so the entry may
         // exist only after a scroll (seen on the iPhone Duo in CI).
         _ = row.waitForExistence(timeout: 10)
-        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<5 where !canTap(row, in: app) { app.swipeUp() }
         XCTAssertTrue(row.exists, "The scanned food is logged on today's page. Screen now:\n\(app.debugDescription)")
         row.tap()
         let credit = app.staticTexts["nutrition.edit.attribution"]
@@ -616,11 +616,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     private func openScheduleRow(_ title: String, in app: XCUIApplication) {
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
-        for _ in 0..<5 where !settings.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !canTap(settings, in: app) { app.swipeUp() }
         settings.tap()
         let row = app.staticTexts[title]
         _ = row.waitForExistence(timeout: 10)
-        for _ in 0..<10 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<10 where !canTap(row, in: app) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(row), "\(title) is in Settings > Schedule")
         row.tap()
     }
@@ -718,11 +718,31 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         item.tap()
     }
 
-    /// Existence first, so hittability is never queried on a missing element.
+    /// Existence first, then a real frame, so hittability is never queried on
+    /// a missing element or on a lazy row that is not laid out yet.
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         guard element.waitForExistence(timeout: timeout) else { return false }
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-        return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed
+        let app = XCUIApplication()
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if canTap(element, in: app) { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        return false
+    }
+
+    /// `isHittable` without the trap. A lazy list or form can list a row that
+    /// exists but has no laid-out frame yet (empty, not finite, or off the
+    /// window). Asking `isHittable` then records "Failed to determine
+    /// hittability ... Activation point invalid" as a test failure instead of
+    /// returning false, which failed runs on both phones. Check the frame
+    /// first, and ask `isHittable` only once it is real.
+    private func canTap(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        guard !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite,
+              app.frame.intersects(frame) else { return false }
+        return element.isHittable
     }
 
     /// Brings a form field into view and types into it once it holds focus.
@@ -736,10 +756,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// tap, before typing.
     private func type(_ text: String, into field: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "Field exists")
-        for _ in 0..<10 where !field.isHittable {
+        for _ in 0..<10 where !canTap(field, in: app) {
             dragForm(from: 0.45, to: 0.33, besides: field, in: app)
         }
-        XCTAssertTrue(field.isHittable, "Field scrolled into view")
+        XCTAssertTrue(canTap(field, in: app), "Field scrolled into view")
         for _ in 0..<3 {
             field.tap()
             if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
@@ -761,17 +781,28 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             let keyboard = app.keyboards.firstMatch
             return keyboard.exists && element.frame.midY > keyboard.frame.minY - 8
         }
-        // Short-circuit order matters: frame and isHittable need an existing element.
+        // A lazy form can list a row that is not laid out yet: it exists, but
+        // its frame is empty or off the window. Asking isHittable then records
+        // "Failed to determine hittability" as a test failure instead of
+        // returning false, so check the frame first and scroll until it is real.
+        func laidOut() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return !frame.isEmpty && frame.minX.isFinite && frame.minY.isFinite
+                && app.frame.intersects(frame)
+        }
+        // Short-circuit order matters: frame and isHittable need a laid-out element.
         // A plain exists check: a failed waitForExistence also captures three
         // full UI snapshots for its debug description, and those piled up until
         // a snapshot timed out on the Duo.
         _ = element.waitForExistence(timeout: 2)
-        for _ in 0..<10 where !element.exists || !element.isHittable || covered() {
+        for _ in 0..<10 where !laidOut() || !element.isHittable || covered() {
             let focused = app.textFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
             dragForm(from: 0.45, to: 0.25, besides: element.exists ? element : focused, in: app)
         }
         XCTAssertTrue(element.exists, "Control exists")
-        XCTAssertTrue(element.isHittable && !covered(), "Control is clear of the keyboard")
+        XCTAssertTrue(laidOut(), "Control is laid out on screen")
+        XCTAssertTrue(laidOut() && element.isHittable && !covered(), "Control is clear of the keyboard")
         element.tap()
     }
 
