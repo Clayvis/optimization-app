@@ -236,6 +236,8 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Dismiss error"].exists)
         let name = app.textFields["onboarding.name"]
+        // The form scrolled down to the hint; the name field is back at the top.
+        for _ in 0..<3 where !canTap(name, in: app) { app.swipeDown() }
         name.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         name.typeText("Alex")
@@ -796,8 +798,11 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     private func canTap(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         guard element.exists else { return false }
         let frame = element.frame
+        // The center must be on screen, not just a sliver of the frame: a
+        // row clipped to a sliver has no activation point, and isHittable
+        // then records a failure instead of returning false.
         guard !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite,
-              app.frame.intersects(frame) else { return false }
+              app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
     }
 
@@ -844,8 +849,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         func laidOut() -> Bool {
             guard element.exists else { return false }
             let frame = element.frame
+            // Center on screen, as in canTap: a clipped sliver has no
+            // activation point.
             return !frame.isEmpty && frame.minX.isFinite && frame.minY.isFinite
-                && app.frame.intersects(frame)
+                && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
         }
         // Short-circuit order matters: frame and isHittable need a laid-out element.
         // A plain exists check: a failed waitForExistence also captures three
