@@ -13,6 +13,7 @@ struct WeeklyProgramCard: View {
     @State private var errorMessage: String?
     @State private var apiKeyMissing = false
     @State private var showingDetail = false
+    @State private var showingConsent = false
 
     /// The program CoachService generates and reads for today: on Sunday the
     /// coming week's.
@@ -36,6 +37,11 @@ struct WeeklyProgramCard: View {
         .sheet(isPresented: $showingDetail) {
             if let p = current {
                 WeeklyProgramDetailSheet(program: p)
+            }
+        }
+        .sheet(isPresented: $showingConsent) {
+            AIConsentSheet {
+                Task { await generate() }
             }
         }
     }
@@ -78,7 +84,12 @@ struct WeeklyProgramCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Button {
-                    Task { await generate() }
+                    // Ask once before the first request sends data to Anthropic.
+                    if AIConsent.isGranted() {
+                        Task { await generate() }
+                    } else {
+                        showingConsent = true
+                    }
                 } label: {
                     Label("Generate", systemImage: "wand.and.stars")
                         .font(.subheadline.weight(.semibold))

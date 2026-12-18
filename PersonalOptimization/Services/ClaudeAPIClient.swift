@@ -3,6 +3,8 @@ import os
 
 enum ClaudeAPIError: LocalizedError, Equatable {
     case missingAPIKey
+    /// The user has not allowed sending data to Anthropic (AIConsent).
+    case consentRequired
     case invalidResponse
     case http(Int, String)
     case decoding(Error)
@@ -14,6 +16,8 @@ enum ClaudeAPIError: LocalizedError, Equatable {
         switch self {
         case .missingAPIKey:
             return "Anthropic API key is not set in Keychain"
+        case .consentRequired:
+            return "AI features are off. Allow sharing with Anthropic in Settings > AI to use them."
         case .invalidResponse:
             return "Anthropic API returned an unexpected response"
         case .http(let code, let body):
@@ -58,14 +62,26 @@ struct ClaudeAPIClient: Sendable {
     private let anthropicVersion = "2023-06-01"
     private let session: URLSession
     private let logger = Logger.api
+    /// The consent gate. Every request passes through it (see `AIConsent`).
+    private let consentGranted: @Sendable () -> Bool
+    private let apiKeyProvider: @Sendable () throws -> String
 
     /// Retry policy: max 3 attempts, base 500ms, cap 8s, jitter 0.2.
     private let maxAttempts = 3
     private let baseDelayMs: UInt64 = 500
     private let capDelayMs: UInt64 = 8_000
 
-    init(session: URLSession = .shared) {
+    /// - Parameters:
+    ///   - consentGranted: Whether the user allowed sharing with Anthropic.
+    ///     Tests pass their own; the app reads `AIConsent`.
+    ///   - apiKeyProvider: The user's Anthropic key. Tests pass their own; the
+    ///     app reads the Keychain.
+    init(session: URLSession = .shared,
+         consentGranted: @escaping @Sendable () -> Bool = { AIConsent.isGranted() },
+         apiKeyProvider: @escaping @Sendable () throws -> String = { try KeychainService.shared.getApiKey() }) {
         self.session = session
+        self.consentGranted = consentGranted
+        self.apiKeyProvider = apiKeyProvider
     }
 
     /// Legacy entry point: accepts the model as a String for compatibility with
@@ -89,12 +105,16 @@ struct ClaudeAPIClient: Sendable {
     /// model fallback. `budget` may be nil for callers that opt out of daily
     /// cap enforcement (mainly background tasks that already track usage
     /// elsewhere).
+    /// - Throws: `ClaudeAPIError.consentRequired` before anything is sent when
+    ///   the user has not allowed sharing with Anthropic; other
+    ///   `ClaudeAPIError` cases for key, budget, HTTP and decoding failures.
     func complete(model: ClaudeModel,
                   systemPrompt: String,
                   userPrompt: String,
                   maxTokens: Int = 256,
                   allowFallback: Bool = true,
                   budget: TokenBudgetService? = nil) async throws -> Response {
+        try requireConsent()
         if let budget {
             let estimate = Self.estimateTokens(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
             // TokenBudgetService is MainActor-isolated; hop to read.
@@ -165,9 +185,13 @@ struct ClaudeAPIClient: Sendable {
                             systemPrompt: String,
                             userPrompt: String,
                             maxTokens: Int) async throws -> Response {
+        // Checked again here because this is the only place a request is
+        // built: nothing leaves the device without consent, even on a retry
+        // or fallback that runs after the user withdrew it.
+        try requireConsent()
         let apiKey: String
         do {
-            apiKey = try KeychainService.shared.getApiKey()
+            apiKey = try apiKeyProvider()
         } catch {
             throw ClaudeAPIError.missingAPIKey
         }
@@ -211,6 +235,13 @@ struct ClaudeAPIClient: Sendable {
             throw apiError
         } catch {
             throw ClaudeAPIError.transport(error)
+        }
+    }
+
+    private func requireConsent() throws {
+        guard consentGranted() else {
+            logger.info("AI request blocked: the user has not allowed sharing with Anthropic")
+            throw ClaudeAPIError.consentRequired
         }
     }
 

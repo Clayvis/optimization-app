@@ -4,7 +4,9 @@ import SwiftData
 /// Settings → About. Surfaces enough context for either user (Clay, wife) to
 /// self-diagnose during the 30-day TestFlight test: app version + build,
 /// schema version, days since first launch, total session count across all
-/// activity types. No links, no third-party SDKs.
+/// activity types, and the privacy policy (hosted link when
+/// `AppLinks.privacyPolicy` is set, bundled copy otherwise). No third-party
+/// SDKs.
 @MainActor
 struct AboutView: View {
     @Environment(\.modelContext) private var modelContext
@@ -55,9 +57,23 @@ struct AboutView: View {
                 LabeledContent("Total sessions logged", value: "\(totalSessions)")
             }
             Section {
-                Text("Data lives in your private iCloud. Nothing is shared with anyone.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if let url = AppLinks.privacyPolicyURL {
+                    Link(destination: url) {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("about.privacyPolicy")
+                } else {
+                    NavigationLink {
+                        PrivacyPolicyView()
+                    } label: {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("about.privacyPolicy")
+                }
+            } footer: {
+                // The AI coach (after consent) and barcode lookups are the
+                // only things that leave the device and iCloud.
+                Text("Data lives on your devices and in your private iCloud. Nothing leaves them unless you allow the AI coach to send data to Anthropic, or scan a barcode (only the number is looked up).")
             }
         }
         .navigationTitle("About")
