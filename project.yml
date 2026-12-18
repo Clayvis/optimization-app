@@ -203,6 +203,14 @@ targets:
       - path: PersonalOptimization/Services/SwiftDataHelpers.swift
       - path: PersonalOptimization/Services/HealthKitService.swift
       - path: PersonalOptimization/Services/WatchConnectivityService.swift
+      - path: PersonalOptimization/Services/JSONExportService.swift
+      - path: PersonalOptimization/Services/JSONImportService.swift
+      - path: PersonalOptimization/Services/SyncPayloads.swift
+      - path: PersonalOptimization/Services/SyncKeys.swift
+      - path: PersonalOptimization/Services/SyncState.swift
+      - path: PersonalOptimization/Services/SnapshotBuilder.swift
+      - path: PersonalOptimization/Services/WatchChangeApplier.swift
+      - path: PersonalOptimization/Services/WatchSnapshotApplier.swift
       - path: PersonalOptimization/Services/AppGroupContainer.swift
       - path: PersonalOptimization/Services/AppNotifications.swift
       - path: PersonalOptimization/Services/UserCalendar.swift

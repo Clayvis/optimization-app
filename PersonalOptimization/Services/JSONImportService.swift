@@ -164,8 +164,12 @@ enum JSONImportService {
     }
 
     // MARK: - DTO -> Model factories
+    //
+    // Internal, not private: the phone and Watch sync code (WatchChangeApplier, WatchSnapshotApplier)
+    // builds replica rows from the same DTOs, so a restore and a sync can
+    // never disagree on how a field maps back to a model.
 
-    private static func makeUserProfile(from d: UserProfileDTO) -> UserProfile {
+    static func makeUserProfile(from d: UserProfileDTO) -> UserProfile {
         let p = UserProfile(name: d.name, dob: d.dob, sex: d.sex)
         p.heightInches = d.heightInches
         p.weightLbs = d.weightLbs
@@ -234,7 +238,7 @@ enum JSONImportService {
     // to the enum's fallback. Timestamps that a model init stamps with Date()
     // are overwritten with the exported value.
 
-    private static func makeStreakCounter(from d: StreakCounterDTO) -> StreakCounter {
+    static func makeStreakCounter(from d: StreakCounterDTO) -> StreakCounter {
         let c = StreakCounter(domain: StreakDomain(rawValue: d.domain) ?? .workout)
         c.domain = d.domain
         c.currentStreak = d.currentStreak
@@ -246,7 +250,7 @@ enum JSONImportService {
         return c
     }
 
-    private static func makeWorkoutEvent(from d: WorkoutEventDTO) -> WorkoutEvent {
+    static func makeWorkoutEvent(from d: WorkoutEventDTO) -> WorkoutEvent {
         let e = WorkoutEvent(
             date: d.date,
             completed: d.completed,
@@ -258,25 +262,25 @@ enum JSONImportService {
         return e
     }
 
-    private static func makeCompletionHistory(from d: CompletionHistoryDTO) -> CompletionHistory {
+    static func makeCompletionHistory(from d: CompletionHistoryDTO) -> CompletionHistory {
         let h = CompletionHistory(domain: StreakDomain(rawValue: d.domain) ?? .workout, timestamp: d.timestamp)
         h.domain = d.domain
         return h
     }
 
-    private static func makeFreezeApplication(from d: FreezeApplicationDTO) -> FreezeApplication {
+    static func makeFreezeApplication(from d: FreezeApplicationDTO) -> FreezeApplication {
         let f = FreezeApplication(domain: StreakDomain(rawValue: d.domain) ?? .workout, date: d.date)
         f.domain = d.domain
         return f
     }
 
-    private static func makeHydrationEntry(from d: HydrationEntryDTO) -> HydrationEntry {
+    static func makeHydrationEntry(from d: HydrationEntryDTO) -> HydrationEntry {
         let h = HydrationEntry(date: d.date, amountOz: d.amountOz, note: d.note)
         h.beverageTypeRaw = d.beverageTypeRaw
         return h
     }
 
-    private static func makeCoachInsight(from d: CoachInsightDTO) -> CoachInsight {
+    static func makeCoachInsight(from d: CoachInsightDTO) -> CoachInsight {
         let i = CoachInsight(
             generatedAt: d.generatedAt,
             insightText: d.insightText,
@@ -288,7 +292,7 @@ enum JSONImportService {
         return i
     }
 
-    private static func makeCustomActivityTemplate(from d: CustomActivityTemplateDTO) -> CustomActivityTemplate {
+    static func makeCustomActivityTemplate(from d: CustomActivityTemplateDTO) -> CustomActivityTemplate {
         let t = CustomActivityTemplate(
             name: d.name,
             systemImageName: d.systemImageName,
@@ -301,7 +305,7 @@ enum JSONImportService {
         return t
     }
 
-    private static func makeCustomActivitySession(from d: CustomActivitySessionDTO) -> CustomActivitySession {
+    static func makeCustomActivitySession(from d: CustomActivitySessionDTO) -> CustomActivitySession {
         let s = CustomActivitySession(
             date: d.date,
             templateName: d.templateName,
@@ -316,7 +320,7 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeImplementationIntention(from d: ImplementationIntentionDTO) -> ImplementationIntention {
+    static func makeImplementationIntention(from d: ImplementationIntentionDTO) -> ImplementationIntention {
         let i = ImplementationIntention(
             trigger: d.trigger,
             triggerType: TriggerType(rawValue: d.triggerTypeRaw) ?? .afterEvent,
@@ -331,7 +335,7 @@ enum JSONImportService {
         return i
     }
 
-    private static func makeWeeklyReflection(from d: WeeklyReflectionDTO) -> WeeklyReflection {
+    static func makeWeeklyReflection(from d: WeeklyReflectionDTO) -> WeeklyReflection {
         WeeklyReflection(
             weekStartDate: d.weekStartDate,
             generatedAt: d.generatedAt,
@@ -351,13 +355,13 @@ enum JSONImportService {
 
     /// The init clamps importance to 1...5, the range every stored row
     /// already holds.
-    private static func makeCoachMemory(from d: CoachMemoryDTO) -> CoachMemory {
+    static func makeCoachMemory(from d: CoachMemoryDTO) -> CoachMemory {
         let m = CoachMemory(key: d.key, value: d.value, importance: d.importance, expiresAt: d.expiresAt)
         m.createdAt = d.createdAt
         return m
     }
 
-    private static func makeLapseEvent(from d: LapseEventDTO) -> LapseEvent {
+    static func makeLapseEvent(from d: LapseEventDTO) -> LapseEvent {
         let e = LapseEvent(
             startedAt: d.startedAt,
             detectedAt: d.detectedAt,
@@ -369,7 +373,7 @@ enum JSONImportService {
         return e
     }
 
-    private static func makeMilestoneUnlock(from d: MilestoneUnlockDTO) -> MilestoneUnlock {
+    static func makeMilestoneUnlock(from d: MilestoneUnlockDTO) -> MilestoneUnlock {
         let m = MilestoneUnlock(
             identifier: d.identifier,
             milestoneType: MilestoneType(rawValue: d.milestoneTypeRaw) ?? .streakDays,
@@ -380,13 +384,13 @@ enum JSONImportService {
         return m
     }
 
-    private static func makeAchievement(from d: AchievementDTO) -> Achievement {
+    static func makeAchievement(from d: AchievementDTO) -> Achievement {
         let a = Achievement(identifier: d.identifier, unlockedAt: d.unlockedAt)
         a.celebrationShown = d.celebrationShown
         return a
     }
 
-    private static func makeUserPersona(from d: UserPersonaDTO) -> UserPersona {
+    static func makeUserPersona(from d: UserPersonaDTO) -> UserPersona {
         let p = UserPersona()
         p.motivationDriverRaw = d.motivationDriverRaw
         p.communicationStyleRaw = d.communicationStyleRaw
@@ -405,7 +409,7 @@ enum JSONImportService {
         return p
     }
 
-    private static func makeScheduleGenerationRun(from d: ScheduleGenerationRunDTO) -> ScheduleGenerationRun {
+    static func makeScheduleGenerationRun(from d: ScheduleGenerationRunDTO) -> ScheduleGenerationRun {
         let r = ScheduleGenerationRun(
             generatedAt: d.generatedAt,
             modelUsed: d.modelUsed,
@@ -418,7 +422,7 @@ enum JSONImportService {
         return r
     }
 
-    private static func makeTokenUsageEntry(from d: TokenUsageEntryDTO) -> TokenUsageEntry {
+    static func makeTokenUsageEntry(from d: TokenUsageEntryDTO) -> TokenUsageEntry {
         TokenUsageEntry(
             date: d.date,
             inputTokens: d.inputTokens,
@@ -428,7 +432,7 @@ enum JSONImportService {
         )
     }
 
-    private static func makeFoodItem(from d: FoodItemDTO) -> FoodItem {
+    static func makeFoodItem(from d: FoodItemDTO) -> FoodItem {
         let f = FoodItem(
             name: d.name,
             brand: d.brand,
@@ -457,7 +461,7 @@ enum JSONImportService {
     /// FoodItem carries the exported snapshot in (same adapter approach as
     /// NutritionPortion.foodSnapshot); it is never inserted, so no catalog row
     /// appears. Every field is then set from the backup.
-    private static func makeFoodEntry(from d: FoodEntryDTO) -> FoodEntry {
+    static func makeFoodEntry(from d: FoodEntryDTO) -> FoodEntry {
         let snapshot = FoodItem(
             name: d.name, brand: d.brand, servingSize: d.servingSize, servingUnit: d.servingUnit,
             calories: d.calories, protein: d.protein, carbs: d.carbs, fat: d.fat,
@@ -478,7 +482,7 @@ enum JSONImportService {
         return e
     }
 
-    private static func makeNutritionTargets(from d: NutritionTargetsDTO) -> NutritionTargets {
+    static func makeNutritionTargets(from d: NutritionTargetsDTO) -> NutritionTargets {
         let t = NutritionTargets(
             effectiveFrom: d.effectiveFrom,
             values: NutritionTargetValues(calories: d.calories,
@@ -497,7 +501,7 @@ enum JSONImportService {
 
     /// Restores a record as exported. Unknown kinds fall back to the model's
     /// defaults and the zone list is normalized to five non-negative values.
-    private static func makeWorkoutEffortRecord(from d: WorkoutEffortRecordDTO) -> WorkoutEffortRecord {
+    static func makeWorkoutEffortRecord(from d: WorkoutEffortRecordDTO) -> WorkoutEffortRecord {
         let record = WorkoutEffortRecord(
             activity: WorkoutEffortActivity(rawValue: d.activityRaw) ?? .other,
             origin: WorkoutEffortOrigin(rawValue: d.originRaw) ?? .phone,
@@ -524,7 +528,7 @@ enum JSONImportService {
 
     // MARK: - M3.7 factories
 
-    private static func makeActivityArchive(from d: ActivityArchiveDTO) -> ActivityArchive {
+    static func makeActivityArchive(from d: ActivityArchiveDTO) -> ActivityArchive {
         let a = ActivityArchive(date: d.date)
         a.workoutVolumeTotal = d.workoutVolumeTotal
         a.workoutCount = d.workoutCount
@@ -542,7 +546,7 @@ enum JSONImportService {
         return a
     }
 
-    private static func makeDetectedPattern(from d: DetectedPatternDTO) -> DetectedPattern {
+    static func makeDetectedPattern(from d: DetectedPatternDTO) -> DetectedPattern {
         let type = PatternType(rawValue: d.patternTypeRaw) ?? .scheduleDrift
         let p = DetectedPattern(
             detectedAt: d.detectedAt,
@@ -557,7 +561,7 @@ enum JSONImportService {
         return p
     }
 
-    private static func makePrescribedWorkout(from d: PrescribedWorkoutDTO) -> PrescribedWorkout {
+    static func makePrescribedWorkout(from d: PrescribedWorkoutDTO) -> PrescribedWorkout {
         let type = PrescribedWorkoutType(rawValue: d.workoutTypeRaw) ?? .rest
         let pw = PrescribedWorkout(
             generatedAt: d.generatedAt,
@@ -574,7 +578,7 @@ enum JSONImportService {
         return pw
     }
 
-    private static func makeScheduleSuggestion(from d: ScheduleSuggestionDTO) -> ScheduleSuggestion {
+    static func makeScheduleSuggestion(from d: ScheduleSuggestionDTO) -> ScheduleSuggestion {
         let type = ScheduleSuggestionChangeType(rawValue: d.changeTypeRaw) ?? .shiftBlock
         let s = ScheduleSuggestion(
             generatedAt: d.generatedAt,
@@ -589,7 +593,7 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeWeeklyProgram(from d: WeeklyProgramDTO) -> WeeklyProgram {
+    static func makeWeeklyProgram(from d: WeeklyProgramDTO) -> WeeklyProgram {
         let wp = WeeklyProgram(
             weekStartDate: d.weekStartDate,
             generatedAt: d.generatedAt,
@@ -602,7 +606,7 @@ enum JSONImportService {
         return wp
     }
 
-    private static func makeScheduleBlock(from d: ScheduleBlockDTO) -> ScheduleBlock {
+    static func makeScheduleBlock(from d: ScheduleBlockDTO) -> ScheduleBlock {
         let blockType = BlockType(rawValue: d.typeRaw) ?? .other
         let b = ScheduleBlock(
             dayOfWeek: d.dayOfWeek, startTime: d.startTime, endTime: d.endTime,
@@ -616,7 +620,7 @@ enum JSONImportService {
         return b
     }
 
-    private static func makeDailyLog(from d: DailyLogDTO, calendar: Calendar = .current) -> DailyLog {
+    static func makeDailyLog(from d: DailyLogDTO, calendar: Calendar = .current) -> DailyLog {
         let l = DailyLog(date: d.date, calendar: calendar)
         l.fastStart = d.fastStart
         l.fastEnd = d.fastEnd
@@ -662,7 +666,7 @@ enum JSONImportService {
         return l
     }
 
-    private static func makeLiftSession(from d: LiftSessionDTO) -> LiftSession {
+    static func makeLiftSession(from d: LiftSessionDTO) -> LiftSession {
         let session = LiftSession(date: d.date, template: d.template)
         session.sessionID = d.sessionID ?? session.sessionID
         session.totalVolumeLbs = d.totalVolumeLbs
@@ -690,7 +694,7 @@ enum JSONImportService {
         return session
     }
 
-    private static func makeBasketball(from d: BasketballSessionDTO) -> BasketballSession {
+    static func makeBasketball(from d: BasketballSessionDTO) -> BasketballSession {
         let s = BasketballSession(date: d.date, startTime: d.startTime, endTime: d.endTime)
         s.avgHR = d.avgHR
         s.maxHR = d.maxHR
@@ -701,7 +705,7 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeSwim(from d: SwimSessionDTO) -> SwimSession {
+    static func makeSwim(from d: SwimSessionDTO) -> SwimSession {
         let s = SwimSession(date: d.date, poolLengthMeters: d.poolLengthMeters)
         s.laps = d.laps
         s.totalMeters = d.totalMeters
@@ -712,21 +716,21 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeLab(from d: LabDrawDTO) -> LabDraw {
+    static func makeLab(from d: LabDrawDTO) -> LabDraw {
         let l = LabDraw(date: d.date, values: d.values)
         l.notes = d.notes
         l.sourcePdfFilename = d.sourcePdfFilename
         return l
     }
 
-    private static func makeWearable(from d: WearableEntryDTO) -> WearableEntry {
+    static func makeWearable(from d: WearableEntryDTO) -> WearableEntry {
         let w = WearableEntry(date: d.date, source: d.source)
         w.metrics = d.metrics
         w.notes = d.notes
         return w
     }
 
-    private static func makeProtocol(from d: ProtocolEntryDTO) -> ProtocolEntry {
+    static func makeProtocol(from d: ProtocolEntryDTO) -> ProtocolEntry {
         let p = ProtocolEntry(date: d.date, category: d.category, title: d.title)
         p.notes = d.notes
         p.dose = d.dose
@@ -736,7 +740,7 @@ enum JSONImportService {
         return p
     }
 
-    private static func makePomodoro(from d: PomodoroSessionDTO) -> PomodoroSession {
+    static func makePomodoro(from d: PomodoroSessionDTO) -> PomodoroSession {
         let s = PomodoroSession(date: d.date, courseTag: d.courseTag,
                                 workMinutes: d.workMinutes, breakMinutes: d.breakMinutes)
         s.completedCycles = d.completedCycles
@@ -744,7 +748,7 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeAdmin(from d: AdminTaskDTO) -> AdminTask {
+    static func makeAdmin(from d: AdminTaskDTO) -> AdminTask {
         let a = AdminTask(title: d.title, category: d.category)
         a.dueDate = d.dueDate
         a.completed = d.completed
@@ -754,7 +758,7 @@ enum JSONImportService {
         return a
     }
 
-    private static func makeStreak(from d: LearningStreakDTO) -> LearningStreak {
+    static func makeStreak(from d: LearningStreakDTO) -> LearningStreak {
         let s = LearningStreak(module: d.module)
         s.currentStreak = d.currentStreak
         s.longestStreak = d.longestStreak
@@ -763,7 +767,7 @@ enum JSONImportService {
         return s
     }
 
-    private static func makeCharacterLog(from d: CharacterStateLogDTO) -> CharacterStateLog {
+    static func makeCharacterLog(from d: CharacterStateLogDTO) -> CharacterStateLog {
         let state = CharacterState(rawValue: d.stateRaw) ?? .neutral
         let log = CharacterStateLog(timestamp: d.timestamp, state: state, triggerReason: d.triggerReason)
         log.durationSeconds = d.durationSeconds

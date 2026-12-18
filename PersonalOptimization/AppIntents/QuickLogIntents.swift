@@ -254,7 +254,10 @@ struct LogWorkoutIntent: AppIntent {
         }
         let context = wrapper.mainContext
         let day = UserCalendar.current(modelContext: context).startOfDay(for: Date())
-        context.insert(WorkoutEvent(date: day, completed: true, source: type.toSource()))
+        // A fresh sourceID gives this manual event its own sync key, so the
+        // phone can tell it apart from another manual log of the same kind
+        // on the same day when the Watch sends it over.
+        context.insert(WorkoutEvent(date: day, completed: true, source: type.toSource(), sourceID: UUID()))
         do {
             try context.save()
         } catch {
