@@ -52,6 +52,10 @@ targets:
       - path: PersonalOptimization
         excludes:
           - "**/.DS_Store"
+      # Shown in Settings > About when AppLinks.privacyPolicy is empty.
+      # XcodeGen gives Markdown no build phase by default, so say it.
+      - path: docs/PRIVACY_POLICY.md
+        buildPhase: resources
     resources:
       - path: PersonalOptimization/Resources
         optional: true
@@ -64,8 +68,6 @@ targets:
         optional: true
       - path: PersonalOptimization/PrivacyInfo.xcprivacy
         optional: true
-      # Shown in Settings > About when AppLinks.privacyPolicy is empty.
-      - path: docs/PRIVACY_POLICY.md
       # DEBUG-only Anthropic API key bootstrap. Optional: file may not exist.
       # Gitignored. Release excludes it through EXCLUDED_SOURCE_FILE_NAMES
       # (settings.configs.Release below), so an archive never carries the key
