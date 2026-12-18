@@ -172,7 +172,7 @@ extension SettingsView {
 
         var components = URLComponents()
         components.scheme = "mailto"
-        components.path = "clayvis27@gmail.com"
+        components.path = AppLinks.supportEmail
         components.queryItems = [
             URLQueryItem(name: "subject", value: subject),
             URLQueryItem(name: "body", value: body)

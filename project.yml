@@ -64,8 +64,13 @@ targets:
         optional: true
       - path: PersonalOptimization/PrivacyInfo.xcprivacy
         optional: true
+      # Shown in Settings > About when AppLinks.privacyPolicy is empty.
+      - path: docs/PRIVACY_POLICY.md
       # DEBUG-only Anthropic API key bootstrap. Optional: file may not exist.
-      # Gitignored. See .dev-secrets/README.md.
+      # Gitignored. Release excludes it through EXCLUDED_SOURCE_FILE_NAMES
+      # (settings.configs.Release below), so an archive never carries the key
+      # even when the file is present at generation time. CI also fails a
+      # Release build that bundles any anthropic_key* file.
       - path: .dev-secrets/anthropic_key.txt
         optional: true
     info:
@@ -97,7 +102,6 @@ targets:
         NSHealthShareUsageDescription: Reads sleep, heart rate, HRV, activity, weight, and nutrition from Apple Health to power daily targets, character state, and weekly review insights.
         NSHealthUpdateUsageDescription: Writes workouts, water intake, and logged meals (calories and macros) to Apple Health so other apps can see them.
         NSCameraUsageDescription: Scans food barcodes and photographs InBody result sheets. Only a barcode's number is sent to the food database; images stay on your iPhone and aren't saved.
-        NSUserNotificationUsageDescription: Sends reminders for hydration, fast transitions, and scheduled blocks.
         NSSupportsLiveActivities: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -132,6 +136,10 @@ targets:
         DEVELOPMENT_ASSET_PATHS: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Release:
+          # Keeps the DEBUG-only dev key out of every Release build.
+          EXCLUDED_SOURCE_FILE_NAMES: anthropic_key.txt
     dependencies:
       - target: PersonalOptimizationWatch
       - target: PersonalOptimizationLiveActivity
@@ -203,6 +211,7 @@ targets:
     resources:
       - path: PersonalOptimizationWatch/Assets.xcassets
         optional: true
+      - path: PersonalOptimizationWatch/PrivacyInfo.xcprivacy
       - path: PersonalOptimization/MascotAssets.xcassets
         name: SharedMascotAssets
         optional: true
@@ -267,16 +276,20 @@ targets:
       # optional PNG catalog. Dependency-free by design (no models, no Theme).
       - path: PersonalOptimization/Modules/Character/MascotIllustration.swift
         name: SharedCharacter
+      # BuildConfig.appGroupID for the Home Screen widget's App Group.
+      - path: PersonalOptimization/Services/BuildConfig.swift
     resources:
       - path: PersonalOptimization/MascotAssets.xcassets
         name: SharedMascotAssets
         optional: true
+      - path: PersonalOptimizationLiveActivity/PrivacyInfo.xcprivacy
     info:
       path: PersonalOptimizationLiveActivity/Info.plist
       properties:
         CFBundleDisplayName: Live Activities
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TeamBundlePrefix: $(TEAM_BUNDLE_PREFIX)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -340,6 +353,7 @@ targets:
         optional: true
       - path: PersonalOptimization/Resources
         name: SharedResources
+      - path: PersonalOptimizationWatchComplications/PrivacyInfo.xcprivacy
     info:
       path: PersonalOptimizationWatchComplications/Info.plist
       properties:
