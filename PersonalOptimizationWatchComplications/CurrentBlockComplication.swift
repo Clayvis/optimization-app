@@ -40,14 +40,18 @@ struct CurrentBlockComplicationView: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(entry.label).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             Text(entry.title).font(.headline).lineLimit(1)
-            Text(entry.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            if !entry.subtitle.isEmpty {
+                Text(entry.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
         }
     }
 
     private var circular: some View {
         VStack(spacing: 0) {
             Text(entry.short).font(.caption2.weight(.bold))
-            Text(entry.compactTime).font(.caption2)
+            if !entry.compactTime.isEmpty {
+                Text(entry.compactTime).font(.caption2)
+            }
         }
     }
 
@@ -58,6 +62,6 @@ struct CurrentBlockComplicationView: View {
     }
 
     private var inline: some View {
-        Text("\(entry.short) · \(entry.compactTime)")
+        Text(entry.compactTime.isEmpty ? entry.short : "\(entry.short) · \(entry.compactTime)")
     }
 }

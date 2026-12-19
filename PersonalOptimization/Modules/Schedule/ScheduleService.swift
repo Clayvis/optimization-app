@@ -53,10 +53,33 @@ final class ScheduleService {
         }
     }
 
+    /// Today's blocks that have a set time: every block except a suggested
+    /// workout (a training block). A suggested workout is a suggestion for
+    /// the day, not an appointment, so it is never "now" or "next" and never
+    /// counted down to; show it by name only (`suggestedWorkout(in:)`).
+    func timedBlocks(for date: Date) -> [ScheduleBlock] {
+        Self.timedBlocks(in: todayBlocks(for: date))
+    }
+
+    /// Pure form of `timedBlocks(for:)`.
+    static func timedBlocks(in blocks: [ScheduleBlock]) -> [ScheduleBlock] {
+        blocks.filter { $0.type != .training }
+    }
+
+    /// The day's suggested workout (its first training block), if any.
+    static func suggestedWorkout(in blocks: [ScheduleBlock]) -> ScheduleBlock? {
+        blocks.first { $0.type == .training }
+    }
+
     /// Time interval until the next block boundary (start or end) on the same ISO weekday.
     /// Returns nil if no upcoming boundary today.
     func timeUntilNextTransition(from date: Date) -> TimeInterval? {
-        let blocks = todayBlocks(for: date)
+        timeUntilNextTransition(in: todayBlocks(for: date), from: date)
+    }
+
+    /// Pure form of `timeUntilNextTransition(from:)` over blocks the caller
+    /// already fetched (for example `timedBlocks(for:)`).
+    func timeUntilNextTransition(in blocks: [ScheduleBlock], from date: Date) -> TimeInterval? {
         let nowMinutes = minutesFromMidnight(at: date)
 
         var boundaries: [Int] = []

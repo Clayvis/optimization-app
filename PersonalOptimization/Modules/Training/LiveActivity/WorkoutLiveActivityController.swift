@@ -1,5 +1,6 @@
 import Foundation
 import ActivityKit
+import SwiftData
 import os
 
 /// Live activity facade for in-progress workouts (lift/basketball/swim/
@@ -77,6 +78,39 @@ final class WorkoutLiveActivityController {
 
     var trackedActivityCount: Int { activeIDs.count }
 
+    /// Ends the workout activities when no workout on this iPhone is under
+    /// way: one left on the Lock Screen after the app closed mid-workout
+    /// keeps a clock running for a workout that is over. Returns whether it
+    /// ended them. A workout still unfinished keeps its activity, since its
+    /// screen reuses it on resume.
+    @discardableResult
+    func endLeftoverInstance(modelContext: ModelContext, now: Date = Date()) async -> Bool {
+        guard !Self.hasSessionUnderWay(modelContext: modelContext, now: now) else { return false }
+        await endAllInstance()
+        return true
+    }
+
+    /// True when a lift, swim, basketball or custom session started in the
+    /// last day is still unfinished. A failed fetch counts as under way, so
+    /// nothing is ended on a guess.
+    static func hasSessionUnderWay(modelContext: ModelContext, now: Date = Date()) -> Bool {
+        let since = now.addingTimeInterval(-24 * 3600)
+        do {
+            let lifts = try modelContext.fetchCount(FetchDescriptor<LiftSession>(
+                predicate: #Predicate<LiftSession> { $0.durationMinutes == 0 && $0.date >= since }))
+            let swims = try modelContext.fetchCount(FetchDescriptor<SwimSession>(
+                predicate: #Predicate<SwimSession> { $0.durationMinutes == 0 && $0.date >= since }))
+            let games = try modelContext.fetchCount(FetchDescriptor<BasketballSession>(
+                predicate: #Predicate<BasketballSession> { $0.startTime == $0.endTime && $0.startTime >= since }))
+            let custom = try modelContext.fetchCount(FetchDescriptor<CustomActivitySession>(
+                predicate: #Predicate<CustomActivitySession> { $0.durationMinutes == 0 && $0.date >= since }))
+            return lifts + swims + games + custom > 0
+        } catch {
+            Logger.app.error("Unfinished workouts not read: \(error.localizedDescription, privacy: .public)")
+            return true
+        }
+    }
+
     // MARK: - Static facade
 
     @discardableResult
@@ -95,6 +129,11 @@ final class WorkoutLiveActivityController {
     /// Synchronous dismissal helper for service callers.
     static func dismissAllSync() {
         Task { @MainActor in await WorkoutLiveActivityController.endAll() }
+    }
+
+    /// At launch: ends a workout activity left from a workout that is over.
+    static func endLeftover(container: ModelContainer) {
+        Task { @MainActor in await shared.endLeftoverInstance(modelContext: container.mainContext) }
     }
 
     // MARK: - Live implementations

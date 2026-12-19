@@ -11,8 +11,17 @@ import SwiftData
 struct HydrationComplicationEntry: TimelineEntry, Sendable {
     let date: Date
     let progress: Double           // 0...1
-    let intakeOz: Int
-    let targetOz: Int
+    let intakeOz: Double
+    let targetOz: Double
+    /// Millilitres for people who chose metric; storage stays in ounces.
+    var metric: Bool = false
+    /// No profile on this Watch yet (the iPhone's first snapshot has not
+    /// arrived), or its store could not open: no numbers to show.
+    var needsPhone: Bool = false
+
+    var intakeValue: Int { WaterUnits.value(intakeOz, metric: metric) }
+    var targetValue: Int { WaterUnits.value(targetOz, metric: metric) }
+    var unit: String { WaterUnits.unit(metric: metric) }
 }
 
 struct HydrationTimelineProvider: TimelineProvider {
@@ -40,9 +49,12 @@ struct HydrationTimelineProvider: TimelineProvider {
     @MainActor
     static func makeEntry(at date: Date) -> HydrationComplicationEntry {
         guard let container = sharedContainer() else {
-            return HydrationComplicationEntry(date: date, progress: 0, intakeOz: 0, targetOz: 64)
+            return HydrationComplicationEntry(date: date, progress: 0, intakeOz: 0, targetOz: 0, needsPhone: true)
         }
         let context = container.mainContext
+        guard let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else {
+            return HydrationComplicationEntry(date: date, progress: 0, intakeOz: 0, targetOz: 0, needsPhone: true)
+        }
         // Device/user timezone (same source the phone uses), not a hardcoded
         // JST pin: the day boundary and weekday-target both follow travel.
         let cal = UserCalendar.current(modelContext: context)
@@ -50,7 +62,7 @@ struct HydrationTimelineProvider: TimelineProvider {
         let descriptor = FetchDescriptor<DailyLog>(
             predicate: #Predicate<DailyLog> { $0.date == day && $0.supersededAt == nil }
         )
-        let log = (try? context.fetch(descriptor))?.first  // MARK: try? justified - complication renders the 0/64 placeholder on a failed fetch.
+        let log = (try? context.fetch(descriptor))?.first  // MARK: try? justified - a failed fetch reads as nothing logged yet today.
         let intake = log?.waterOz ?? 0
         let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: context)  // MARK: try? justified - bundled resource; nil falls back to the 64oz floor.
         // Raised by the day's recorded training, like the app's own screens.
@@ -60,8 +72,9 @@ struct HydrationTimelineProvider: TimelineProvider {
         return HydrationComplicationEntry(
             date: date,
             progress: progress,
-            intakeOz: Int(intake),
-            targetOz: Int(target)
+            intakeOz: intake,
+            targetOz: target,
+            metric: profile.usesMetric
         )
     }
 
@@ -90,6 +103,36 @@ struct HydrationComplicationView: View {
     @Environment(\.widgetFamily) var family
 
     var body: some View {
+        if entry.needsPhone {
+            needsPhoneView
+        } else {
+            progressView
+        }
+    }
+
+    /// Before the first sync: points to the iPhone instead of a zero.
+    @ViewBuilder
+    private var needsPhoneView: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "iphone")
+                    .font(.caption)
+            }
+            .accessibilityLabel("Open Optimization on your iPhone")
+        case .accessoryCorner:
+            Text("Open iPhone")
+                .font(.caption2.weight(.bold))
+                .widgetCurvesContent()
+                .accessibilityLabel("Open Optimization on your iPhone")
+        default:
+            Text("Open Optimization on iPhone")
+        }
+    }
+
+    @ViewBuilder
+    private var progressView: some View {
         switch family {
         case .accessoryCircular:
             ZStack {
@@ -104,19 +147,20 @@ struct HydrationComplicationView: View {
                     Image(systemName: "drop.fill")
                         .font(.caption)
                         .foregroundStyle(.blue)
-                    Text("\(entry.intakeOz)")
+                    Text("\(entry.intakeValue)")
                         .font(.caption2.weight(.bold))
                         .monospacedDigit()
+                        .minimumScaleFactor(0.6)
                 }
             }
         case .accessoryCorner:
-            Text("\(entry.intakeOz)oz")
+            Text("\(entry.intakeValue)\(entry.unit)")
                 .font(.caption2.weight(.bold))
                 .widgetCurvesContent()
         case .accessoryInline:
-            Text("Hydration \(entry.intakeOz) / \(entry.targetOz) oz")
+            Text("Hydration \(entry.intakeValue) / \(entry.targetValue) \(entry.unit)")
         default:
-            Text("\(entry.intakeOz) / \(entry.targetOz) oz")
+            Text("\(entry.intakeValue) / \(entry.targetValue) \(entry.unit)")
         }
     }
 }

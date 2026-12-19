@@ -25,6 +25,9 @@ enum WatchChangeApplier {
         var touchedMinutes: Set<MinutesField> = []
         var touchedWorkouts = false
         var touchedCompletions = false
+        /// True when a fast with an end time was written (the Watch ended
+        /// or broke a fast), so the phone can end its fasting Live Activity.
+        var endedFast = false
     }
 
     // MARK: - Envelope (phone)
@@ -129,6 +132,7 @@ enum WatchChangeApplier {
             log.fastBrokeEarly = brokeEarly
             log.fastBreakReason = reason
             outcome.touchedDays.insert(calendar.startOfDay(for: day))
+            if end != nil { outcome.endedFast = true }
             return true
 
         case .completion(let d):

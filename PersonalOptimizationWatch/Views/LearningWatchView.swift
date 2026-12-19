@@ -8,6 +8,9 @@ import WatchKit
 @MainActor
 struct LearningWatchView: View {
     @Environment(\.modelContext) private var modelContext
+    /// Read through a query so the page redraws after a log here and after
+    /// a snapshot from the iPhone replaces the day's rows.
+    @Query private var logs: [DailyLog]
     @State private var refreshTrigger = 0
     @State private var feedbackMessage: String?
 
@@ -114,16 +117,13 @@ struct LearningWatchView: View {
         modelContext.saveOrLog()
         SyncHooks.minutes(key, minutes, at: Date())
         WKInterfaceDevice.current().play(.success)
+        WatchComplications.reloadAfterLearningLog()
         feedbackMessage = "+\(minutes) min logged"
         refreshTrigger += 1
     }
 
     private func todayLog() -> DailyLog? {
         let day = UserCalendar.current(modelContext: modelContext).startOfDay(for: Date())
-        let descriptor = FetchDescriptor<DailyLog>(
-            predicate: #Predicate<DailyLog> { $0.date == day }
-        )
-        // MARK: - try? justified because a failed fetch reads as no log yet; the rows show zero minutes.
-        return (try? modelContext.fetch(descriptor))?.first
+        return logs.first { $0.date == day && $0.supersededAt == nil }
     }
 }

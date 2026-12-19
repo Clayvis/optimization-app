@@ -47,4 +47,13 @@ final class WatchWorkoutRouter {
     func close() {
         destination = nil
     }
+
+    /// True while a workout screen is open, or a workout watchOS kept
+    /// running (or one that ended but was not saved yet) waits to reopen.
+    /// The iPhone's snapshot and history wait then, because the workout
+    /// screen holds the rows they replace.
+    var isWorkoutOpen: Bool {
+        let live = LiveWorkoutSessionService.shared
+        return destination != nil || live.hasAttachableWorkout || live.recoveredContext != nil
+    }
 }
