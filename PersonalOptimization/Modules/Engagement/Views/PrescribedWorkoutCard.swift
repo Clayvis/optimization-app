@@ -26,7 +26,10 @@ struct PrescribedWorkoutCard: View {
     @State private var selectedPrescription: PrescribedWorkout?
     @State private var errorMessage: String?
     @State private var apiKeyMissing = false
-    @State private var showingDetail = false
+    /// The prescription whose detail sheet is open. A sheet bound to the
+    /// model itself can never open blank, unlike a Bool flag read against
+    /// `todays` at presentation time.
+    @State private var detailPrescription: PrescribedWorkout?
     @State private var skipReason: String = ""
     @State private var showingSkipSheet = false
     @State private var showingAdaptSheet = false
@@ -53,35 +56,37 @@ struct PrescribedWorkoutCard: View {
     }
 
     var body: some View {
-        Button {
-            if todays != nil { showingDetail = true }
-        } label: {
-            cardBody
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel)
-        .task { await ensureLoaded() }
-        .modifier(SuggestedWorkoutNavigation(enabled: onOpenWorkout == nil,
-                                             isPresented: $showingWorkout,
-                                             prescription: selectedPrescription))
-        .onAppear {
-            // Re-check the API key whenever the card surfaces so a Settings
-            // change shows at once. Without a key the plan is built locally.
-            apiKeyMissing = !keychainHasApiKey()
-        }
-        .sheet(isPresented: $showingDetail) {
-            if let p = todays {
+        // A container, not a Button: a Button label is one accessibility
+        // element, so VoiceOver could not reach the action buttons inside.
+        // Tapping the card still opens the details; VoiceOver opens them from
+        // the title (see `cardBody`).
+        cardBody
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let p = todays { detailPrescription = p }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
+            .task { await ensureLoaded() }
+            .modifier(SuggestedWorkoutNavigation(enabled: onOpenWorkout == nil,
+                                                 isPresented: $showingWorkout,
+                                                 prescription: selectedPrescription))
+            .onAppear {
+                // Re-check the API key whenever the card surfaces so a Settings
+                // change shows at once. Without a key the plan is built locally.
+                apiKeyMissing = !keychainHasApiKey()
+            }
+            .sheet(item: $detailPrescription) { p in
                 PrescribedWorkoutDetailSheet(prescription: p)
             }
-        }
-        .sheet(isPresented: $showingSkipSheet) {
-            skipSheet
-                .presentationSizing(.form)
-        }
-        .sheet(isPresented: $showingAdaptSheet) {
-            adaptSheet
-                .presentationSizing(.form)
-        }
+            .sheet(isPresented: $showingSkipSheet) {
+                skipSheet
+                    .presentationSizing(.form)
+            }
+            .sheet(isPresented: $showingAdaptSheet) {
+                adaptSheet
+                    .presentationSizing(.form)
+            }
     }
 
     private func keychainHasApiKey() -> Bool {
@@ -113,6 +118,9 @@ struct PrescribedWorkoutCard: View {
                                                  rationale: p.rationale, template: p.template, modelUsed: p.modelUsed)
                 Text(summary.title)
                     .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Shows the plan details")
+                    .accessibilityAction { detailPrescription = p }
                 Text(summary.minutes.map { "\(summary.kindLabel.uppercased()) · ABOUT \($0) MIN" }
                      ?? summary.kindLabel.uppercased())
                     .font(.caption2.weight(.bold))
@@ -136,14 +144,19 @@ struct PrescribedWorkoutCard: View {
                 }
                 actionRow(prescription: p)
                 if let errorMessage { ErrorBanner(message: errorMessage) { self.errorMessage = nil } }
-            } else if let errorMessage {
-                Text(errorMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.orange)
             } else {
-                Text("Tap to receive today's prescribed workout.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                // A failed request keeps Generate under the error so the
+                // user can retry without leaving Today.
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Get today's suggested workout.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     Task { await generate(force: true) }
                 } label: {
@@ -151,6 +164,7 @@ struct PrescribedWorkoutCard: View {
                         .font(.subheadline.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(loading)
             }
         }
         .padding(16)
@@ -330,7 +344,7 @@ struct PrescribedWorkoutCard: View {
 
     private func accept(prescription: PrescribedWorkout) {
         if prescription.workoutType == .rest {
-            showingDetail = true
+            detailPrescription = prescription
         } else if let onOpenWorkout {
             onOpenWorkout(prescription)
         } else {

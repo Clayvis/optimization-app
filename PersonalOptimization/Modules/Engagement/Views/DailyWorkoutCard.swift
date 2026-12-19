@@ -366,7 +366,7 @@ struct DailyWorkoutCard: View {
             )) {
                 ForEach(durationOptions, id: \.self) { Text("\($0) min").tag($0) }
             }
-            .pickerStyle(.segmented)
+            .modifier(AdaptiveSegmentedPickerStyle())
             .accessibilityIdentifier("today.workoutDuration")
             if let plan = todaysPlan, plan.workoutType != .rest {
                 Text("Short on time?").font(.subheadline.weight(.semibold))
@@ -641,3 +641,17 @@ private let dailyWorkoutPreviewContainer: ModelContainer = {
     log.appleExerciseMinutes = 6
     return container
 }()
+
+/// Segmented at standard text sizes; a menu at accessibility sizes, where
+/// five or six segments clip their labels.
+private struct AdaptiveSegmentedPickerStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            content.pickerStyle(.menu)
+        } else {
+            content.pickerStyle(.segmented)
+        }
+    }
+}

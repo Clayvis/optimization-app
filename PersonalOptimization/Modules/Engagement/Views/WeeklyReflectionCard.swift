@@ -9,7 +9,9 @@ struct WeeklyReflectionCard: View {
     @Query(sort: [SortDescriptor(\WeeklyReflection.weekStartDate, order: .reverse)])
     private var reflections: [WeeklyReflection]
 
-    @State private var showingDetail = false
+    /// The reflection whose detail sheet is open. Bound to the model so the
+    /// sheet can never open blank.
+    @State private var detailReflection: WeeklyReflection?
 
     private var current: WeeklyReflection? {
         // Weekday numbering (1 = Sunday) is fixed by the gregorian calendar and
@@ -24,17 +26,14 @@ struct WeeklyReflectionCard: View {
 
     var body: some View {
         Button {
-            ensureGenerated()
-            showingDetail = true
+            detailReflection = ensureGenerated()
         } label: {
             cardBody
         }
         .buttonStyle(.plain)
         .task { ensureGenerated() }
-        .sheet(isPresented: $showingDetail) {
-            if let r = current {
-                WeeklyReflectionDetailView(reflection: r)
-            }
+        .sheet(item: $detailReflection) { reflection in
+            WeeklyReflectionDetailView(reflection: reflection)
         }
     }
 
@@ -81,10 +80,12 @@ struct WeeklyReflectionCard: View {
         }
     }
 
-    private func ensureGenerated() {
-        if current == nil {
-            _ = try? WeeklyReflectionService(modelContext: modelContext).currentOrGenerate()  // MARK: try? justified - best-effort; failure logged inside the called function.
-        }
+    /// This week's reflection, generating it when missing. Nil only when
+    /// generation failed; the card then keeps its "Tap to generate" line.
+    @discardableResult
+    private func ensureGenerated() -> WeeklyReflection? {
+        if let current { return current }
+        return try? WeeklyReflectionService(modelContext: modelContext).currentOrGenerate()  // MARK: try? justified - best-effort; nil keeps the card's generate prompt and opens no sheet.
     }
 }
 
@@ -159,7 +160,7 @@ private struct WeeklyReflectionDetailView: View {
             metricBox(label: "Fasting days", value: "\(reflection.fastingDaysCompleted)/7", tint: .indigo)
             metricBox(label: "Learning min", value: "\(reflection.learningMinutesTotal)", tint: .green)
             metricBox(label: "Best day",
-                      value: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][safe: reflection.bestDayOfWeek - 1] ?? "—",
+                      value: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][safe: reflection.bestDayOfWeek - 1] ?? "-",
                       tint: .orange)
         }
     }

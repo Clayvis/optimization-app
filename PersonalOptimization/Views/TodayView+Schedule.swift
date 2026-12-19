@@ -14,11 +14,14 @@ extension TodayView {
             // One fetch of today's blocks per render, shared by the next-block
             // card and the schedule list; the current block is picked from it
             // once instead of refetched for every row.
+            // Training blocks (the day's suggested workout) are left out of
+            // current/next: a suggestion never gets a start time or countdown.
             let schedule = service
             let blocks = schedule.todayBlocks(for: now)
-            let current = schedule.currentBlock(in: blocks, at: now)
+            let timed = NextBlockCard.timedBlocks(blocks)
+            let current = schedule.currentBlock(in: timed, at: now)
             NextBlockCard(current: current,
-                          next: schedule.nextBlock(in: blocks, after: now),
+                          next: schedule.nextBlock(in: timed, after: now),
                           nowMinutes: schedule.minutesFromMidnight(at: now))
             PrescribedWorkoutCard(onOpenWorkout: { openedSuggestion = $0 })
             scheduleBlocksCard(blocks: blocks, currentID: current?.id)
@@ -123,7 +126,9 @@ extension TodayView {
                 Text(block.activity)
                     .font(.body.weight(isCurrent ? .semibold : .regular))
                     .foregroundStyle(Theme.textPrimary)
-                Text("\(block.startTime) – \(block.endTime)")
+                // A training block is the day's suggested workout: no fixed
+                // time, so the row says "Suggested" instead of a time range.
+                Text(block.type == .training ? "Suggested" : "\(block.startTime) – \(block.endTime)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -32,22 +32,66 @@ final class WeeklyReflectionService {
         return try generate(weekStartDate: weekStart)
     }
 
-    /// Force-regenerates the reflection for the week containing `date`. Used
-    /// when the user adds late-day data and wants a fresh take.
+    /// Recomputes the reflection for the week containing `date`. Used when
+    /// the user adds late-day data and wants a fresh take. Updates the
+    /// existing row in place so the user's note (and any view bound to the
+    /// row) survives; inserts a row only when the week has none yet.
     @discardableResult
     func regenerate(asOf date: Date = Date()) throws -> WeeklyReflection {
         let weekStart = mondayOfWeek(containing: date)
         let descriptor = FetchDescriptor<WeeklyReflection>(
             predicate: #Predicate<WeeklyReflection> { $0.weekStartDate == weekStart }
         )
-        if let existing = modelContext.fetchFirstOrNil(descriptor) {
-            modelContext.delete(existing)
+        guard let existing = modelContext.fetchFirstOrNil(descriptor) else {
+            return try generate(weekStartDate: weekStart)
         }
-        return try generate(weekStartDate: weekStart)
+        apply(computeRollup(weekStartDate: weekStart), to: existing)
+        try modelContext.save()
+        logger.info("Regenerated reflection for week \(weekStart, privacy: .public)")
+        return existing
     }
 
-    /// Pure: generate from ActivityArchive rows in [weekStart, weekStart+7d).
     private func generate(weekStartDate: Date) throws -> WeeklyReflection {
+        let reflection = WeeklyReflection(weekStartDate: weekStartDate)
+        apply(computeRollup(weekStartDate: weekStartDate), to: reflection)
+        modelContext.insert(reflection)
+        try modelContext.save()
+        logger.info("Generated reflection for week \(weekStartDate, privacy: .public)")
+        return reflection
+    }
+
+    /// Computed fields of one week's reflection. Never carries `userNote`.
+    private struct Rollup {
+        let adherencePercent: Double
+        let bestDomain: String
+        let weakestDomain: String
+        let bestDayOfWeek: Int
+        let workoutCount: Int
+        let hydrationDaysMet: Int
+        let fastingDaysCompleted: Int
+        let learningMinutesTotal: Int
+        let dominantMascotState: String
+        let coachMessage: String
+    }
+
+    /// Writes the computed fields onto `reflection`. Leaves `userNote` and
+    /// `weekStartDate` untouched.
+    private func apply(_ rollup: Rollup, to reflection: WeeklyReflection) {
+        reflection.generatedAt = Date()
+        reflection.adherencePercent = rollup.adherencePercent
+        reflection.bestDomain = rollup.bestDomain
+        reflection.weakestDomain = rollup.weakestDomain
+        reflection.bestDayOfWeek = rollup.bestDayOfWeek
+        reflection.workoutCount = rollup.workoutCount
+        reflection.hydrationDaysMet = rollup.hydrationDaysMet
+        reflection.fastingDaysCompleted = rollup.fastingDaysCompleted
+        reflection.learningMinutesTotal = rollup.learningMinutesTotal
+        reflection.dominantMascotState = rollup.dominantMascotState
+        reflection.coachMessage = rollup.coachMessage
+    }
+
+    /// Aggregates ActivityArchive rows in [weekStart, weekStart+7d).
+    private func computeRollup(weekStartDate: Date) -> Rollup {
         let cal = jstCalendar()
         let weekEnd = cal.date(byAdding: .day, value: 7, to: weekStartDate) ?? weekStartDate
 
@@ -91,9 +135,7 @@ final class WeeklyReflectionService {
             bestDomain: bestDomain
         )
 
-        let reflection = WeeklyReflection(
-            weekStartDate: weekStartDate,
-            generatedAt: Date(),
+        return Rollup(
             adherencePercent: adherenceMean,
             bestDomain: bestDomain,
             weakestDomain: weakestDomain,
@@ -105,10 +147,6 @@ final class WeeklyReflectionService {
             dominantMascotState: dominantState,
             coachMessage: coachMessage
         )
-        modelContext.insert(reflection)
-        try modelContext.save()
-        logger.info("Generated reflection for week \(weekStartDate, privacy: .public)")
-        return reflection
     }
 
     /// Pure helper for the identity-framed coach message. Stays as a static
@@ -121,7 +159,7 @@ final class WeeklyReflectionService {
             return "You showed up \(pct)% this week. That's the standard, not the exception."
         }
         if pct >= 60 {
-            return "Solid week — \(pct)% adherence with \(workouts) workout\(workouts == 1 ? "" : "s") logged. Build on the \(bestDomain) base."
+            return "Solid week. \(pct)% adherence with \(workouts) workout\(workouts == 1 ? "" : "s") logged. Build on the \(bestDomain) base."
         }
         if pct >= 30 {
             return "A few hits, a few misses. \(pct)% week. The pattern matters more than any single day."

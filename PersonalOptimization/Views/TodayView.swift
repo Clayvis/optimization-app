@@ -37,6 +37,10 @@ struct TodayView: View {
     /// (or the surprise marked seen) on a later day.
     @State var insightsContent: DayScoped<TodayInsightsContent>?
     @State private var pendingCelebration: MilestoneUnlock?
+    /// A milestone that unlocked while another sheet was up. SwiftUI shows
+    /// one sheet at a time and drops the second, so it waits here and is
+    /// presented once that sheet closes (or on the next minute tick).
+    @State private var deferredCelebration: MilestoneUnlock?
     @State var showingMemorySheet = false
     @AppStorage("today.insightsExpanded") var insightsExpanded = false
     @AppStorage("today.planExpanded") var planExpanded = false
@@ -45,6 +49,10 @@ struct TodayView: View {
     @State var showingBodyInfoSheet = false
     /// Suggestion opened from the card inside the List; see PrescribedWorkoutCard.onOpenWorkout.
     @State var openedSuggestion: PrescribedWorkout?
+    /// Full persona questionnaire opened from the weekly question card. The
+    /// destination lives on the scroll view, which stays on screen when the
+    /// card leaves the stack.
+    @State var showingPersonaQuestionnaire = false
 
     // V11 launch-polish (Item 6): services held in @State so they survive
     // body evaluations. Pre-refactor these were computed every render
@@ -127,6 +135,7 @@ struct TodayView: View {
             .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
             .navigationTitle(weekdayTitle)
             .navigationDestination(item: $openedSuggestion) { SuggestedWorkoutDestination(prescription: $0) }
+            .navigationDestination(isPresented: $showingPersonaQuestionnaire) { PersonaQuestionnaireView() }
             // Dojo ground: layered ink gradient + faint asanoha lattice behind
             // the card stack.
             .background(DojoBackground())
@@ -172,6 +181,10 @@ struct TodayView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { now = Date() }
             }
+            // `now` moves on appear, on each log, on foreground and on the
+            // minute tick: each is a chance to show a deferred celebration
+            // after a sheet this view does not own has closed.
+            .onChange(of: now) { _, _ in presentDeferredCelebration() }
             .onChange(of: activeHealthKitError) { _, error in
                 if error != nil { healthExpanded = true }
             }
@@ -205,11 +218,11 @@ struct TodayView: View {
             .sheet(item: $pendingCelebration) { unlock in
                 MilestoneCelebrationSheet(unlock: unlock)
             }
-            .sheet(isPresented: $showingMemorySheet) {
+            .sheet(isPresented: $showingMemorySheet, onDismiss: { presentDeferredCelebration() }) {
                 CoachMemoryEntrySheet()
                     .presentationSizing(.form)
             }
-            .sheet(isPresented: $showingBodyInfoSheet) {
+            .sheet(isPresented: $showingBodyInfoSheet, onDismiss: { presentDeferredCelebration() }) {
                 BodyInfoSheet()
                     .presentationSizing(.form)
             }
@@ -271,9 +284,37 @@ struct TodayView: View {
         let milestones = MilestoneService(modelContext: modelContext)
         _ = try? milestones.evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
         if let next = milestones.nextPendingCelebration() {
-            pendingCelebration = next
+            presentCelebration(next)
         }
         _ = try? AchievementService(modelContext: modelContext).evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
+    }
+
+    /// Shows `unlock` now, or defers it while another sheet is up (a second
+    /// sheet would be dropped and the celebration lost for the session).
+    private func presentCelebration(_ unlock: MilestoneUnlock) {
+        // One celebration at a time; the next shows after its Continue.
+        guard pendingCelebration == nil else { return }
+        if showingMemorySheet || showingBodyInfoSheet || showingProtocolDetail || Self.windowIsPresenting() {
+            deferredCelebration = unlock
+        } else {
+            deferredCelebration = nil
+            pendingCelebration = unlock
+        }
+    }
+
+    /// Presents a celebration deferred by `presentCelebration`, if any.
+    func presentDeferredCelebration() {
+        guard let unlock = deferredCelebration else { return }
+        presentCelebration(unlock)
+    }
+
+    /// True while any sheet or cover is up in the key window, including one
+    /// a card on Today presented, which this view cannot observe directly.
+    private static func windowIsPresenting() -> Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
     }
 
     /// Travel, sick day or an automatic streak freeze, when one applies today.

@@ -8,6 +8,11 @@ import SwiftData
 /// rather than crashing.
 @MainActor
 struct DailyProgressBars: View {
+    /// The caller's clock (TodayView's minute tick). Every "today" here keys
+    /// off it, so the bars move to the new day at midnight instead of
+    /// showing yesterday's log until something else redraws them.
+    var now: Date = Date()
+
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
     @Query private var logs: [DailyLog]
@@ -34,9 +39,14 @@ struct DailyProgressBars: View {
     @State private var moveGoalMultiplier: Double = 1.0
     @State private var moveGoalNote: String?
 
+    /// Start of the current day on the app calendar.
+    private var today: Date {
+        UserCalendar.current(modelContext: modelContext).startOfDay(for: now)
+    }
+
     private var todayLog: DailyLog? {
         let cal = UserCalendar.current(modelContext: modelContext)
-        let day = cal.startOfDay(for: Date())
+        let day = today
         return logs.first(where: { $0.supersededAt == nil && cal.isDate($0.date, inSameDayAs: day) })
     }
 
@@ -62,7 +72,7 @@ struct DailyProgressBars: View {
     private var sessionCaloriesEstimate: Double {
         var total: Double = 0
         let cal = UserCalendar.current(modelContext: modelContext)
-        let day = cal.startOfDay(for: Date())
+        let day = today
 
         // Lift: rough estimate from volume × 0.04 kcal/lb (compound lifts).
         for s in liftSessions where cal.isDate(s.date, inSameDayAs: day) {
@@ -98,7 +108,6 @@ struct DailyProgressBars: View {
     /// Today's minimum: the weekday target raised by today's recorded training.
     private var hydrationTargetMin: Double {
         let cal = UserCalendar.current(modelContext: modelContext)
-        let now = Date()
         let trainingOz = HydrationTrainingAdjustment.adjustmentOz(for: now, records: effortRecords, calendar: cal)
         return ProtocolRules.hydrationTargetMin(for: now, targets: hydrationTargets, calendar: cal,
                                                 trainingAdjustmentOz: trainingOz)
@@ -164,14 +173,20 @@ struct DailyProgressBars: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dojoCardSurface()
-        .task {
+        // Runs on appear and again when the day changes: a new day has a new
+        // weekday hydration target and a new readiness.
+        .task(id: today) {
             await loadHydrationTarget()
             loadReadiness()
-            // Baseline the buckets silently so opening the screen never
-            // haptics for progress already made.
+            // Baseline the buckets silently so opening the screen (or a new
+            // day starting) never haptics for progress already made.
             for (label, progress) in currentProgress() {
                 milestoneBuckets[label] = Self.milestoneBucket(progress)
             }
+        }
+        // A Health sync is how same-day readiness data arrives.
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
+            loadReadiness()
         }
         .onChange(of: caloriesProgress) { trackMilestone(label: "Move", progress: caloriesProgress) }
         .onChange(of: hydrationProgress) { trackMilestone(label: "Hydration", progress: hydrationProgress) }
@@ -206,7 +221,7 @@ struct DailyProgressBars: View {
     /// low readiness drops it to a winnable restore goal.
     private func loadReadiness() {
         guard let profile = profiles.first else { return }
-        let now = Date()
+        let now = self.now
         let detail = RecoveryGate.withTrainingLoad(modelContext: modelContext,
                                                    timezone: UserCalendar.timezone(modelContext: modelContext),
                                                    asOf: now)
