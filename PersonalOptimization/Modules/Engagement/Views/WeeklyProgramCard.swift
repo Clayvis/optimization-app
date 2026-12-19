@@ -12,7 +12,9 @@ struct WeeklyProgramCard: View {
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var apiKeyMissing = false
-    @State private var showingDetail = false
+    /// The program whose detail sheet is open. Bound to the model so the
+    /// sheet can never open blank.
+    @State private var detailProgram: WeeklyProgram?
     @State private var showingConsent = false
 
     /// The program CoachService generates and reads for today: on Sunday the
@@ -28,21 +30,36 @@ struct WeeklyProgramCard: View {
     }
 
     var body: some View {
-        Button {
-            if current != nil { showingDetail = true }
-        } label: {
-            cardBody
-        }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $showingDetail) {
-            if let p = current {
-                WeeklyProgramDetailSheet(program: p)
+        // A container, not a Button: a Button label is one accessibility
+        // element, so VoiceOver could not reach Generate inside. Tapping the
+        // card still opens the plan; VoiceOver opens it from the hint line.
+        cardBody
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let p = current { detailProgram = p }
             }
-        }
-        .sheet(isPresented: $showingConsent) {
-            AIConsentSheet {
-                Task { await generate() }
+            .accessibilityElement(children: .contain)
+            .onAppear {
+                // Without a key there is nothing to generate: say so up front
+                // instead of walking the user through the consent sheet first.
+                apiKeyMissing = !keychainHasApiKey()
             }
+            .sheet(item: $detailProgram) { program in
+                WeeklyProgramDetailSheet(program: program)
+            }
+            .sheet(isPresented: $showingConsent) {
+                AIConsentSheet {
+                    Task { await generate() }
+                }
+            }
+    }
+
+    private func keychainHasApiKey() -> Bool {
+        do {
+            let key = try KeychainService.shared.getApiKey()
+            return !key.isEmpty
+        } catch {
+            return false
         }
     }
 
@@ -60,11 +77,7 @@ struct WeeklyProgramCard: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            if apiKeyMissing {
-                Text("Set your Anthropic API key in Settings to enable weekly programming.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else if let p = current {
+            if let p = current {
                 if !p.coachNarrative.isEmpty {
                     Text(p.coachNarrative)
                         .font(.subheadline)
@@ -74,15 +87,28 @@ struct WeeklyProgramCard: View {
                 Text("Tap to see day-by-day plan.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if let errorMessage {
-                Text(errorMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.orange)
-            } else {
-                Text(isPlanningAhead ? "No program for next week yet. Generate it now."
-                                     : "No active weekly program. Generate this week's pass.")
+                    .accessibilityLabel("See day-by-day plan")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { detailProgram = p }
+            } else if apiKeyMissing {
+                // An existing program still shows; without a key the user
+                // only cannot generate a new one.
+                Text("Set your Anthropic API key in Settings to enable weekly programming.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            } else {
+                // A failed request keeps Generate under the error for a retry.
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(isPlanningAhead ? "No program for next week yet. Generate it now."
+                                         : "No active weekly program. Generate this week's pass.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     // Ask once before the first request sends data to Anthropic.
                     if AIConsent.isGranted() {
@@ -95,6 +121,7 @@ struct WeeklyProgramCard: View {
                         .font(.subheadline.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(loading)
             }
         }
         .padding(16)
@@ -131,12 +158,7 @@ private struct WeeklyProgramDetailSheet: View {
                             .font(.body)
                     }
                     Divider()
-                    Text("Plan (raw)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                    Text(program.programJSON)
-                        .font(.caption.monospaced())
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    planRows
                     Divider()
                     HStack {
                         Text("Generated: \(program.generatedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -154,6 +176,78 @@ private struct WeeklyProgramDetailSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// The plan as one readable row per day. The raw JSON is shown only in
+    /// debug builds, and only when it cannot be read as days.
+    @ViewBuilder
+    private var planRows: some View {
+        let rows = WeeklyProgramDayRow.rows(fromProgramJSON: program.programJSON)
+        if rows.isEmpty {
+            Text("This program has no day-by-day plan.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            #if DEBUG
+            Text(program.programJSON)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(row.day): \(row.workout)")
+                            .font(.subheadline.weight(.semibold))
+                        if !row.rationale.isEmpty {
+                            Text(row.rationale)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+/// One readable row per day of a `WeeklyProgram.programJSON` (the "days"
+/// object the coach returns: `{"mon": {"workoutType": ..., "rationale": ...}}`).
+struct WeeklyProgramDayRow: Equatable, Identifiable, Sendable {
+    let day: String
+    let workout: String
+    let rationale: String
+    var id: String { day }
+
+    private static let weekOrder: [(key: String, name: String)] = [
+        ("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"),
+        ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")
+    ]
+
+    private struct Day: Decodable {
+        let workoutType: String?
+        let rationale: String?
+    }
+
+    /// Monday-first rows for the days present. Empty when the JSON is not a
+    /// days object (the view then says there is no day-by-day plan).
+    static func rows(fromProgramJSON json: String) -> [WeeklyProgramDayRow] {
+        guard let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: Day].self, from: data)  // MARK: try? justified - a plan that does not decode shows the no-plan line instead.
+        else { return [] }
+        let days = Dictionary(decoded.map { ($0.key.lowercased(), $0.value) },
+                              uniquingKeysWith: { first, _ in first })
+        return weekOrder.compactMap { entry in
+            guard let day = days[entry.key] else { return nil }
+            let raw = day.workoutType ?? ""
+            let workout = PrescribedWorkoutType(rawValue: raw)?.displayName
+                ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
+            return WeeklyProgramDayRow(day: entry.name,
+                                       workout: workout.isEmpty ? "Not set" : workout,
+                                       rationale: day.rationale ?? "")
         }
     }
 }

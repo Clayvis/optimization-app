@@ -5,25 +5,30 @@ import SwiftData
 /// library, dismissible, with inline answer for the multi-choice ones. Free-
 /// text questions route to the full PersonaQuestionnaireView. Throttled to
 /// at most once per week (handled by PersonaService.shouldShowWeeklyQuestion).
+///
+/// Today decides once per day whether to show the card and which question
+/// (see `TodayView.loadInsights`), then passes the question in. The card never
+/// re-reads the throttle in `body`: marking the question asked when it scrolls
+/// into view would otherwise make it vanish at that moment.
 @MainActor
 struct PersonaWeeklyQuestionCard: View {
+    let question: PersonaQuestion
+    /// Called when the user dismisses or answers, so Today stops showing it.
+    let onFinish: () -> Void
+    /// Opens the full questionnaire. Today owns the navigation destination,
+    /// which stays on screen when this card leaves.
+    let onAnswerInFull: () -> Void
+
     @Environment(\.modelContext) private var modelContext
-    @State private var dismissed = false
-    @State private var navigateToFull = false
 
     var body: some View {
         let service = PersonaService(modelContext: modelContext)
-        if !dismissed, service.shouldShowWeeklyQuestion(), let question = service.nextQuestion() {
-            content(question: question, service: service)
-                .navigationDestination(isPresented: $navigateToFull) {
-                    PersonaQuestionnaireView()
-                }
-                // Asked once it is actually on screen: Today builds its cards
-                // in one stack, so appearing is not the same as being seen.
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                    if visible { service.markQuestionAsked() }
-                }
-        }
+        content(question: question, service: service)
+            // Asked once it is actually on screen: Today builds its cards
+            // in one stack, so appearing is not the same as being seen.
+            .onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { service.markQuestionAsked() }
+            }
     }
 
     @ViewBuilder
@@ -37,7 +42,7 @@ struct PersonaWeeklyQuestionCard: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    dismissed = true
+                    onFinish()
                 } label: {
                     Image(systemName: "xmark")
                         .foregroundStyle(.secondary)
@@ -98,7 +103,7 @@ struct PersonaWeeklyQuestionCard: View {
         case .identityAnchors, .historicalAttempts, .goodWeek, .idealCoachLine:
             // Free-text answers route to the full questionnaire where there's room.
             Button {
-                navigateToFull = true
+                onAnswerInFull()
             } label: {
                 Label("Answer in Settings", systemImage: "arrow.right.circle.fill")
                     .font(.callout.weight(.semibold))
@@ -118,7 +123,7 @@ struct PersonaWeeklyQuestionCard: View {
                     apply(option.0)
                     service.recordAnswer(key: question.key)
                     modelContext.saveOrLog()
-                    dismissed = true
+                    onFinish()
                 } label: {
                     Text(option.1)
                         .font(.caption.weight(.semibold))

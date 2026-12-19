@@ -39,13 +39,34 @@ final class WeeklyReflectionServiceTests: XCTestCase {
         XCTAssertEqual(first.persistentModelID, second.persistentModelID)
     }
 
-    func test_regenerate_replacesExistingRow() throws {
+    func test_regenerate_updatesExistingRowInPlaceAndKeepsUserNote() throws {
         let first = try service.currentOrGenerate()
         first.userNote = "manual override"
         try context.save()
+        XCTAssertEqual(first.workoutCount, 0)
+
+        // Late data arrives after the first generation.
+        let monday = service.mondayOfWeek(containing: Date())
+        let archive = ActivityArchive(date: monday)
+        archive.masterMetric = 0.7
+        archive.workoutCount = 2
+        context.insert(archive)
+        try context.save()
 
         let regenerated = try service.regenerate()
-        XCTAssertNotEqual(first.persistentModelID, regenerated.persistentModelID)
+        XCTAssertEqual(first.persistentModelID, regenerated.persistentModelID)
+        XCTAssertEqual(regenerated.userNote, "manual override")
+        XCTAssertEqual(regenerated.workoutCount, 2)
+        XCTAssertEqual(regenerated.adherencePercent, 0.7, accuracy: 0.001)
+
+        let rows = try context.fetch(FetchDescriptor<WeeklyReflection>())
+        XCTAssertEqual(rows.count, 1)
+    }
+
+    func test_regenerate_withNoRow_insertsOne() throws {
+        let r = try service.regenerate()
+        XCTAssertNil(r.userNote)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<WeeklyReflection>()).count, 1)
     }
 
     func test_weekRollupAggregatesArchives() throws {
