@@ -84,11 +84,9 @@ struct ScheduleAnchorEditorView: View {
                     displayedComponents: .hourAndMinute
                 )
             }
-            if draft.isValid == false {
+            if let message = draft.validationMessage {
                 Section {
-                    Text(draft.hasSchoolRun
-                         ? "Wake must be before bedtime and drop-off must be before pickup."
-                         : "Wake must be before bedtime.")
+                    Text(message)
                         .font(.caption)
                         .foregroundStyle(.red)
                 }

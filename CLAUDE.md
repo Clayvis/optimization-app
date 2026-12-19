@@ -83,7 +83,7 @@ Non-destructive by construction (2026-05-30 stability pass, decision 013): Daily
 
 ActivityArchive (added M3.7) is an additive rollup; it does not replace or supersede source-of-truth session rows. Source rows remain intact even if archives are corrupted or migrated.
 
-Sync exception: the Watch holds a replica of the iPhone's data. `WatchSnapshotApplier` replaces the Watch's rows inside the snapshot window with the iPhone's copy (and the whole replica after a phone reset or restore). That replacement runs only on the Watch. On the iPhone, sync deletes only what the user deleted on the Watch (a drink).
+Sync exception: the Watch holds a replica of the iPhone's data. `WatchSnapshotApplier` replaces the Watch's rows inside the snapshot window with the iPhone's copy (and the whole replica after a phone reset or restore). That replacement runs only on the Watch, never touches a workout session that is still under way, and waits while a Watch workout is open. On the iPhone, sync deletes only what the user deleted on the Watch (a drink).
 
 If you find yourself writing `modelContext.delete(...)` inside a service method that runs on a timer, BG task, or any non-user-action path: stop. That violates retention. Add a TODO and surface it.
 
