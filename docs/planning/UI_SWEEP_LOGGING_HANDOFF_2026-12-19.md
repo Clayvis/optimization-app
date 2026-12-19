@@ -9,7 +9,7 @@ Verified by reading only (Linux, no Xcode). Nothing below has been compiled or r
 | # | Finding | Status |
 |---|---------|--------|
 | 1 | Second fast on one day erased the first / scheduled fast hidden | Fixed in FastingService: a scheduled window counts as ended only when the day's `fastEnd` is at or after its start; a day's finished fast is never overwritten (`FastingError.alreadyLoggedToday`, shown in the tab). Tests added. |
-| 2 | Manual fast across two midnights vanished | Fixed: `openFastLog` fetches the newest open, non-superseded row on or before the day, no two-day limit. Tests added. |
+| 2 | Manual fast across two midnights vanished | Fixed: `openFastLog` fetches the newest open, non-superseded row on or before the day, up to 7 days back (an older open row is ignored). Tests added. |
 | 3 | Water tab showed yesterday after midnight | Fixed: HydrationView rolls the day on `scenePhase == .active` and `UIApplication.significantTimeChangeNotification` and rebuilds the day view (and its queries) with `.id(day)`. |
 | 4 | Nutrition from the Dojo logged to a stale day | Fixed: `NutritionDayView(initialDate: Date? = nil)` resolves today on first appear; RootView call updated. |
 | 5 | Lab values with a decimal comma dropped | Fixed: `LocaleDecimal.parse` (Components/DecimalField.swift), non-numbers outlined and named on Save. Tests added. |

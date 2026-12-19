@@ -279,16 +279,24 @@ final class FastingService {
         return openFastLog(asOf: date) != nil
     }
 
+    /// How many days back an open fast still counts as in progress.
+    static let openFastLookbackDays = 7
+
     /// Most-recent DailyLog with an open fast (fastStart set, fastEnd nil)
-    /// on or before the day of `date`. No day limit: a manual fast that has
+    /// on or before the day of `date`, within `openFastLookbackDays`: a manual fast that has
     /// crossed two or more midnights stays visible and endable. It looked at
     /// today and yesterday only, so a 36-hour fast vanished and could not be
     /// ended.
     private func openFastLog(asOf date: Date) -> DailyLog? {
         let day = userCalendar.startOfDay(for: date)
+        // Look back a week: long enough for any extended fast, short enough
+        // that an old fast left open by mistake (or in imported data) does
+        // not reappear as a fast in progress.
+        let earliest = userCalendar.date(byAdding: .day, value: -Self.openFastLookbackDays, to: day) ?? day
         var descriptor = FetchDescriptor<DailyLog>(
             predicate: #Predicate<DailyLog> {
-                $0.date <= day && $0.fastStart != nil && $0.fastEnd == nil && $0.supersededAt == nil
+                $0.date <= day && $0.date >= earliest
+                    && $0.fastStart != nil && $0.fastEnd == nil && $0.supersededAt == nil
             },
             sortBy: [SortDescriptor(\.date, order: .reverse)]
         )

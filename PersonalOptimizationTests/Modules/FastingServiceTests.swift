@@ -485,6 +485,13 @@ final class FastingServiceTests: XCTestCase {
         XCTAssertFalse(service.hasManualFastInProgress(asOf: jstDate(2026, 5, 5, 14, 0)))
     }
 
+    /// A fast left open more than a week ago no longer counts as in progress.
+    func test_openFast_olderThanAWeek_isNotInProgress() throws {
+        _ = try service.startManualFast(at: jstDate(2026, 5, 1, 14, 0), profile: profile)
+        XCTAssertTrue(service.hasManualFastInProgress(asOf: jstDate(2026, 5, 7, 14, 0)))
+        XCTAssertFalse(service.hasManualFastInProgress(asOf: jstDate(2026, 5, 10, 14, 0)))
+    }
+
     private struct HM: Equatable { let h: Int; let m: Int }
 
     private func jstHourMinute(_ date: Date) -> HM {
