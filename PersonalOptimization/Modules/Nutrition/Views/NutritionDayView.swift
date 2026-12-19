@@ -15,9 +15,16 @@ struct NutritionDayView: View {
     @State private var editingEntry: FoodEntry?
     @State private var errorMessage: String?
     @State private var mealAction: NutritionMealAction?
+    /// The day to open on, or nil for today as of when the screen appears.
+    private let initialDate: Date?
+    @State private var resolvedInitialDate = false
 
-    init(initialDate: Date = Date()) {
-        _date = State(initialValue: initialDate)
+    /// `initialDate` nil opens on today, read when the screen appears. A
+    /// date captured when a link was drawn (the Dojo tile) could be hours or
+    /// days old by the time it was tapped, and meals then landed on that day.
+    init(initialDate: Date? = nil) {
+        self.initialDate = initialDate
+        _date = State(initialValue: initialDate ?? Date())
     }
 
     private var calendar: Calendar { UserCalendar.current(modelContext: modelContext) }
@@ -62,7 +69,8 @@ struct NutritionDayView: View {
                 }
             }
             .sheet(item: $addingSlot) { slot in
-                AddFoodSheet(slot: slot, loggedAt: logTime(for: slot), service: service)
+                AddFoodSheet(slot: slot, loggedAt: logTime(for: slot), service: service,
+                             mealHourDay: isToday ? nil : day)
                     .presentationSizing(.form)
             }
             .sheet(item: $mealAction) { action in
@@ -76,6 +84,11 @@ struct NutritionDayView: View {
             .sheet(isPresented: $showingTargets) {
                 NutritionTargetsSheet(service: service, date: day, weightLbs: profiles.first?.weightLbs)
                     .presentationSizing(.form)
+            }
+            .onAppear {
+                guard !resolvedInitialDate else { return }
+                resolvedInitialDate = true
+                date = initialDate ?? Date()
             }
             .task { await requestAuthorization() }
     }
@@ -316,18 +329,23 @@ struct NutritionSummaryCard: View {
                              unit: String,
                              tint: Color,
                              headline: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        // A target of 0 (or none) means "not tracking this one": show what
+        // was eaten, never "35 g over" or "35 of 0 g".
+        let hasTarget = (target ?? 0) > 0
+        return VStack(alignment: .leading, spacing: 4) {
             Text(name)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
-            Text(NutritionFormat.remaining(remaining ?? 0, unit: unit))
+            Text(hasTarget ? NutritionFormat.remaining(remaining ?? 0, unit: unit)
+                           : "\(NutritionFormat.wholeNumber(consumed)) \(unit)")
                 .font(headline ? Theme.numeral(22) : .subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            ProgressView(value: progress)
+            ProgressView(value: hasTarget ? progress : 0)
                 .tint(tint)
-            Text("\(NutritionFormat.wholeNumber(consumed)) of \(NutritionFormat.wholeNumber(target ?? 0)) \(unit)")
+            Text(hasTarget ? "\(NutritionFormat.wholeNumber(consumed)) of \(NutritionFormat.wholeNumber(target ?? 0)) \(unit)"
+                           : "No target")
                 .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(Theme.textTertiary)
@@ -369,7 +387,7 @@ struct FoodEntryRow: View {
 
 #Preview {
     NavigationStack {
-        NutritionDayView(initialDate: Date())
+        NutritionDayView()
     }
     .modelContainer(nutritionPreviewContainer)
 }

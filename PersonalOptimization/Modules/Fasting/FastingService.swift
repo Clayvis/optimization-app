@@ -16,11 +16,15 @@ struct FastWindow: Sendable, Equatable {
 enum FastingError: LocalizedError {
     case noActiveFast
     case alreadyFasting
+    /// The day's record already holds a finished fast. A day keeps one fast,
+    /// so a second one is refused rather than written over the first.
+    case alreadyLoggedToday
 
     var errorDescription: String? {
         switch self {
         case .noActiveFast: return "No active fast to end"
         case .alreadyFasting: return "A fast is already in progress"
+        case .alreadyLoggedToday: return "You already logged a fast today. The app keeps one fast per day."
         }
     }
 }
@@ -94,8 +98,10 @@ struct FastingPlan: Sendable, Equatable {
     /// One line for the coach and the workout planner.
     var coachLine: String {
         guard enabled else { return "Fasting: the user does not fast." }
-        var line = "Fasting plan: \(Self.clockText(startMinute)) to \(Self.clockText(endMinute)) (\(ratioText)); "
-            + "\(eatingWindowText.lowercased())."
+        // The coach reads a fixed 12-hour clock whatever the device shows.
+        let start = Self.clockText(startMinute, twentyFourHour: false)
+        let end = Self.clockText(endMinute, twentyFourHour: false)
+        var line = "Fasting plan: \(start) to \(end) (\(ratioText)); eating \(end.lowercased()) to \(start.lowercased())."
         switch trainsFasted {
         case false?: line += " The user does not train fasted: schedule and suggest training inside the eating window only."
         case true?: line += " The user is fine training fasted."
@@ -104,11 +110,20 @@ struct FastingPlan: Sendable, Equatable {
         return line
     }
 
-    /// "10 PM", "10:30 PM" (12-hour clock, the user's own).
-    static func clockText(_ minute: Int) -> String {
+    /// True when the device is set to a 24-hour clock (Settings > General >
+    /// Date & Time, or the region's default).
+    static var usesTwentyFourHourClock: Bool {
+        let format = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .autoupdatingCurrent) ?? "h a"
+        return !format.contains("a")
+    }
+
+    /// "10 PM", "10:30 PM" on a 12-hour clock; "22:00", "22:30" on a
+    /// 24-hour clock. Follows the device setting unless told otherwise.
+    static func clockText(_ minute: Int, twentyFourHour: Bool = FastingPlan.usesTwentyFourHourClock) -> String {
         let m = ((minute % 1440) + 1440) % 1440
         let hour24 = m / 60
         let minutes = m % 60
+        if twentyFourHour { return String(format: "%02d:%02d", hour24, minutes) }
         let hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12
         let suffix = hour24 < 12 ? "AM" : "PM"
         return minutes == 0 ? "\(hour12) \(suffix)" : String(format: "%d:%02d %@", hour12, minutes, suffix)
@@ -236,8 +251,15 @@ final class FastingService {
         guard let window = currentWindow(at: date, profile: profile) else {
             throw FastingError.noActiveFast
         }
+        if let existing = currentDailyLog(for: window.start), let end = existing.fastEnd {
+            // The day already holds a finished fast. Ended at or after this
+            // window's start, it is this fast, already ended; ended before,
+            // it is an earlier fast that must not be written over.
+            throw end >= window.start ? FastingError.noActiveFast : FastingError.alreadyLoggedToday
+        }
         let log = upsertDailyLog(for: window.start)
-        log.fastStart = window.start
+        // An open fast on the row (started by hand) keeps its own start.
+        if log.fastStart == nil { log.fastStart = window.start }
         log.fastEnd = date
         log.fastBrokeEarly = true
         log.fastBreakReason = reason
@@ -251,26 +273,35 @@ final class FastingService {
     }
 
     /// True when an in-progress fast (scheduled or manual) is recorded on a
-    /// recent DailyLog (`fastStart` set, `fastEnd` nil). Looks at today and
-    /// yesterday so a fast started before midnight stays endable in the
-    /// morning.
+    /// DailyLog (`fastStart` set, `fastEnd` nil), however many midnights ago
+    /// it started.
     func hasManualFastInProgress(asOf date: Date = Date()) -> Bool {
         return openFastLog(asOf: date) != nil
     }
 
-    /// Most-recent DailyLog with an open fast (fastStart set, fastEnd nil).
-    /// Looks at today + yesterday so a JST-evening start is endable in the AM.
+    /// How many days back an open fast still counts as in progress.
+    static let openFastLookbackDays = 7
+
+    /// Most-recent DailyLog with an open fast (fastStart set, fastEnd nil)
+    /// on or before the day of `date`, within `openFastLookbackDays`: a manual fast that has
+    /// crossed two or more midnights stays visible and endable. It looked at
+    /// today and yesterday only, so a 36-hour fast vanished and could not be
+    /// ended.
     private func openFastLog(asOf date: Date) -> DailyLog? {
-        if let today = currentDailyLog(for: date),
-           today.fastStart != nil, today.fastEnd == nil {
-            return today
-        }
-        let prior = userCalendar.date(byAdding: .day, value: -1, to: date) ?? date
-        if let yesterday = currentDailyLog(for: prior),
-           yesterday.fastStart != nil, yesterday.fastEnd == nil {
-            return yesterday
-        }
-        return nil
+        let day = userCalendar.startOfDay(for: date)
+        // Look back a week: long enough for any extended fast, short enough
+        // that an old fast left open by mistake (or in imported data) does
+        // not reappear as a fast in progress.
+        let earliest = userCalendar.date(byAdding: .day, value: -Self.openFastLookbackDays, to: day) ?? day
+        var descriptor = FetchDescriptor<DailyLog>(
+            predicate: #Predicate<DailyLog> {
+                $0.date <= day && $0.date >= earliest
+                    && $0.fastStart != nil && $0.fastEnd == nil && $0.supersededAt == nil
+            },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]
+        )
+        descriptor.fetchLimit = 1
+        return modelContext.fetchFirstOrNil(descriptor)
     }
 
     /// Returns the active fast considering both the scheduled window and any
@@ -279,9 +310,11 @@ final class FastingService {
     /// the previous day's log too.
     ///
     /// Also honors explicit "I'm done" intent: if the relevant day's DailyLog
-    /// has `fastEnd` set, no fast is active even if the scheduled window
-    /// boundary hasn't arrived yet. Without this, manually ending a fast
-    /// during the scheduled window would silently re-mark you as fasting.
+    /// has a `fastEnd` at or after the scheduled start, no fast is active even
+    /// if the scheduled window boundary hasn't arrived yet. Without this,
+    /// manually ending a fast during the scheduled window would silently
+    /// re-mark you as fasting. A fast that ended before the scheduled start
+    /// (an earlier fast that day) does not end the scheduled one.
     func activeFastWindow(at date: Date, profile: UserProfile) -> FastWindow? {
         if let log = openFastLog(asOf: date), let start = log.fastStart {
             // A manual fast has no fixed end; its nominal end is the plan's
@@ -297,7 +330,7 @@ final class FastingService {
             // The day this scheduled window started; that's where the
             // corresponding DailyLog row lives.
             let day = currentDailyLog(for: scheduled.start)
-            if let day, day.fastEnd != nil {
+            if let end = day?.fastEnd, end >= scheduled.start {
                 return nil
             }
             return scheduled
@@ -306,7 +339,9 @@ final class FastingService {
     }
 
     /// Manually starts a fast right now. Idempotent: throws `alreadyFasting`
-    /// when one is already open.
+    /// when one is already open, and `alreadyLoggedToday` when today's record
+    /// already holds a finished fast (a day keeps one fast; it used to be
+    /// written over, which erased the earlier one).
     @discardableResult
     func startManualFast(at date: Date = Date(), profile: UserProfile) throws -> DailyLog {
         if hasManualFastInProgress(asOf: date) {
@@ -318,6 +353,9 @@ final class FastingService {
            let log = upsertDailyLog(for: scheduled.start) as DailyLog?,
            log.fastStart != nil, log.fastEnd == nil {
             throw FastingError.alreadyFasting
+        }
+        if let today = currentDailyLog(for: date), today.fastStart != nil || today.fastEnd != nil {
+            throw FastingError.alreadyLoggedToday
         }
         let log = upsertDailyLog(for: date)
         log.fastStart = date
@@ -331,8 +369,9 @@ final class FastingService {
     }
 
     /// Manually ends the open fast right now. Records reason when supplied.
-    /// Throws `noActiveFast` when nothing is open. Looks at today and
-    /// yesterday so an evening-start fast is endable in the morning.
+    /// Throws `noActiveFast` when nothing is open. Finds the open fast on
+    /// whatever day it started, so an evening-start fast is endable in the
+    /// morning and a multi-day fast is endable at all.
     @discardableResult
     func endManualFast(at date: Date = Date(), reason: String? = nil) throws -> DailyLog {
         guard let log = openFastLog(asOf: date) else {

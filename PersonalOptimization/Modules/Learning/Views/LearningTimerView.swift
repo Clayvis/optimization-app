@@ -22,9 +22,22 @@ struct LearningTimerView: View {
         let cal = UserCalendar.deviceCalendar()
         let since = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: Date())) ?? Date()
         _logs = Query(filter: #Predicate<DailyLog> { $0.date >= since && $0.supersededAt == nil })
+        _startedAtStamp = AppStorage(wrappedValue: 0, Self.startedAtKey(for: module))
     }
 
-    @State private var startedAt: Date?
+    /// When the running session started, as seconds since 1970 (0 when none),
+    /// kept per module. It was view state, so going Back or the app being
+    /// closed lost a running session.
+    @AppStorage private var startedAtStamp: Double
+
+    static func startedAtKey(for module: LearningModule) -> String {
+        "learning.timer.startedAt.\(module.rawValue)"
+    }
+
+    private var startedAt: Date? {
+        get { startedAtStamp > 0 ? Date(timeIntervalSince1970: startedAtStamp) : nil }
+        nonmutating set { startedAtStamp = newValue?.timeIntervalSince1970 ?? 0 }
+    }
     @State private var celebrationTrigger = 0
 
     private let quickPicks = [5, 10, 15, 20, 30, 45]
@@ -91,6 +104,11 @@ struct LearningTimerView: View {
                 }
                 .buttonStyle(BladeButtonStyle())
                 .accessibilityLabel("Stop session and log elapsed minutes")
+                Button("Discard session", role: .destructive) {
+                    self.startedAt = nil
+                }
+                .font(.footnote)
+                .accessibilityLabel("Discard this session without logging it")
             } else {
                 ring(progress: Double(logged) / Double(target)) {
                     VStack(spacing: 0) {

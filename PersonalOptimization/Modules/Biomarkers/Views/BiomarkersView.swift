@@ -13,8 +13,11 @@ struct BiomarkersView: View {
 
     @State private var showEditor = false
     @State private var editorPrefill: ParsedLabReport?
-    @State private var showPDFImporter = false
-    @State private var showJSONImporter = false
+    /// What the one file importer is open for. Two `.fileImporter`
+    /// modifiers on one view meant only the last worked, so "Parse lab PDF"
+    /// did nothing.
+    @State private var showImporter = false
+    @State private var importKind: ImportKind = .pdf
     @State private var importError: String?
     @State private var importBusy = false
     @State private var interpretation: String?
@@ -23,6 +26,11 @@ struct BiomarkersView: View {
     /// The missing-key note is an optional setup step, shown calmly.
     @State private var interpretNeedsKey = false
     @State private var showingConsent = false
+
+    private enum ImportKind {
+        case pdf, json
+        var contentTypes: [UTType] { self == .pdf ? [.pdf] : [.json] }
+    }
 
     private var profile: UserProfile? { profiles.first }
     private var sex: String { BiomarkerCatalog.referenceSex(for: profile?.sex) }
@@ -68,12 +76,14 @@ struct BiomarkersView: View {
                             Label("Enter values", systemImage: "square.and.pencil")
                         }
                         Button {
-                            showPDFImporter = true
+                            importKind = .pdf
+                            showImporter = true
                         } label: {
                             Label("Parse lab PDF", systemImage: "doc.viewfinder")
                         }
                         Button {
-                            showJSONImporter = true
+                            importKind = .json
+                            showImporter = true
                         } label: {
                             Label("Import JSON export", systemImage: "square.and.arrow.down")
                         }
@@ -87,12 +97,16 @@ struct BiomarkersView: View {
         .sheet(isPresented: $showEditor) {
                 LabDrawEditorView(prefill: editorPrefill, sex: sex)
         }
-        .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf]) { result in
-                handlePDF(result)
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: importKind.contentTypes) { result in
+                switch importKind {
+                case .pdf: handlePDF(result)
+                case .json: handleJSON(result)
+                }
         }
-        .fileImporter(isPresented: $showJSONImporter, allowedContentTypes: [.json]) { result in
-                handleJSON(result)
-        }
+        // A new or changed latest draw makes the AI read stale: clear it so
+        // the card offers a fresh read of the draw on screen.
+        .onChange(of: latest?.persistentModelID) { _, _ in clearInterpretation() }
+        .onChange(of: latest?.values) { _, _ in clearInterpretation() }
         .overlay {
                 if importBusy {
                     ProgressView("Parsing…")
@@ -158,13 +172,33 @@ struct BiomarkersView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         let missing = PhenoAgeCalculator.missingMarkers(in: draw.values)
-                        Text("Needs \(missing.count) more marker\(missing.count == 1 ? "" : "s")")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                        Text(missing.compactMap { BiomarkerCatalog.all[$0]?.name }.joined(separator: ", "))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textTertiary)
-                            .lineLimit(2)
+                        if !missing.isEmpty {
+                            Text("Needs \(missing.count) more marker\(missing.count == 1 ? "" : "s")")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                            Text(missing.compactMap { BiomarkerCatalog.all[$0]?.name }.joined(separator: ", "))
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textTertiary)
+                                .lineLimit(2)
+                        } else if chrono == nil {
+                            // All nine markers are in; the age is what's missing
+                            // (no date of birth, or one after the draw date).
+                            Text("Add your date of birth in Settings")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                            Text("PhenoAge compares your markers with your age on the draw date.")
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("Couldn't be calculated")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                            Text("These values fall outside the range the PhenoAge formula handles. Check them against your report.")
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }
@@ -287,6 +321,12 @@ struct BiomarkersView: View {
                 }
             }
         }
+    }
+
+    private func clearInterpretation() {
+        interpretation = nil
+        interpretError = nil
+        interpretNeedsKey = false
     }
 
     /// Asks for consent the first time, then interprets.

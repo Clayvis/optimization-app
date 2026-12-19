@@ -411,6 +411,7 @@
 		9201829C1BF1BBB46F4153AE /* TrendAnalyticsServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D74ACD3F49452CFB17C185 /* TrendAnalyticsServiceTests.swift */; };
 		932C435A39736AD8BD8782A0 /* WorkoutChromeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52ABA7F73201B2FDBDA8023D /* WorkoutChromeViews.swift */; };
 		9539BA572E007D3F4BDF9529 /* ErrorBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E17A5E10EFA803A2312758C1 /* ErrorBanner.swift */; };
+		3AE8D524427D3D9756CC2A26 /* DecimalField.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3958325A1518780FD2912C9 /* DecimalField.swift */; };
 		95682A6C8CB03F102809FB92 /* MascotComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE3C14010480A8A180A4158 /* MascotComplication.swift */; };
 		956FDCF1B79C09CFF8407918 /* HealthKitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE13FE68863483CD8470256 /* HealthKitService.swift */; };
 		9577C79B850AE654683C4F41 /* LearningModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB5606768832CD31284D286 /* LearningModule.swift */; };
@@ -493,6 +494,7 @@
 		AC0FB05691E5808FE04BA857 /* NotificationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81284154F15F132A77F952B8 /* NotificationServiceTests.swift */; };
 		AC105C105A803DA62232DC65 /* CoachPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D30B063C68322173BE73D76 /* CoachPrompts.swift */; };
 		AC319DC7CE785B82CB26B0E5 /* PhenoAgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C71C9A7AF70C7B57BD81300 /* PhenoAgeTests.swift */; };
+		55F41F582D9A1113A206F672 /* LocaleDecimalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD8F79904EEB457587A8681 /* LocaleDecimalTests.swift */; };
 		AC591B76D74C4FB613F3B7BC /* DailyLogStoreDedupeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F5659BC52882AF6867587B /* DailyLogStoreDedupeTests.swift */; };
 		89A228AB726CE4BC9D7558FA /* SyncCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73B2B745197DD6835EFC558E /* SyncCoreTests.swift */; };
 		7EA85CB43CD815B92857EBA5 /* SyncSwitchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49D91D4AA60F21A07F3FB8CC /* SyncSwitchTests.swift */; };
@@ -861,6 +863,7 @@
 		1BCE71AEA316FE1447CBB073 /* AppGroupContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroupContainer.swift; sourceTree = "<group>"; };
 		1C30476F26619614BC0B0B0D /* NotificationActionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationActionHandler.swift; sourceTree = "<group>"; };
 		1C71C9A7AF70C7B57BD81300 /* PhenoAgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhenoAgeTests.swift; sourceTree = "<group>"; };
+		FAD8F79904EEB457587A8681 /* LocaleDecimalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocaleDecimalTests.swift; sourceTree = "<group>"; };
 		1C76FC65651FC3C15C1D8DB0 /* LearningStreak.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningStreak.swift; sourceTree = "<group>"; };
 		1C911AE0F6F2ABBA7558A305 /* MilestoneRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MilestoneRegistry.swift; sourceTree = "<group>"; };
 		1D07E40975A5EFFC26755ECF /* ScheduleSeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleSeedTests.swift; sourceTree = "<group>"; };
@@ -1229,6 +1232,7 @@
 		E024B2D5A8B1BEFD06CF14CB /* NutritionPhase2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionPhase2Tests.swift; sourceTree = "<group>"; };
 		E101C23255DD5128BB1F00BE /* SavedMeal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedMeal.swift; sourceTree = "<group>"; };
 		E17A5E10EFA803A2312758C1 /* ErrorBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorBanner.swift; sourceTree = "<group>"; };
+		E3958325A1518780FD2912C9 /* DecimalField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecimalField.swift; sourceTree = "<group>"; };
 		E1DD4476ED879CA8539E18E8 /* HabitReminderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitReminderSettings.swift; sourceTree = "<group>"; };
 		E25FF402D81A82437F21671E /* ActiveStatusService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveStatusService.swift; sourceTree = "<group>"; };
 		E3213F7FD2629597440D2580 /* WorkoutLiveActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityController.swift; sourceTree = "<group>"; };
@@ -1542,6 +1546,7 @@
 				942D33F675D78E8C35B0749A /* BodyInfoSheet.swift */,
 				21A455F239F4A230CCDE9CE2 /* DojoComponents.swift */,
 				E17A5E10EFA803A2312758C1 /* ErrorBanner.swift */,
+				E3958325A1518780FD2912C9 /* DecimalField.swift */,
 				ACDF6951DB72CDE79087BB60 /* Theme.swift */,
 			);
 			path = Components;
@@ -2185,6 +2190,7 @@
 				C588A635E0A7F644E8E0BA87 /* PerformanceRegressionTests.swift */,
 				62C8F58A99782B66ECCDFCB5 /* PerformanceTests.swift */,
 				1C71C9A7AF70C7B57BD81300 /* PhenoAgeTests.swift */,
+				FAD8F79904EEB457587A8681 /* LocaleDecimalTests.swift */,
 				4ECE93021E3416183D93C347 /* ProtocolGoalSnapshotTests.swift */,
 				5549BE89F7F0322F90FDF0B9 /* ProtocolRulesTests.swift */,
 			);
@@ -2594,6 +2600,7 @@
 				4DF5EBD84836C7737E30BE84 /* PersonaServiceInferenceTests.swift in Sources */,
 				65C16EB81E1766AE2A23316B /* PersonaServiceTests.swift in Sources */,
 				AC319DC7CE785B82CB26B0E5 /* PhenoAgeTests.swift in Sources */,
+				55F41F582D9A1113A206F672 /* LocaleDecimalTests.swift in Sources */,
 				AA84CC8D1BDF4EB9E10BCE89 /* PimsleurDeepLinkTests.swift in Sources */,
 				4892DC0123ED083FFD60EB5E /* PrescriptionGuardTests.swift in Sources */,
 				3C145031C9AAB2895B356800 /* ProfileServiceTests.swift in Sources */,
@@ -2733,6 +2740,7 @@
 				516517A7F84C6B69D548B368 /* KeyboardDoneButton.swift in Sources */,
 				74C047F9224E1C10494FFE0F /* EngagementMetricsService.swift in Sources */,
 				9539BA572E007D3F4BDF9529 /* ErrorBanner.swift in Sources */,
+				3AE8D524427D3D9756CC2A26 /* DecimalField.swift in Sources */,
 				C356BB707A4F038860F357B5 /* ExerciseCatalog.swift in Sources */,
 				FCB84214E09EB0BB0AE4D3FE /* FastingActivityAttributes.swift in Sources */,
 				255D8374E9BA90839391CC13 /* FastingLiveActivityController.swift in Sources */,
