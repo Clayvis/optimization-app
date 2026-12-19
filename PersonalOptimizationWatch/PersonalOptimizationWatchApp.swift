@@ -19,16 +19,23 @@ struct PersonalOptimizationWatchApp: App {
         container = bootstrap.container
         persistenceMode = bootstrap.mode
 
-        // Seed only against a durable store, only when the phone's onboarding
-        // gate would, and only after CloudKit has imported once, so a fresh
-        // watch never pushes the bundled schedule to the phone.
-        WatchScheduleSeeder.start(container: bootstrap.container, mode: bootstrap.mode)
-
         // Activate the WC session and consume events from the phone side. Each
         // event posts userStateChanged so the watch's CharacterState and
         // complications can react in real time (mirroring iOS). WC writes no
         // store rows here, so it is safe in any persistence mode.
         WatchConnectivityService.shared.activateIfPossible()
+
+        // Direct sync with the phone, against a durable store only. The
+        // watch never seeds a schedule of its own: the phone's snapshot
+        // brings the user's schedule and replaces the watch's copy.
+        if bootstrap.mode.isDurable {
+            WatchSyncCoordinator.startShared(container: bootstrap.container) {
+                WatchComplications.reloadAfterSync()
+            }
+        } else {
+            Logger.persistence.fault("Watch launching in recovery mode; direct sync not started.")
+        }
+
         Task { @MainActor in
             for await event in WatchConnectivityService.shared.lastEventStream {
                 NotificationCenter.default.post(name: .userStateChanged, object: event)

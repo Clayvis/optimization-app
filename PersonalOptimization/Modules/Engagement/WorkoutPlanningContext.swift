@@ -23,7 +23,7 @@ struct WorkoutPlanningContext {
     var guardContext: PrescriptionGuard.Context { input.guardContext }
 
     /// Profile metadata key for today's time budget (also the daily movement
-    /// goal on Today), synced through iCloud.
+    /// goal on Today), synced to the watch.
     static let timeBudgetKey = "dailyWorkout.goalMinutes"
     static let defaultTimeBudgetMinutes = 10
     static let timeBudgetOptions = [10, 20, 30, 45, 60]

@@ -159,7 +159,7 @@ final class WorkoutEffortServiceTests: XCTestCase {
         imported.averageHR = 132
         imported.estimatedEffort = 5
         try effort.recordHealthImport(imported)
-        // The watch's own record arrives later through CloudKit as a separate row.
+        // The watch's own record arrives later by sync as a separate row.
         let watch = WorkoutEffortRecord(activity: .lift, origin: .watch, startDate: start(),
                                         endDate: start().addingTimeInterval(3600), createdAt: now)
         watch.hkWorkoutUUID = uuid.uuidString

@@ -7,11 +7,25 @@ import os
 /// the Watch a fresh snapshot (which also confirms the changes it applied)
 /// and, now and then, the longer workout history.
 ///
-/// Not started yet: the app still syncs through iCloud until the switch in
-/// a later change. Tests drive it with closures in place of
-/// WatchConnectivity.
+/// The app starts one at launch against its durable store (`startShared`)
+/// and keeps it in `shared`. Tests drive their own with closures in place
+/// of WatchConnectivity.
 @MainActor
 final class PhoneSyncCoordinator {
+    /// The coordinator the iPhone app runs. Nil in tests, in UI tests, in
+    /// recovery mode and on the Watch, where the calls through it do nothing.
+    static var shared: PhoneSyncCoordinator?
+
+    /// Creates, keeps and starts the app's coordinator. Call once at launch,
+    /// after asking WatchConnectivity to activate, with the durable store
+    /// only. Sends made before activation finishes go again once it does.
+    static func startShared(container: ModelContainer) {
+        guard shared == nil else { return }
+        let coordinator = PhoneSyncCoordinator(container: container)
+        shared = coordinator
+        coordinator.start()
+    }
+
     private let container: ModelContainer
     private let ledgerStore: SyncLedgerStore
     private let sendSnapshot: (Data) -> Void
@@ -71,6 +85,10 @@ final class PhoneSyncCoordinator {
         switch delivery {
         case .envelope(let data): applyEnvelope(data)
         case .snapshotRequested: pushNow()
+        case .sessionActivated:
+            // A push made before activation was dropped, history included.
+            lastHistoryPush = nil
+            pushNow()
         case .snapshot, .history: break
         }
     }

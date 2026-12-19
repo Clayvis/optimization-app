@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import CloudKit
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -41,14 +40,6 @@ extension SettingsView {
             }
             .accessibilityIdentifier("settings.restoreData")
 
-            HStack {
-                Label("iCloud account", systemImage: iCloudIcon)
-                Spacer()
-                Text(iCloudStatusText)
-                    .foregroundStyle(iCloudStatusColor)
-                    .font(.caption)
-            }
-
             if let lastSyncDate {
                 HStack {
                     Label("Last HealthKit sync", systemImage: "clock")
@@ -79,37 +70,10 @@ extension SettingsView {
         } header: {
             Text("Data")
         } footer: {
-            Text("Your data lives in iCloud private database. Reinstalling the app restores your schedule, logs, streaks, and AI history when you sign back in with the same Apple ID. The Anthropic API key syncs via iCloud Keychain.")
+            Text("Your data stays on this iPhone and your Apple Watch, which sync with each other directly, not through iCloud. Deleting the app deletes it, so keep an export to move to a new iPhone or reinstall.")
         }
         .task {
             await loadDataSectionState()
-        }
-    }
-
-    private var iCloudIcon: String {
-        switch iCloudAccountStatus {
-        case .available: return "icloud.fill"
-        case .noAccount: return "icloud.slash"
-        default: return "icloud"
-        }
-    }
-
-    private var iCloudStatusText: String {
-        switch iCloudAccountStatus {
-        case .available:                return "Signed in"
-        case .noAccount:                return "Not signed in"
-        case .restricted:               return "Restricted"
-        case .temporarilyUnavailable:   return "Unavailable"
-        case .couldNotDetermine:        return "Checking…"
-        @unknown default:               return "Unknown"
-        }
-    }
-
-    private var iCloudStatusColor: Color {
-        switch iCloudAccountStatus {
-        case .available: return .green
-        case .noAccount, .restricted: return .orange
-        default: return .secondary
         }
     }
 
@@ -118,16 +82,6 @@ extension SettingsView {
         let logs = modelContext.fetchOrEmpty(FetchDescriptor<DailyLog>())
         let mostRecentSync = logs.compactMap(\.healthKitSyncedAt).max()
         lastSyncDate = mostRecentSync
-
-        // iCloud account status: cheap call to CKContainer. UI tests run an
-        // unsigned build with an in-memory store and no iCloud entitlement, and
-        // CKContainer traps when its container isn't entitled, so they skip it.
-        guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
-        let container = CKContainer(identifier: BuildConfig.cloudKitContainer)
-        // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
-        if let status = try? await container.accountStatus() {
-            iCloudAccountStatus = status
-        }
     }
 
     private func refreshFromHealthKit() async {

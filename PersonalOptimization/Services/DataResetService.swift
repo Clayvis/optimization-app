@@ -8,9 +8,9 @@ import os
 /// and track data from today on. Runs only from the Reset button in
 /// Settings > Data, behind a typed confirmation; nothing calls it on its own.
 ///
-/// Clears every SwiftData row (the deletions sync through iCloud, so the
-/// watch clears too) and this app's settings in UserDefaults and the shared
-/// App Group. Keeps the Anthropic API key in the Keychain and everything in
+/// Clears every SwiftData row and this app's settings in UserDefaults and
+/// the shared App Group, then starts a new sync epoch so the watch drops its
+/// copy and any change it made against the old data. Keeps the Anthropic API key in the Keychain and everything in
 /// Apple Health. Before erasing it saves a JSON backup to the app's
 /// Documents folder (Files > On My iPhone > PersonalOptimization), and it
 /// marks today as the fresh start so Health sync does not refill past days.
@@ -32,6 +32,7 @@ enum DataResetService {
         if let sharedDefaults { clearSettings(in: sharedDefaults) }
         FreshStart.mark(now, defaults: defaults)
         Logger.app.notice("App reset: \(deleted, privacy: .public) rows erased")
+        PhoneSyncCoordinator.shared?.dataWasReplaced()
         return Outcome(deletedRows: deleted, backupURL: backupURL)
     }
 
@@ -50,7 +51,7 @@ enum DataResetService {
     }
 
     /// Deletes every row of every model in the current schema, one by one so
-    /// CloudKit sees each deletion. Returns the number of rows deleted.
+    /// relationship delete rules run. Returns the number of rows deleted.
     static func eraseStore(modelContext: ModelContext) throws -> Int {
         var count = 0
         do {

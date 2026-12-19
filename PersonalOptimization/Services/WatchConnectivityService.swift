@@ -11,6 +11,9 @@ import WatchConnectivity
 protocol WCSessionTransport: AnyObject, Sendable {
     var isActivated: Bool { get }
     var isReachable: Bool { get }
+    /// False when there is no app on the other side to receive sync data:
+    /// on the iPhone, no paired Watch with this app installed.
+    var hasCounterpart: Bool { get }
     func sendMessage(_ message: [String: Any],
                      replyHandler: (([String: Any]) -> Void)?,
                      errorHandler: ((Error) -> Void)?)
@@ -28,6 +31,7 @@ protocol WCSessionTransport: AnyObject, Sendable {
 }
 
 extension WCSessionTransport {
+    var hasCounterpart: Bool { true }
     /// Transports without a queue (older fakes) drop queued transfers.
     func transferUserInfo(_ userInfo: [String: Any]) {}
     func updateApplicationContext(_ context: [String: Any]) throws {}
@@ -47,6 +51,13 @@ final class LiveWCSessionTransport: WCSessionTransport, @unchecked Sendable {
 
     var isActivated: Bool { WCSession.default.activationState == .activated }
     var isReachable: Bool { WCSession.default.isReachable }
+    var hasCounterpart: Bool {
+        #if os(watchOS)
+        return WCSession.default.isCompanionAppInstalled
+        #else
+        return WCSession.default.isPaired && WCSession.default.isWatchAppInstalled
+        #endif
+    }
     func sendMessage(_ message: [String: Any],
                      replyHandler: (([String: Any]) -> Void)?,
                      errorHandler: ((Error) -> Void)?) {
@@ -82,6 +93,11 @@ enum SyncDelivery: Sendable {
     case envelope(Data)
     /// The Watch asked for a fresh snapshot.
     case snapshotRequested
+    /// The WatchConnectivity session finished activating. Sends made before
+    /// that were dropped, so each side sends again (snapshot and history
+    /// from the iPhone, unconfirmed changes and a snapshot request from the
+    /// Watch).
+    case sessionActivated
 }
 
 /// Keys and file names the direct sync uses over WatchConnectivity.
@@ -116,11 +132,12 @@ struct RecentEventIDs: Sendable, Equatable {
 /// Phone↔watch real-time bridge. Two-way: phone pushes profile/state to the
 /// watch on demand; watch pushes session events back as soon as they happen.
 ///
-/// Battery posture: messages only when both apps are reachable. When the
-/// peer isn't reachable, we don't queue retries — CloudKit handles eventual
-/// consistency for the persisted SwiftData rows. This service exists for
-/// *real-time* signaling (workout started, fast ended, water logged) so the
-/// other device's UI updates within seconds rather than tens of seconds.
+/// Battery posture: live event messages go only when both apps are
+/// reachable, with no retries. The persisted rows travel separately through
+/// the direct sync payloads below (queued snapshot, history and change
+/// transfers that WatchConnectivity delivers later). The live events exist
+/// for *real-time* signaling (workout started, fast ended, water logged) so
+/// the other device's UI updates within seconds.
 ///
 /// Message shape is JSON. `send` uses `sendMessage` for live hints only;
 /// `sendGuaranteed` (workout start and end) also queues the event with
@@ -209,8 +226,7 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     }
 
     /// Send a live event to the peer. Drops silently if the peer isn't
-    /// reachable; CloudKit will reconcile the underlying SwiftData rows when
-    /// the peer comes back online.
+    /// reachable; the direct sync carries the underlying rows on its own.
     func send(_ event: WatchConnectivityEvent) {
         guard let transport else { return }
         guard transport.isActivated else { return }
@@ -263,7 +279,7 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     /// the budget goes as a file instead, since the application context
     /// is meant for small payloads.
     func sendSnapshot(_ data: Data) {
-        guard let transport, transport.isActivated else { return }
+        guard let transport, transport.isActivated, transport.hasCounterpart else { return }
         if data.count <= SyncProtocol.snapshotByteBudget {
             do {
                 try transport.updateApplicationContext([SyncWire.snapshotKey: data])
@@ -301,7 +317,7 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     }
 
     private func sendSyncFile(_ data: Data, kind: String) {
-        guard let transport, transport.isActivated else { return }
+        guard let transport, transport.isActivated, transport.hasCounterpart else { return }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("sync-\(kind)-\(UUID().uuidString).bin")
         do {
@@ -311,6 +327,12 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
             return
         }
         transport.transferFile(url, metadata: [SyncWire.fileKindKey: kind])
+    }
+
+    /// Tells the sync coordinators the session is ready, so what they sent
+    /// before activation (and was dropped) goes again.
+    func noteSessionActivated() {
+        syncContinuation?.yield(.sessionActivated)
     }
 
     /// Routes a direct-sync dictionary to `syncStream`. Returns false when
@@ -384,9 +406,18 @@ extension WatchConnectivityService: WCSessionDelegate {
             return
         }
         logger.info("WCSession activated state=\(activationState.rawValue, privacy: .public)")
+        if activationState == .activated { noteSessionActivated() }
     }
 
     #if os(iOS)
+    /// The Watch app was installed, or the iPhone paired with a Watch: its
+    /// sync data goes now instead of waiting for the next change.
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        if session.activationState == .activated, session.isPaired, session.isWatchAppInstalled {
+            noteSessionActivated()
+        }
+    }
+
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) {
         // iOS apps need to reactivate after a deactivate.
@@ -429,7 +460,8 @@ extension WatchConnectivityService: WCSessionDelegate {
 #endif
 
 /// Cross-device event payloads. Keep small and dumb — they're hints, not
-/// state. The persisted SwiftData rows are still the truth via CloudKit.
+/// state. The persisted SwiftData rows, carried by the direct sync, are the
+/// truth.
 struct WatchConnectivityEvent: Codable, Sendable {
     enum Kind: String, Codable, Sendable {
         case workoutStarted

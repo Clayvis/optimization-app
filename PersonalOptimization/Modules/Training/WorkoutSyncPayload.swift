@@ -3,8 +3,8 @@ import Foundation
 /// Payloads of the watch's `workoutStarted` and `workoutEnded` connectivity
 /// events. The watch sends each one live (when the phone is reachable) and
 /// queued (delivered later even when the phone app is closed), so the phone
-/// clears its "workout in progress" state and has the numbers before CloudKit
-/// delivers the rows. The session id lets the phone ignore a start that
+/// clears its "workout in progress" state and has the numbers before the
+/// direct sync delivers the rows. The session id lets the phone ignore a start that
 /// arrives after its own end.
 ///
 /// Foundation only, so the shape is testable on any platform.

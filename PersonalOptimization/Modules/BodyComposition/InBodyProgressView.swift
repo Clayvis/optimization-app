@@ -96,7 +96,7 @@ struct InBodyProgressView: View {
                 }
             } else {
                 ContentUnavailableView("InBody Progress Coach", systemImage: "figure.strengthtraining.traditional",
-                    description: Text("Take or choose a photo of your InBody result sheet, type the values, or import a JSON file. Your scans stay in your private iCloud data."))
+                    description: Text("Take or choose a photo of your InBody result sheet, type the values, or import a JSON file. Your scans stay on this iPhone."))
             }
             focusSection
             if focus.enabled {

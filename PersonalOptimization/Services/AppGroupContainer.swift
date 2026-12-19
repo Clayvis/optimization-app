@@ -4,8 +4,8 @@ import os
 /// Resolves the shared App Group container URL used by every production
 /// ModelContainer (phone, watch, complications). Falling back to the per-target
 /// sandbox would mean the watch and complications would each open their own
-/// local SwiftData store and rely entirely on CloudKit to reconcile, leaving
-/// the complication one CloudKit cycle behind the watch app it sits next to.
+/// local SwiftData store, and the complication would never see what the watch
+/// app it sits next to saves.
 enum AppGroupContainer {
     static let identifier = BuildConfig.appGroupID
 

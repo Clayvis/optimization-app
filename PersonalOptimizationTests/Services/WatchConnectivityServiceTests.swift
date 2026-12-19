@@ -191,6 +191,7 @@ final class WatchConnectivityServiceTests: XCTestCase {
 final class FakeWCTransport: WCSessionTransport, @unchecked Sendable {
     var isActivated: Bool = true
     var isReachable: Bool = true
+    var hasCounterpart: Bool = true
     var sentMessages: [[String: Any]] = []
     var transferredUserInfo: [[String: Any]] = []
     var applicationContexts: [[String: Any]] = []

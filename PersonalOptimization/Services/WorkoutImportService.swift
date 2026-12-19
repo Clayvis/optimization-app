@@ -70,7 +70,7 @@ struct ImportedWorkout: Sendable, Equatable {
     }
 
     /// True for workouts this app's own Apple Watch app recorded. Their
-    /// WorkoutEvent arrives with the watch session through CloudKit.
+    /// WorkoutEvent arrives from the watch by sync.
     var isFromOwnWatchApp: Bool {
         sourceBundleIdentifier == WorkoutImportService.ownWatchBundleIdentifier
     }
@@ -93,7 +93,7 @@ struct ImportedWorkout: Sendable, Equatable {
 /// HealthKit UUID, so re-firing the observer, or importing a workout this app
 /// itself wrote to Health, never double-counts. Workouts from this app's own
 /// watch app never create a WorkoutEvent here (the watch's own event arrives
-/// by CloudKit); their effort record is enriched and deduped by UUID instead.
+/// by sync); their effort record is enriched and deduped by UUID instead.
 /// Never deletes (retention).
 @MainActor
 final class WorkoutImportService {
@@ -168,7 +168,7 @@ final class WorkoutImportService {
             try effort.recordHealthImport(workout.effortInput, dateOfBirth: dateOfBirth, saving: false)
             effortWrites += 1
 
-            // The watch app's own WorkoutEvent arrives by CloudKit; a second
+            // The watch app's own WorkoutEvent arrives by sync; a second
             // event here would count the workout twice.
             if workout.isFromOwnWatchApp { continue }
             let existing = try modelContext.fetch(

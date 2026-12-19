@@ -29,8 +29,8 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     WATCHOS_DEPLOYMENT_TARGET: "11.0"
     # Centralized app-identity prefix. Override once and every target (App
-    # Group, CloudKit container, keychain service id, OS Log subsystem, BG
-    # task id) picks it up via BuildConfig.swift + Info.plist TeamBundlePrefix.
+    # Group, keychain service id, OS Log subsystem, BG task id) picks it up
+    # via BuildConfig.swift + Info.plist TeamBundlePrefix.
     TEAM_BUNDLE_PREFIX: com.rawlins.PersonalOptimization
   configs:
     Debug:
@@ -112,17 +112,11 @@ targets:
         UIBackgroundModes:
           - processing
           - fetch
-          - remote-notification
     entitlements:
       path: PersonalOptimization/PersonalOptimization.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-container-identifiers:
-          - iCloud.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-services:
-          - CloudKit
-        com.apple.developer.ubiquity-container-identifiers: []
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.rawlins.PersonalOptimization
         com.apple.developer.healthkit: true
@@ -214,6 +208,7 @@ targets:
       - path: PersonalOptimization/Services/SyncHooks.swift
       - path: PersonalOptimization/Services/SyncSaveObserver.swift
       - path: PersonalOptimization/Services/WatchSyncCoordinator.swift
+      - path: PersonalOptimization/Services/WatchSyncCatchUp.swift
       - path: PersonalOptimization/Services/PhoneSyncCoordinator.swift
       - path: PersonalOptimization/Services/AppGroupContainer.swift
       - path: PersonalOptimization/Services/AppNotifications.swift
@@ -256,11 +251,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-container-identifiers:
-          - iCloud.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-services:
-          - CloudKit
-        com.apple.developer.ubiquity-container-identifiers: []
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.rawlins.PersonalOptimization
         com.apple.developer.healthkit: true
@@ -382,11 +372,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-container-identifiers:
-          - iCloud.com.rawlins.PersonalOptimization
-        com.apple.developer.icloud-services:
-          - CloudKit
-        com.apple.developer.ubiquity-container-identifiers: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rawlins.PersonalOptimization.watchkitapp.complications

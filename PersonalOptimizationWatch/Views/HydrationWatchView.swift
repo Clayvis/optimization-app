@@ -125,8 +125,8 @@ struct HydrationWatchView: View {
         WKInterfaceDevice.current().play(.success)
         WatchComplications.reloadAfterWaterLog()
         // Real-time signal to the phone so the iOS UI updates within seconds
-        // instead of waiting on CloudKit propagation. Persisted SwiftData
-        // row + CloudKit sync remain the source of truth.
+        // instead of waiting for the sync. The saved row, sent by the direct
+        // sync, stays the source of truth.
         WatchConnectivityService.shared.send(
             WatchConnectivityEvent(
                 kind: .waterLogged,

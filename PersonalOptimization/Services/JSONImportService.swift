@@ -24,6 +24,8 @@ enum JSONImportService {
     /// Restores a previously-exported store. Replace semantics: deletes all
     /// existing entities for each type before inserting the imported records.
     /// This is round-trip lossless when the export+import cycle is uninterrupted.
+    /// On success it starts a new sync epoch, so the watch takes the restored
+    /// data in place of its own.
     static func restore(data: Data, modelContext: ModelContext) throws {
         let payload: ExportPayload
         do {
@@ -61,6 +63,9 @@ enum JSONImportService {
         // the whole restore.
         _ = try? DailyLogStore.forUser(modelContext: modelContext).dedupe()  // MARK: try? justified - post-import cleanup is best-effort; a failed dedupe leaves valid duplicate-tolerant data.
         Logger.persistence.info("Restore complete: \(payload.scheduleBlocks.count, privacy: .public) blocks, \(payload.dailyLogs.count, privacy: .public) logs")
+        // The watch drops its copy and any change made against the old data.
+        // Nil on the watch and in tests.
+        PhoneSyncCoordinator.shared?.dataWasReplaced()
     }
 
     private static func wipe(modelContext: ModelContext) throws {

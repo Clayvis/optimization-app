@@ -154,7 +154,7 @@ struct RestoreDataView: View {
     /// The confirmation's first paragraph: restore replaces, it does not merge.
     private static func replaceWarning(exportedAt: Date) -> String {
         let date = exportedAt.formatted(date: .abbreviated, time: .shortened)
-        return String(localized: "Restoring replaces what is on this iPhone. Your profile, schedule, daily logs, workouts, labs and other history are erased, then the file's copy is loaded. Anything you logged after \(date) is lost. With iCloud on, the change syncs to your other devices.")
+        return String(localized: "Restoring replaces what is on this iPhone. Your profile, schedule, daily logs, workouts, labs and other history are erased, then the file's copy is loaded. Anything you logged after \(date) is lost. Your Apple Watch then gets the restored data.")
     }
 
     private func handlePick(_ result: Result<URL, Error>) {

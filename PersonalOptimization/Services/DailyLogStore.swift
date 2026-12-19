@@ -47,9 +47,8 @@ final class DailyLogStore {
     }
 
     /// Metadata key for a random ID stamped on every row this store creates.
-    /// It travels with the row through CloudKit, so the phone and the watch
-    /// pick the same canonical row when each dedupes the same pair (see
-    /// `canonicalOrder`). Stored in `metadataBlob`: no schema change.
+    /// It travels with the row when it syncs, so any device that dedupes the
+    /// same pair picks the same canonical row (see `canonicalOrder`). Stored in `metadataBlob`: no schema change.
     static let rowIDKey = "dailyLog.rowID"
 
     /// Convenience for the very common "today" case. Avoids a Date() call at
@@ -67,8 +66,8 @@ final class DailyLogStore {
     /// contributes nothing to any aggregate while the row is retained.
     /// Idempotent: already-superseded rows are skipped, so re-running is a
     /// no-op. Runs once per install at launch (DailyLogDedupeOnce) and after
-    /// every CloudKit import (HydrationSyncRepair), since the phone and the
-    /// watch can each create today's row before they see the other's.
+    /// the phone applies the watch's changes (HydrationSyncRepair), since the
+    /// phone and the watch can each create today's row before they sync.
     ///
     /// Water on a day with HydrationEntry rows merges by
     /// HydrationRules.mergedWaterOz (entry sum, or the largest row), not by
@@ -81,7 +80,7 @@ final class DailyLogStore {
     /// not carry DailyLog.metadataBlob) have none, and each device fetches its own
     /// row first, so two devices would keep different rows and supersede
     /// each other's. Only the phone merges such days; the watch receives the
-    /// result through CloudKit.
+    /// result in the phone's sync snapshot.
     /// Returns how many rows were superseded.
     /// - Throws: SwiftData fetch or save errors.
     @discardableResult
@@ -255,9 +254,8 @@ final class DailyLogStore {
     /// it again on the kept row.
     ///
     /// So the canonical row's `metadataBlob` is rewritten only for a Rest
-    /// day. Each device dedupes on its own and CloudKit keeps the last
-    /// export of the whole blob, so a rewrite here can undo a Rest day
-    /// change the user makes on the other device before this one exports it.
+    /// day. A rewrite of the whole blob can undo a change made to the same
+    /// blob elsewhere that has not synced yet, so it stays as rare as possible.
     /// The "Train today" choice moves the same way, unless the kept row
     /// already answers it or rests the day.
     static func mergeMetadata(source: DailyLog, into target: DailyLog) {

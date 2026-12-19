@@ -13,8 +13,6 @@ import WatchKit
 /// the ticker.
 @MainActor
 struct IdleHomeWatchView: View {
-    /// True when the store opened without iCloud sync this launch.
-    var syncPaused = false
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
     @Query private var logs: [DailyLog]
@@ -37,12 +35,6 @@ struct IdleHomeWatchView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                if syncPaused {
-                    Label("iCloud sync paused. Saved on this watch.", systemImage: "icloud.slash")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("iCloud sync paused. Logs are saved on this watch.")
-                }
                 mascotBlock
                 fastingBlock
                 quickLogRow
