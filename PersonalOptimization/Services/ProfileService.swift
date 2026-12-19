@@ -191,3 +191,38 @@ extension ProfileService {
         defaults.set(draft.weeklyWorkouts, forKey: "dailyWorkout.weeklyGoal")
     }
 }
+
+/// The weekly workout-day target. Three stores hold it: the profile's
+/// `weeklyTrainingTargetSessions` (Coach and AI schedule context), the
+/// profile metadata key (Today's Week ring and the workout planner, and it
+/// syncs to the watch) and UserDefaults (Today's value before a profile
+/// exists). Settings and Today both write through `set`, so the three never
+/// disagree.
+@MainActor
+enum WeeklyWorkoutGoal {
+    static let key = "dailyWorkout.weeklyGoal"
+    static let range = 1...7
+
+    static func clamped(_ days: Int) -> Int {
+        min(range.upperBound, max(range.lowerBound, days))
+    }
+
+    /// The goal as Today reads it: the metadata key first, then the profile
+    /// field, clamped to 1 to 7.
+    static func current(profile: UserProfile) -> Int {
+        clamped(profile.metadata(key, as: Int.self) ?? profile.weeklyTrainingTargetSessions)
+    }
+
+    /// Writes the clamped goal to every store and returns it. The caller
+    /// saves the model context.
+    @discardableResult
+    static func set(_ days: Int, on profile: UserProfile?, defaults: UserDefaults = .standard) -> Int {
+        let value = clamped(days)
+        if let profile {
+            profile.weeklyTrainingTargetSessions = value
+            profile.setMetadata(key, value: value)
+        }
+        defaults.set(value, forKey: key)
+        return value
+    }
+}

@@ -89,6 +89,30 @@ final class HabitReminderPlanTests: XCTestCase {
         XCTAssertEqual(reminder.identifier(timezone: jst), "reminder.fast.end.2026-05-05")
     }
 
+    func test_minutesAfterMidnightReadsStoredClockTimes() {
+        XCTAssertEqual(HabitReminderPlan.minutesAfterMidnight("07:00"), 420)
+        XCTAssertEqual(HabitReminderPlan.minutesAfterMidnight("7:05"), 425)
+        XCTAssertEqual(HabitReminderPlan.minutesAfterMidnight(" 06:30 "), 390)
+        XCTAssertEqual(HabitReminderPlan.minutesAfterMidnight("00:00"), 0)
+        XCTAssertEqual(HabitReminderPlan.minutesAfterMidnight("23:59"), 1439)
+    }
+
+    func test_minutesAfterMidnightRejectsAnythingElse() {
+        for text in ["", "7", "7am", "24:00", "07:60", "07:", ":30", "7:00 PM", "07:00:00"] {
+            XCTAssertNil(HabitReminderPlan.minutesAfterMidnight(text), text)
+        }
+    }
+
+    func test_workoutReviewCountsFromTheWakeTimeGiven() {
+        let settings = HabitReminderPlan.Settings(fastStart: false, fastEnd: false, workoutReview: true,
+                                                  workoutReviewMinutesAfterWake: 30)
+        let input = HabitReminderPlan.Inputs(
+            now: jstDate(4, 5, 0), timezone: jst, settings: settings, fastDays: [],
+            fastInProgress: false, currentFastAlreadyEnded: false, waterLoggedTodayOz: 0, trainedToday: false,
+            wakeHHMM: " 5:45 ", waterCutoffHHMM: "21:00", days: 1)
+        XCTAssertEqual(HabitReminderPlan.make(input).reminders.map(\.fireDate), [jstDate(4, 6, 15)])
+    }
+
     // MARK: - Helpers
 
     private let allOn = HabitReminderPlan.Settings(fastStart: true, fastEnd: true, workoutReview: true,

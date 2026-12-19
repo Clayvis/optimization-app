@@ -169,9 +169,18 @@ struct HabitReminderPlan: Equatable, Sendable {
     }
 
     private static func time(_ hhmm: String, on day: Date, calendar: Calendar) -> Date? {
-        let parts = hhmm.split(separator: ":")
-        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
+        guard let minutes = minutesAfterMidnight(hhmm) else { return nil }
+        return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day)
+    }
+
+    /// Minutes after midnight for a stored "HH:MM" (or "H:MM") clock time,
+    /// spaces around it ignored. Nil for anything else, which skips the
+    /// reminder that needs it.
+    static func minutesAfterMidnight(_ hhmm: String) -> Int? {
+        let parts = hhmm.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let h = Int(parts[0]), let m = Int(parts[1]),
               (0...23).contains(h), (0...59).contains(m) else { return nil }
-        return calendar.date(bySettingHour: h, minute: m, second: 0, of: day)
+        return h * 60 + m
     }
 }

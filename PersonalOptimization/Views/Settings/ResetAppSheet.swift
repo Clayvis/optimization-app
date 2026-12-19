@@ -27,7 +27,7 @@ struct ResetAppSheet: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
-                        .onSubmit { if confirmed && !working { reset() } }
+                        .onSubmit { if confirmed && !working { Task { await reset() } } }
                         .accessibilityIdentifier("reset.confirmation")
                 } footer: {
                     if let errorText {
@@ -35,9 +35,19 @@ struct ResetAppSheet: View {
                     }
                 }
                 Section {
-                    Button("Erase everything and start over", role: .destructive) { reset() }
-                        .disabled(!confirmed || working)
-                        .accessibilityIdentifier("reset.confirm")
+                    Button(role: .destructive) {
+                        Task { await reset() }
+                    } label: {
+                        HStack {
+                            Text("Erase everything and start over")
+                            if working {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(!confirmed || working)
+                    .accessibilityIdentifier("reset.confirm")
                 }
             }
             .navigationTitle("Reset app")
@@ -45,14 +55,18 @@ struct ResetAppSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(working)
                 }
             }
         }
+        .interactiveDismissDisabled(working)
     }
 
-    private func reset() {
+    private func reset() async {
+        guard !working else { return }
         working = true
         defer { working = false }
+        await SettingsView.letSpinnerDraw()
         do {
             _ = try DataResetService.resetEverything(modelContext: modelContext)
             DataResetService.clearSystemState()

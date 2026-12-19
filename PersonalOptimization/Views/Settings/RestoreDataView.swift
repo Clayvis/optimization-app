@@ -124,7 +124,7 @@ struct RestoreDataView: View {
             }
             Section {
                 Button(role: .destructive) {
-                    restore(file)
+                    Task { await restore(file) }
                 } label: {
                     HStack {
                         Text("Replace my data with this file")
@@ -178,10 +178,12 @@ struct RestoreDataView: View {
         }
     }
 
-    private func restore(_ file: PickedFile) {
+    private func restore(_ file: PickedFile) async {
+        guard !working else { return }
         working = true
         defer { working = false }
         restoreErrorText = nil
+        await SettingsView.letSpinnerDraw()
         do {
             try Self.saveBackup(modelContext: modelContext)
         } catch {
@@ -191,6 +193,11 @@ struct RestoreDataView: View {
         }
         do {
             try JSONImportService.restore(data: file.data, modelContext: modelContext)
+            // Same as Reset: reminders, Live Activities and widgets were built
+            // from the replaced data. This touches no stored data. The app
+            // then rebuilds them from the restored data.
+            DataResetService.clearSystemState()
+            NotificationCenter.default.post(name: .userStateChanged, object: nil)
             let date = file.summary.exportedAt.formatted(date: .abbreviated, time: .shortened)
             resultText = String(localized: "Restored \(file.summary.totalRecords) records from the export made \(date).")
             Logger.persistence.notice("Restore finished: \(file.summary.totalRecords, privacy: .public) records")
