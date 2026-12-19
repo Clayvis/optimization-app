@@ -1,8 +1,51 @@
 import SwiftUI
 import SwiftData
 import Charts
+import UIKit
 
+/// The Water tab. Holds the day on screen and rolls it over at midnight and
+/// when the app comes back to the foreground, so the tab never shows
+/// yesterday as today. The day's queries are built for that day.
 struct HydrationView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var day = Calendar.current.startOfDay(for: Date())
+    /// Bumped each time the app becomes active, so the pace and totals are
+    /// reread even on the same day.
+    @State private var wake = 0
+
+    var body: some View {
+        HydrationDayView(wake: wake)
+            // A new day rebuilds the screen and its day-bounded queries.
+            .id(day)
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                wake &+= 1
+                rollDay()
+            }
+            // UIKit posts this on the main thread at midnight and when the
+            // time zone or clock changes.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                wake &+= 1
+                rollDay()
+            }
+    }
+
+    private func rollDay() {
+        let today = Calendar.current.startOfDay(for: Date())
+        if today != day { day = today }
+    }
+
+    static let defaultQuickPicksCSV = "4,8,12,16,20,24,32"
+
+    /// The header over today's total: the user's own choice for today, else
+    /// the day type from their schedule (HydrationTargetsOz.followingSchedule).
+    static func dayLabel(_ type: DayType, choice: DailyLogStore.DayChoice? = nil) -> String {
+        HydrationDayView.dayLabel(type, choice: choice)
+    }
+}
+
+private struct HydrationDayView: View {
+    let wake: Int
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
     @State private var service: HydrationService?
@@ -27,7 +70,10 @@ struct HydrationView: View {
     /// Recent day rows, so a total changed by sync or a reconcile redraws the screen.
     @Query private var recentLogs: [DailyLog]
 
-    init() {
+    @State private var showAllEntries = false
+
+    init(wake: Int) {
+        self.wake = wake
         let since = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? .distantPast
         _recentLogs = Query(filter: #Predicate<DailyLog> { $0.date >= since })
         let effortSince = Calendar.current.date(byAdding: .day, value: -9, to: Date()) ?? .distantPast
@@ -58,8 +104,6 @@ struct HydrationView: View {
         if metric && csv == HydrationView.defaultQuickPicksCSV { return WaterUnits.metricPresetsOz }
         return HydrationService.parseQuickPicksCSV(csv)
     }
-
-    static let defaultQuickPicksCSV = "4,8,12,16,20,24,32"
 
     var body: some View {
         NavigationStack {
@@ -120,7 +164,7 @@ struct HydrationView: View {
             .padding()
         }
         .readableWidth()
-        .task(id: HydrationRefreshKey(trigger: refreshTrigger, signature: syncSignature)) {
+        .task(id: HydrationRefreshKey(trigger: refreshTrigger, wake: wake, signature: syncSignature)) {
             snapshot = HydrationSnapshot.make(service: service, at: Date(), metric: metric)
         }
     }
@@ -206,13 +250,17 @@ struct HydrationView: View {
                     .foregroundStyle(.secondary)
             }
 
+            // The dot stays on the chart: before 6 AM it sits at the left
+            // edge, after 10 PM at the right, and the scale grows to fit an
+            // intake past the target.
+            let yMax = max(max(target.upperBound, intake) * 1.1, 1)
             Chart {
                 LineMark(x: .value("Hour", 6), y: .value("Pace", 0))
                 LineMark(x: .value("Hour", 22), y: .value("Pace", target.lowerBound))
                     .foregroundStyle(.secondary)
                 PointMark(
-                    x: .value("Now", currentJSTHour(now)),
-                    y: .value("Intake", intake)
+                    x: .value("Now", min(max(currentJSTHour(now), 6), 22)),
+                    y: .value("Intake", min(max(intake, 0), yMax))
                 )
                 .foregroundStyle(delta >= 0 ? .green : .orange)
                 .symbolSize(120)
@@ -220,7 +268,8 @@ struct HydrationView: View {
             .adaptiveChartHeight(120, aspectRatio: 3)
             .chartYAxis(.hidden)
             .chartXScale(domain: 6...22)
-            .chartYScale(domain: 0...(target.upperBound * 1.1))
+            .chartYScale(domain: 0...yMax)
+            .chartPlotStyle { plot in plot.clipped() }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,10 +297,9 @@ struct HydrationView: View {
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(quickPicks, id: \.self) { oz in
                     Button {
-                        _ = try? service.logBeverage(amountOz: oz, beverageType: customBeverage)  // MARK: try? justified - best-effort; failure logged inside the called function.
-                        refreshTrigger += 1
-                        celebrationTrigger += 1
-                        LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
+                        recordDrink {
+                            _ = try service.logBeverage(amountOz: oz, beverageType: customBeverage)
+                        }
                     } label: {
                         VStack(spacing: 2) {
                             Text("\(WaterUnits.value(oz, metric: metric))")
@@ -283,7 +331,7 @@ struct HydrationView: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
-                TextField("Amount", value: $customAmount, format: .number)
+                DecimalField("Amount", value: $customAmount, zeroIsEmpty: true)
                     .keyboardType(.decimalPad)
                     .padding(8)
                     .dojoCardSurface()
@@ -322,7 +370,10 @@ struct HydrationView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
-                ForEach(entries.prefix(8), id: \.persistentModelID) { entry in
+                // The newest eight show at first; every drink today stays
+                // reachable for editing.
+                ForEach(showAllEntries ? Array(entries) : Array(entries.prefix(Self.collapsedEntryCount)),
+                        id: \.persistentModelID) { entry in
                     Button {
                         editingEntry = entry
                     } label: {
@@ -333,7 +384,7 @@ struct HydrationView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Text(timeFormatter.string(from: entry.date))
+                            Text(entry.date.formatted(date: .omitted, time: .shortened))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Image(systemName: "chevron.right")
@@ -347,12 +398,24 @@ struct HydrationView: View {
                     // swipeActions does nothing (it needs a List row).
                     .contextMenu {
                         Button(role: .destructive) {
-                            _ = try? service.deleteEntry(entry)  // MARK: try? justified - best-effort; failure logged inside the called function.
+                            do {
+                                try service.deleteEntry(entry)
+                                actionError = nil
+                            } catch {
+                                actionError = "Couldn't delete the drink. \(error.localizedDescription)"
+                            }
                             refreshTrigger += 1
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     }
+                }
+                if entries.count > Self.collapsedEntryCount {
+                    Button(showAllEntries ? "Show fewer" : "Show all \(entries.count)") {
+                        showAllEntries.toggle()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("hydration.showAllEntries")
                 }
             }
             .padding()
@@ -441,17 +504,38 @@ struct HydrationView: View {
         return f
     }
 
+    /// Rows in Today's log before "Show all".
+    static let collapsedEntryCount = 8
+
     private func logCustom(service: HydrationService) {
-        switch customUnit {
-        case .oz:
-            _ = try? service.logBeverage(amountOz: customAmount, beverageType: customBeverage)  // MARK: try? justified - best-effort; failure logged inside the called function.
-        case .mL:
-            _ = try? service.logBeverage(amountML: customAmount, beverageType: customBeverage)  // MARK: try? justified - best-effort; failure logged inside the called function.
+        let amount = customAmount
+        guard amount > 0 else { return }
+        let unit = customUnit
+        let beverage = customBeverage
+        let logged = recordDrink {
+            switch unit {
+            case .oz: _ = try service.logBeverage(amountOz: amount, beverageType: beverage)
+            case .mL: _ = try service.logBeverage(amountML: amount, beverageType: beverage)
+            }
         }
-        customAmount = 0
-        refreshTrigger += 1
-        celebrationTrigger += 1
-        LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
+        if logged { customAmount = 0 }
+    }
+
+    /// Runs a drink log; confirms it only when it saved, else shows why.
+    @discardableResult
+    private func recordDrink(_ write: () throws -> Void) -> Bool {
+        do {
+            try write()
+            actionError = nil
+            refreshTrigger += 1
+            celebrationTrigger += 1
+            LogFeedbackCenter.shared.confirm(IdentityCopy.hydrationLogged)
+            return true
+        } catch {
+            actionError = "Couldn't log the drink. \(error.localizedDescription)"
+            refreshTrigger += 1
+            return false
+        }
     }
 
     private func iconFor(beverage: BeverageType) -> String {
@@ -472,13 +556,6 @@ struct HydrationView: View {
         case .electrolyte: return .yellow
         case .other: return .gray
         }
-    }
-
-    private var timeFormatter: DateFormatter {
-        let f = DateFormatter()
-        f.timeZone = TimeZone.current
-        f.dateFormat = "HH:mm"
-        return f
     }
 
     private func progressTint(intake: Double, target: ClosedRange<Double>) -> Color {
@@ -512,6 +589,7 @@ struct HydrationView: View {
 /// Task id for rereading the hydration snapshot.
 private struct HydrationRefreshKey: Hashable {
     let trigger: Int
+    let wake: Int
     let signature: [Double]
 }
 
@@ -575,7 +653,7 @@ private struct HydrationEntryEditSheet: View {
             Form {
                 Section("Amount") {
                     HStack {
-                        TextField("Amount", value: $draftAmount, format: .number)
+                        DecimalField("Amount", value: $draftAmount)
                             .keyboardType(.decimalPad)
                         Text("oz").foregroundStyle(.secondary)
                     }

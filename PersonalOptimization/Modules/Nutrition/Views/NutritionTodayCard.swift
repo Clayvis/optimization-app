@@ -43,12 +43,17 @@ struct NutritionTodayCard: View {
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         SectionEyebrow(title: "Nutrition", tint: Theme.matcha)
                         if let protein = summary.proteinRemaining, let kcal = summary.caloriesRemaining {
-                            Text(NutritionFormat.remaining(protein, unit: "g protein"))
+                            // A target of 0 shows what was eaten, not "35 g over".
+                            Text((summary.targets?.proteinGrams ?? 0) > 0
+                                 ? NutritionFormat.remaining(protein, unit: "g protein")
+                                 : "\(NutritionFormat.wholeNumber(summary.consumed.protein)) g protein")
                                 .font(Theme.numeral(24))
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
-                            Text(NutritionFormat.remaining(kcal, unit: "kcal"))
+                            Text((summary.calorieBudget ?? 0) > 0
+                                 ? NutritionFormat.remaining(kcal, unit: "kcal")
+                                 : NutritionFormat.kcal(summary.consumed.calories))
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.textSecondary)

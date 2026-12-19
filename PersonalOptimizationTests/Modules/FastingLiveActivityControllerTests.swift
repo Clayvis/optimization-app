@@ -92,6 +92,89 @@ final class FastingLiveActivityControllerTests: XCTestCase {
         // tracked IDs.
         XCTAssertEqual(endCallCount, 1)
     }
+
+    // MARK: - Pin to Lock Screen
+
+    private func attributes(for window: FastWindow) -> FastingActivityAttributes {
+        FastingActivityAttributes(windowLabel: window.label, startDate: window.start, endDate: window.end)
+    }
+
+    func test_pin_whenActivitiesAreOff_saysSoAndRequestsNothing() async {
+        var startCalls = 0
+        let controller = FastingLiveActivityController(
+            start: { _, _, _ in startCalls += 1; return "id" },
+            endAll: { },
+            running: { [] },
+            enabled: { false })
+        let outcome = await controller.pinInstance(window: makeWindow())
+        XCTAssertEqual(outcome, .disabled)
+        XCTAssertEqual(startCalls, 0)
+    }
+
+    func test_pin_sameFastTwice_doesNotStackActivities() async {
+        let window = makeWindow()
+        var running: [FastingActivityAttributes] = []
+        var startCalls = 0
+        var endCalls = 0
+        let controller = FastingLiveActivityController(
+            start: { attrs, _, _ in startCalls += 1; running.append(attrs); return "id-\(startCalls)" },
+            endAll: { endCalls += 1; running.removeAll() },
+            running: { running },
+            enabled: { true })
+        let first = await controller.pinInstance(window: window)
+        let second = await controller.pinInstance(window: window)
+        XCTAssertEqual(first, .pinned)
+        XCTAssertEqual(second, .alreadyPinned)
+        XCTAssertEqual(startCalls, 1)
+        XCTAssertEqual(endCalls, 0)
+        XCTAssertEqual(running.count, 1)
+        XCTAssertTrue(controller.isPinnedInstance(window: window))
+    }
+
+    func test_pin_differentFast_replacesTheOldActivity() async {
+        let old = makeWindow(durationHours: 16)
+        let new = FastWindow(start: old.start.addingTimeInterval(3600), end: old.end.addingTimeInterval(3600), label: "manual")
+        var running = [attributes(for: old)]
+        var startCalls = 0
+        var endCalls = 0
+        let controller = FastingLiveActivityController(
+            start: { attrs, _, _ in startCalls += 1; running.append(attrs); return "id" },
+            endAll: { endCalls += 1; running.removeAll() },
+            running: { running },
+            enabled: { true })
+        XCTAssertFalse(controller.isPinnedInstance(window: new))
+        let outcome = await controller.pinInstance(window: new)
+        XCTAssertEqual(outcome, .pinned)
+        XCTAssertEqual(endCalls, 1)
+        XCTAssertEqual(startCalls, 1)
+        XCTAssertEqual(running.count, 1)
+        XCTAssertTrue(controller.isPinnedInstance(window: new))
+    }
+
+    func test_pin_duplicatesAlreadyStacked_collapseToOne() async {
+        let window = makeWindow()
+        var running = [attributes(for: window), attributes(for: window)]
+        var endCalls = 0
+        let controller = FastingLiveActivityController(
+            start: { attrs, _, _ in running.append(attrs); return "id" },
+            endAll: { endCalls += 1; running.removeAll() },
+            running: { running },
+            enabled: { true })
+        let outcome = await controller.pinInstance(window: window)
+        XCTAssertEqual(outcome, .pinned)
+        XCTAssertEqual(endCalls, 1)
+        XCTAssertEqual(running.count, 1)
+    }
+
+    func test_pin_whenTheSystemRefuses_reportsFailure() async {
+        let controller = FastingLiveActivityController(
+            start: { _, _, _ in nil },
+            endAll: { },
+            running: { [] },
+            enabled: { true })
+        let outcome = await controller.pinInstance(window: makeWindow())
+        XCTAssertEqual(outcome, .failed)
+    }
 }
 
 private enum FakeActivityError: Error {

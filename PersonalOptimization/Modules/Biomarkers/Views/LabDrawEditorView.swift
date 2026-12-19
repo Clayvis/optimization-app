@@ -31,7 +31,7 @@ struct LabDrawEditorView: View {
                     TextField("Notes (fasted, AM draw…)", text: $notes, axis: .vertical)
                 } header: {
                     if let prefill, !prefill.values.isEmpty {
-                        Text("\(prefill.values.count) values parsed\(prefill.usedOCR ? " via OCR" : "") — review before saving")
+                        Text("\(prefill.values.count) values parsed\(prefill.usedOCR ? " via OCR" : ""). Review before saving.")
                     }
                 }
 
@@ -93,6 +93,10 @@ struct LabDrawEditorView: View {
                                   ? Theme.kurenai.opacity(0.15)
                                   : Color.clear)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(invalidIDs.contains(id) ? Color.red : Color.clear, lineWidth: 1)
+                    )
                     .accessibilityLabel("\(def.name) value in \(def.unit)")
             }
         }
@@ -111,12 +115,26 @@ struct LabDrawEditorView: View {
         return "\(f(range[0]))–\(f(range[1]))"
     }
 
+    /// Typed values as numbers. Reads the device's decimal separator ("5,2")
+    /// as well as "5.2"; `Double(_:)` alone dropped decimal-comma values.
     private var parsedValues: [String: Double] {
         entries.reduce(into: [:]) { out, pair in
-            if let v = Double(pair.value.trimmingCharacters(in: .whitespaces)), v.isFinite {
+            if let v = LabDrawEditorView.parseValue(pair.value) {
                 out[pair.key] = v
             }
         }
+    }
+
+    /// Markers whose text is not a number, outlined so nothing is dropped
+    /// without the user seeing it.
+    private var invalidIDs: Set<String> {
+        Set(entries.compactMap { id, text in
+            !text.trimmingCharacters(in: .whitespaces).isEmpty && LabDrawEditorView.parseValue(text) == nil ? id : nil
+        })
+    }
+
+    static func parseValue(_ text: String, locale: Locale = .autoupdatingCurrent) -> Double? {
+        LocaleDecimal.parse(text, locale: locale)
     }
 
     private func applyPrefill() {
@@ -126,16 +144,19 @@ struct LabDrawEditorView: View {
         guard entries.isEmpty else { return }
         var filled: [String: String] = [:]
         for (key, v) in prefill.values {
-            if v == v.rounded() {
-                filled[key] = String(Int(v))
-            } else {
-                filled[key] = String(v)
-            }
+            // The device's own decimal separator, so the value reads back.
+            filled[key] = LocaleDecimal.format(v)
         }
         entries = filled
     }
 
     private func save() {
+        let invalid = invalidIDs
+        guard invalid.isEmpty else {
+            let names = invalid.compactMap { BiomarkerCatalog.all[$0]?.name }.sorted()
+            saveError = "These values aren't numbers: \(names.joined(separator: ", ")). Fix or clear them, then save."
+            return
+        }
         do {
             try LabDrawStore.upsert(
                 date: date,

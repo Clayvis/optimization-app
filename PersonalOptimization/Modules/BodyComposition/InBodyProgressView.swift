@@ -54,7 +54,11 @@ struct InBodyProgressView: View {
                 if let delta = comparison {
                     analysisSection(BodyCompositionAssessment(comparison: delta, focus: focus))
                     Section("Scan comparison") {
-                        Picker("Compare with", selection: $selectedPrevious) {
+                        // Nil means the scan before the latest; the binding shows
+                        // it as selected so the picker is never blank.
+                        Picker("Compare with", selection: Binding<UUID?>(
+                            get: { previous?.id },
+                            set: { selectedPrevious = $0 })) {
                             ForEach(Array(scans.dropFirst())) { scan in
                                 Text(scan.date, style: .date).tag(Optional(scan.id))
                             }
@@ -249,11 +253,11 @@ struct InBodyProgressView: View {
             Text("Priority order: thighs, calves, forearms. Maintain chest, back, shoulders and upper arms.").font(.caption)
             HStack {
                 Text("Weekly gain minimum (lb)")
-                TextField("0.25", value: $focus.weeklyGainMin, format: .number).keyboardType(.decimalPad)
+                DecimalField("0.25", value: $focus.weeklyGainMin).keyboardType(.decimalPad)
             }
             HStack {
                 Text("Weekly gain maximum (lb)")
-                TextField("0.5", value: $focus.weeklyGainMax, format: .number).keyboardType(.decimalPad)
+                DecimalField("0.5", value: $focus.weeklyGainMax).keyboardType(.decimalPad)
             }
             Button("Save training focus") { saveFocus() }
         }
@@ -430,13 +434,11 @@ private struct InBodyScanEditor: View {
     }
 
     private func number(_ label: String, _ value: Binding<Double>, _ field: InBodyField) -> some View {
-        let display = Binding<Double?>(get: { value.wrappedValue == 0 ? nil : value.wrappedValue },
-                                      set: { value.wrappedValue = $0 ?? 0 })
-        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack {
                 Text(label)
                 photoMark(field)
-                TextField("Required", value: display, format: .number)
+                DecimalField("Required", value: value, zeroIsEmpty: true)
                     .keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityIdentifier(label)
             }
             alternatives(field)
@@ -448,7 +450,7 @@ private struct InBodyScanEditor: View {
             HStack {
                 Text(label)
                 photoMark(field)
-                TextField("Not measured", value: value, format: .number)
+                DecimalField("Not measured", value: value)
                     .keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityIdentifier(label)
             }
             alternatives(field)
