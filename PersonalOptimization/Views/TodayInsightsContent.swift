@@ -8,4 +8,10 @@ struct TodayInsightsContent: Equatable, Sendable {
     var surprise: SurpriseInsight?
     /// The readiness breakdown; RecoveryCard hides it without same-day data.
     var readiness: RecoveryDetail?
+    /// The weekly persona question to show today, decided once per day so
+    /// marking it asked (when it scrolls into view) cannot hide it mid-scroll.
+    /// Cleared when the user answers or dismisses it.
+    var weeklyQuestion: PersonaQuestion?
+    /// True once today's weekly-question decision has been made.
+    var weeklyQuestionDecided = false
 }

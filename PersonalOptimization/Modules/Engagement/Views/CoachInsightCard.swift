@@ -12,7 +12,9 @@ struct CoachInsightCard: View {
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var apiKeyMissing = false
-    @State private var showingDetail = false
+    /// The insight whose detail sheet is open. Bound to the model so the
+    /// sheet can never open blank.
+    @State private var detailInsight: CoachInsight?
     @State private var refreshCount = 0
     @State private var viewVisibleSince: Date?
     /// True while the card is on screen (scroll visibility).
@@ -28,63 +30,66 @@ struct CoachInsightCard: View {
     private var latest: CoachInsight? { insights.first }
 
     var body: some View {
-        Button {
-            // API key entry lives in Settings only. The card stays passive when key
-            // is missing — no sheet from here. Tapping when an insight is present
-            // opens the detail sheet.
-            if !apiKeyMissing, latest != nil {
-                showingDetail = true
-            } else if !apiKeyMissing, !aiConsentGranted {
-                showingConsent = true
+        // A container, not a Button: a Button label is one accessibility
+        // element, so VoiceOver could not reach the refresh and feedback
+        // buttons inside. Tapping the card keeps its old behavior; VoiceOver
+        // gets the same through the insight text and the consent prompt.
+        cardBody
+            .contentShape(Rectangle())
+            .onTapGesture { cardTapped() }
+            .accessibilityElement(children: .contain)
+            .onAppear {
+                // Re-check key status whenever the card appears so a Settings-side
+                // change is reflected without restart.
+                apiKeyMissing = !keychainHasApiKey()
+                // No call before consent: the card shows a calm prompt instead.
+                if !apiKeyMissing, aiConsentGranted, onScreen {
+                    Task { await loadIfNeeded() }
+                }
             }
-        } label: {
-            cardBody
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel)
-        .onAppear {
-            // Re-check key status whenever the card appears so a Settings-side
-            // change is reflected without restart.
-            apiKeyMissing = !keychainHasApiKey()
-            // No call before consent: the card shows a calm prompt instead.
-            if !apiKeyMissing, aiConsentGranted, onScreen {
-                Task { await loadIfNeeded() }
+            // Today builds every card in one stack, so appearing is not being
+            // seen: the daily insight loads, and is marked viewed, only once the
+            // card is actually on screen.
+            .onScrollVisibilityChange(threshold: 0.3) { visible in
+                onScreen = visible
+                if visible {
+                    startVisibilityTimer()
+                    if !apiKeyMissing, aiConsentGranted { Task { await loadIfNeeded() } }
+                } else {
+                    viewVisibleSince = nil
+                }
             }
-        }
-        // Today builds every card in one stack, so appearing is not being
-        // seen: the daily insight loads, and is marked viewed, only once the
-        // card is actually on screen.
-        .onScrollVisibilityChange(threshold: 0.3) { visible in
-            onScreen = visible
-            if visible {
-                startVisibilityTimer()
-                if !apiKeyMissing, aiConsentGranted { Task { await loadIfNeeded() } }
-            } else {
+            .sheet(item: $detailInsight, onDismiss: {
+                // Treat closing the detail sheet as a "dismissed" signal, but only
+                // when the user hasn't already given a stronger signal.
+                if let latest, latest.userInteraction.precedence < CoachInsightInteraction.dismissed.precedence {
+                    latest.userInteraction = .dismissed
+                    modelContext.saveOrLog()
+                }
+            }) { insight in
+                CoachInsightDetailSheet(insight: insight)
+            }
+            .sheet(isPresented: $showingConsent) {
+                AIConsentSheet {
+                    Task { await loadIfNeeded() }
+                }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: refreshCount)
+            .sensoryFeedback(.selection, trigger: feedbackTrigger)
+            .onDisappear {
                 viewVisibleSince = nil
+                onScreen = false
             }
-        }
-        .sheet(isPresented: $showingDetail, onDismiss: {
-            // Treat closing the detail sheet as a "dismissed" signal — but only
-            // when the user hasn't already given a stronger signal.
-            if let latest, latest.userInteraction.precedence < CoachInsightInteraction.dismissed.precedence {
-                latest.userInteraction = .dismissed
-                modelContext.saveOrLog()
-            }
-        }) {
-            if let latest {
-                CoachInsightDetailSheet(insight: latest)
-            }
-        }
-        .sheet(isPresented: $showingConsent) {
-            AIConsentSheet {
-                Task { await loadIfNeeded() }
-            }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: refreshCount)
-        .sensoryFeedback(.selection, trigger: feedbackTrigger)
-        .onDisappear {
-            viewVisibleSince = nil
-            onScreen = false
+    }
+
+    /// API key entry lives in Settings only. The card stays passive when the
+    /// key is missing (no sheet from here). With an insight, opens its detail
+    /// sheet; without consent, opens the consent sheet.
+    private func cardTapped() {
+        if !apiKeyMissing, let latest {
+            detailInsight = latest
+        } else if !apiKeyMissing, !aiConsentGranted {
+            showingConsent = true
         }
     }
 
@@ -187,6 +192,9 @@ struct CoachInsightCard: View {
                     .font(.body)
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Shows the insight details")
+                    .accessibilityAction { detailInsight = latest }
                 HStack(spacing: 8) {
                     Text(timeAgo(latest.generatedAt))
                         .font(.caption2)
@@ -224,13 +232,10 @@ struct CoachInsightCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tint)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { showingConsent = true }
         .accessibilityIdentifier("coach.consentPrompt")
-    }
-
-    private var accessibilityLabel: String {
-        if apiKeyMissing { return "Coach notes are optional. Add an Anthropic API key in Settings to turn them on." }
-        if latest == nil, !aiConsentGranted { return "Coach is off until you allow sharing with Anthropic. Double tap to review." }
-        return latest?.insightText ?? "Coach insight loading"
     }
 
     private func loadIfNeeded(force: Bool = false) async {

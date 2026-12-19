@@ -50,9 +50,18 @@ struct RecoveryCard: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 8) {
-                ForEach(d.components) { component in
-                    componentChip(component)
+            // A row of chips when they fit; stacked at large Dynamic Type so
+            // labels and values are never clipped.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(d.components) { component in
+                        componentChip(component)
+                    }
+                }
+                VStack(spacing: 8) {
+                    ForEach(d.components) { component in
+                        componentChip(component)
+                    }
                 }
             }
 

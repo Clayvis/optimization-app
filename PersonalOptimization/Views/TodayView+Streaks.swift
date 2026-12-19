@@ -65,25 +65,47 @@ extension TodayView {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "flame.fill")
-                        .foregroundStyle(masterStreak > 0 ? Theme.kin : .secondary)
-                        .accessibilityHidden(true)
-                    Text("\(masterStreak)")
-                        .font(.largeTitle.weight(.bold))
-                        .monospacedDigit()
-                    Text("day protocol streak")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                let flame = Image(systemName: "flame.fill")
+                    .foregroundStyle(masterStreak > 0 ? Theme.kin : .secondary)
+                    .accessibilityHidden(true)
+                let count = Text("\(masterStreak)")
+                    .font(.largeTitle.weight(.bold))
+                    .monospacedDigit()
+                let caption = Text("day protocol streak")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                // One line when it fits; at large Dynamic Type the caption
+                // drops under the number instead of being clipped.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        flame
+                        count
+                        caption
+                        Spacer()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            flame
+                            count
+                        }
+                        caption
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(masterStreak) day protocol streak")
             }
-            HStack(spacing: 8) {
+            let chips = Group {
                 streakChip(label: "Workout", days: workout, systemImage: "figure.strengthtraining.traditional")
                 streakChip(label: "Hydration", days: hydration, systemImage: "drop.fill")
                 streakChip(label: "Learning", days: learning, systemImage: "book.fill")
+            }
+            // Three chips in a row when they fit; stacked at large Dynamic
+            // Type so the labels are never clipped.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { chips }
+                VStack(spacing: 8) { chips }
             }
             if masterStreak > 0 && masterFreezes > 0 && !todayProtected {
                 Button {

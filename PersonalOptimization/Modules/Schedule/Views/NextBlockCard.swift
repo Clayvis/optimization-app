@@ -14,17 +14,27 @@ import SwiftData
 /// nextBlock(in:after:)), and the minutes since midnight. The card runs no
 /// fetch and no timer of its own; it refreshes when the caller's clock
 /// (TodayView's 60 s tick) changes those inputs.
+///
+/// Training blocks never reach this card: a suggested workout is a
+/// suggestion for the day, never a fixed start time or a countdown. Callers
+/// pick current/next from `timedBlocks(_:)`.
 struct NextBlockCard: View {
     let current: ScheduleBlock?
     let next: ScheduleBlock?
     /// Minutes since local midnight at the caller's `now`.
     let nowMinutes: Int
 
+    /// The blocks that keep a clock time on Today: every block except
+    /// training ones (the day's suggested workout).
+    static func timedBlocks(_ blocks: [ScheduleBlock]) -> [ScheduleBlock] {
+        blocks.filter { $0.type != .training }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let current {
+            if let current, current.type != .training {
                 inProgressView(block: current)
-            } else if let next {
+            } else if let next, next.type != .training {
                 upcomingView(block: next)
             } else {
                 emptyView()
@@ -45,7 +55,7 @@ struct NextBlockCard: View {
                 .foregroundStyle(.tint)
             Text(block.activity)
                 .font(.headline)
-            Text("Ends at \(block.endTime) — \(remaining)m left")
+            Text("Ends at \(block.endTime), \(remaining)m left")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -61,7 +71,7 @@ struct NextBlockCard: View {
                 .foregroundStyle(.tint)
             Text(block.activity)
                 .font(.headline)
-            Text("Starts at \(block.startTime) — in \(untilStart)m")
+            Text("Starts at \(block.startTime), in \(untilStart)m")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }

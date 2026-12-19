@@ -12,10 +12,10 @@ struct AchievementsView: View {
     private var unlocked: [Achievement]
 
     private var unlockedByID: [String: Date] {
-        Dictionary(uniqueKeysWithValues: unlocked.map { ($0.identifier, $0.unlockedAt) })
+        AchievementRegistry.unlockDates(unlocked)
     }
 
-    private var unlockedCount: Int { unlocked.count }
+    private var unlockedCount: Int { AchievementRegistry.earnedCount(unlocked) }
     private var totalCount: Int { AchievementRegistry.allAchievements.count }
 
     var body: some View {
