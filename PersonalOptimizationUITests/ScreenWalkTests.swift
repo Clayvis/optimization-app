@@ -224,7 +224,12 @@ final class ScreenWalkTests: XCTestCase {
                       "The way into \(screen) is on screen. Screen now:\n\(app.debugDescription)",
                       file: file, line: line)
         element.tap()
-        for _ in 0..<2 where !marker.waitForExistence(timeout: 8) && canTap(element, in: app) {
+        // On a loaded runner a list can relayout as the tap lands (the Duo's
+        // Settings list jumps after returning from a pushed screen), so the
+        // tap is lost and the row scrolls away. While the way in is still on
+        // this screen, scroll back to it and tap again.
+        for _ in 0..<2 where !marker.waitForExistence(timeout: 8) && element.exists {
+            guard scroll ? reveal(element, in: app) : canTap(element, in: app) else { break }
             element.tap()
         }
         expectScreen(screen, marker, in: app, file: file, line: line)
