@@ -281,9 +281,18 @@ final class FastingServiceTests: XCTestCase {
 
     func test_plan_textsForASixteenHourFast() {
         let plan = FastingPlan(enabled: true, startMinute: 22 * 60, lengthMinutes: 16 * 60, trainsFasted: false)
-        XCTAssertEqual(plan.summary, "10 PM to 2 PM, 16 hours")
+        // The summary follows the device's 12 or 24-hour clock.
+        if FastingPlan.usesTwentyFourHourClock {
+            XCTAssertEqual(plan.summary, "22:00 to 14:00, 16 hours")
+            XCTAssertEqual(plan.eatingWindowText, "Eating 14:00 to 22:00")
+        } else {
+            XCTAssertEqual(plan.summary, "10 PM to 2 PM, 16 hours")
+            XCTAssertEqual(plan.eatingWindowText, "Eating 2 PM to 10 PM")
+        }
         XCTAssertEqual(plan.ratioText, "16:8")
-        XCTAssertEqual(plan.eatingWindowText, "Eating 2 PM to 10 PM")
+        // The coach always reads a 12-hour clock.
+        XCTAssertTrue(plan.coachLine.contains("10 PM to 2 PM"), plan.coachLine)
+        XCTAssertTrue(plan.coachLine.contains("eating 2 pm to 10 pm"), plan.coachLine)
         XCTAssertTrue(plan.coachLine.contains("does not train fasted"), plan.coachLine)
     }
 
@@ -291,9 +300,15 @@ final class FastingServiceTests: XCTestCase {
         let plan = FastingPlan(enabled: true, startMinute: 22 * 60 + 30, lengthMinutes: 16 * 60 + 30, trainsFasted: nil)
         XCTAssertEqual(plan.ratioText, "16.5 h")
         XCTAssertEqual(plan.lengthText, "16.5 hours")
-        XCTAssertEqual(FastingPlan.clockText(22 * 60 + 30), "10:30 PM")
-        XCTAssertEqual(FastingPlan.clockText(0), "12 AM")
-        XCTAssertEqual(FastingPlan.clockText(12 * 60), "12 PM")
+        XCTAssertEqual(FastingPlan.clockText(22 * 60 + 30, twentyFourHour: false), "10:30 PM")
+        XCTAssertEqual(FastingPlan.clockText(0, twentyFourHour: false), "12 AM")
+        XCTAssertEqual(FastingPlan.clockText(12 * 60, twentyFourHour: false), "12 PM")
+    }
+
+    func test_plan_clockText_onA24HourClock() {
+        XCTAssertEqual(FastingPlan.clockText(22 * 60 + 30, twentyFourHour: true), "22:30")
+        XCTAssertEqual(FastingPlan.clockText(0, twentyFourHour: true), "00:00")
+        XCTAssertEqual(FastingPlan.clockText(9 * 60, twentyFourHour: true), "09:00")
     }
 
     func test_plan_offSaysSo() {
@@ -376,6 +391,98 @@ final class FastingServiceTests: XCTestCase {
     func test_recordFinishedScheduledFast_skipsWhenFastingIsOff() throws {
         FastingPlan(enabled: false, startMinute: 21 * 60, lengthMinutes: 12 * 60, trainsFasted: nil).write(to: profile)
         XCTAssertFalse(try service.recordFinishedScheduledFast(asOf: jstDate(2026, 5, 5, 10, 0), profile: profile))
+    }
+
+    // MARK: - Second fast on the same day
+
+    /// A fast logged earlier in the day does not end tonight's scheduled
+    /// fast: the scheduled window still shows.
+    func test_earlierClosedFast_doesNotEndTonightsScheduledFast() throws {
+        _ = try service.startManualFast(at: jstDate(2026, 5, 8, 10, 0), profile: profile)
+        _ = try service.endManualFast(at: jstDate(2026, 5, 8, 12, 0))
+        let tonight = jstDate(2026, 5, 8, 22, 0)
+        let window = try XCTUnwrap(service.activeFastWindow(at: tonight, profile: profile))
+        XCTAssertEqual(window.label, "daily")
+        XCTAssertEqual(jstHourMinute(window.start), HM(h: 21, m: 0))
+        XCTAssertEqual(service.state(at: tonight, profile: profile), .fasting)
+    }
+
+    /// A second manual fast the same day is refused instead of written over
+    /// the first, which keeps its times.
+    func test_secondManualFastSameDay_throwsAndKeepsTheFirst() throws {
+        let start = jstDate(2026, 5, 8, 10, 0)
+        let end = jstDate(2026, 5, 8, 12, 0)
+        _ = try service.startManualFast(at: start, profile: profile)
+        _ = try service.endManualFast(at: end)
+
+        XCTAssertThrowsError(try service.startManualFast(at: jstDate(2026, 5, 8, 14, 0), profile: profile)) { error in
+            guard case FastingError.alreadyLoggedToday = error else {
+                return XCTFail("Expected alreadyLoggedToday, got \(error)")
+            }
+        }
+        XCTAssertThrowsError(try service.startManualFast(at: jstDate(2026, 5, 8, 23, 0), profile: profile))
+
+        let fasts = service.recentFasts(days: 7, asOf: jstDate(2026, 5, 8, 23, 0))
+        XCTAssertEqual(fasts.count, 1)
+        XCTAssertEqual(fasts.first?.start, start)
+        XCTAssertEqual(fasts.first?.end, end)
+    }
+
+    /// Breaking tonight's scheduled fast early when the day already holds a
+    /// finished fast is refused rather than erasing that fast.
+    func test_earlyBreak_whenTheDayHoldsAnEarlierFast_throwsAndKeepsIt() throws {
+        let start = jstDate(2026, 5, 8, 10, 0)
+        let end = jstDate(2026, 5, 8, 12, 0)
+        _ = try service.startManualFast(at: start, profile: profile)
+        _ = try service.endManualFast(at: end)
+
+        XCTAssertThrowsError(try service.logEarlyBreak(at: jstDate(2026, 5, 8, 23, 0), reason: "Hunger", profile: profile)) { error in
+            guard case FastingError.alreadyLoggedToday = error else {
+                return XCTFail("Expected alreadyLoggedToday, got \(error)")
+            }
+        }
+        let fast = try XCTUnwrap(service.recentFasts(days: 7, asOf: jstDate(2026, 5, 8, 23, 0)).first)
+        XCTAssertEqual(fast.start, start)
+        XCTAssertEqual(fast.end, end)
+        XCTAssertFalse(fast.brokeEarly)
+    }
+
+    /// Ending a scheduled fast still ends it, and a second break of the same
+    /// fast says there is nothing to end.
+    func test_earlyBreak_twice_secondThrowsNoActiveFast() throws {
+        try service.logEarlyBreak(at: jstDate(2026, 5, 4, 23, 0), reason: "Hunger", profile: profile)
+        XCTAssertNil(service.activeFastWindow(at: jstDate(2026, 5, 4, 23, 30), profile: profile))
+        XCTAssertThrowsError(try service.logEarlyBreak(at: jstDate(2026, 5, 4, 23, 30), reason: "x", profile: profile)) { error in
+            guard case FastingError.noActiveFast = error else {
+                return XCTFail("Expected noActiveFast, got \(error)")
+            }
+        }
+    }
+
+    // MARK: - Long manual fasts
+
+    /// A manual fast that crosses two midnights stays in progress and can
+    /// be ended on the third day.
+    func test_manualFast_acrossTwoMidnights_staysOpenAndEndable() throws {
+        let start = jstDate(2026, 5, 4, 14, 0)
+        _ = try service.startManualFast(at: start, profile: profile)
+        let twoDaysLater = jstDate(2026, 5, 6, 10, 0)
+
+        XCTAssertTrue(service.hasManualFastInProgress(asOf: twoDaysLater))
+        let window = try XCTUnwrap(service.activeFastWindow(at: twoDaysLater, profile: profile))
+        XCTAssertEqual(window.label, "manual")
+        XCTAssertEqual(window.start, start)
+
+        let log = try service.endManualFast(at: twoDaysLater)
+        XCTAssertEqual(log.fastStart, start)
+        XCTAssertEqual(log.fastEnd, twoDaysLater)
+        XCTAssertFalse(service.hasManualFastInProgress(asOf: twoDaysLater))
+    }
+
+    /// A fast started on a later day is not "in progress" as of an earlier one.
+    func test_openFast_isNotFoundBeforeTheDayItStarted() throws {
+        _ = try service.startManualFast(at: jstDate(2026, 5, 6, 14, 0), profile: profile)
+        XCTAssertFalse(service.hasManualFastInProgress(asOf: jstDate(2026, 5, 5, 14, 0)))
     }
 
     private struct HM: Equatable { let h: Int; let m: Int }
