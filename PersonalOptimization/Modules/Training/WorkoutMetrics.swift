@@ -273,6 +273,24 @@ final class LiveWorkoutMetrics {
         }
     }
 
+    /// `refreshOnce`, but the wait ends once `limit` passes, so ending a
+    /// session never hangs on a slow Health answer. Past the limit the fetch
+    /// carries on; only the wait ends, and the last polled values are used.
+    func refreshOnce(atMost limit: Duration) async {
+        let (finished, continuation) = AsyncStream.makeStream(of: Void.self)
+        Task { @MainActor [weak self] in
+            await self?.refreshOnce()
+            continuation.finish()
+        }
+        let timer = Task {
+            // MARK: try? justified - a cancelled sleep only means the fetch finished first.
+            try? await Task.sleep(for: limit)
+            continuation.finish()
+        }
+        for await _ in finished {}
+        timer.cancel()
+    }
+
     /// Best available calorie figure for closing out the session: measured
     /// active energy when HealthKit has it, MET estimate from body weight
     /// otherwise. Returns nil when neither source can produce a number.

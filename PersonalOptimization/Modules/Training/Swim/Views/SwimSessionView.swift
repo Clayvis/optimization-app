@@ -21,7 +21,14 @@ struct SwimSessionView: View {
     @State private var waterType: SwimWaterType = .pool
 
     @State private var lapsExact: Int = 0
-    @State private var metersExact: Double = 0
+    /// The exact-distance field's text, read when Set is tapped (a number
+    /// pad has no Return key to commit a value-bound field).
+    @State private var metersText: String = ""
+    @FocusState private var metersFocused: Bool
+    /// True from the End tap until the screen closes or the save fails, so a
+    /// second tap can't save the swim twice.
+    @State private var ending = false
+    @State private var errorMessage: String?
     @State private var completionCount: Int = 0
     @State private var liveMetrics: LiveWorkoutMetrics?
     /// Optional 1-10 rating chosen before ending; nil means skipped.
@@ -42,6 +49,13 @@ struct SwimSessionView: View {
         .task { resumeIfNeeded() }
         .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
+        .keyboardDoneButton { metersFocused = false }
+        .safeAreaInset(edge: .top) {
+            if let errorMessage {
+                ErrorBanner(message: errorMessage) { self.errorMessage = nil }
+                    .padding(.horizontal)
+            }
+        }
     }
 
     /// Resume an in-progress swim session that the user navigated away from.
@@ -58,7 +72,7 @@ struct SwimSessionView: View {
             locationText = active.location ?? ""
             waterType = active.waterType
             lapsExact = active.laps
-            metersExact = active.totalMeters
+            metersText = TypedNumber.text(active.totalMeters)
             beginLiveMetrics(from: active.date)
             return
         }
@@ -157,6 +171,12 @@ struct SwimSessionView: View {
                             .font(.subheadline.weight(.medium))
                     }
                 }
+                if SessionElapsed.startedOnEarlierDay(startedAt, now: Date(),
+                                                      calendar: UserCalendar.current(modelContext: modelContext)) {
+                    Text(SessionElapsed.staleNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if let liveMetrics {
@@ -173,12 +193,24 @@ struct SwimSessionView: View {
 
             Section {
                 Button(role: .destructive) {
+                    // Set before the first await to close the double-tap window.
+                    guard !ending else { return }
+                    ending = true
+                    metersFocused = false
                     Task { await end(service: service, session: session) }
                 } label: {
-                    Label("End session", systemImage: "stop.circle")
+                    Label(ending ? "Saving…" : "End session", systemImage: "stop.circle")
                         .frame(maxWidth: .infinity)
                 }
+                .disabled(ending)
+                .accessibilityIdentifier("swim.end")
             }
+        }
+        // Keep the exact-value controls on the logged totals, so Set never
+        // writes back a stale number over laps added with the quick buttons.
+        .onChange(of: session.laps) { _, laps in lapsExact = laps }
+        .onChange(of: session.totalMeters) { _, meters in
+            if !metersFocused { metersText = TypedNumber.text(meters) }
         }
     }
 
@@ -235,11 +267,19 @@ struct SwimSessionView: View {
 
         Section("Set exact distance") {
             HStack {
-                TextField("Meters", value: $metersExact, format: .number)
+                TextField("Meters", text: $metersText)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.leading)
+                    .focused($metersFocused)
+                    .accessibilityLabel("Meters")
                 Button("Set") {
-                    _ = try? service.setExactDistance(in: session, meters: metersExact)  // MARK: try? justified - best-effort; failure logged inside the called function.
+                    metersFocused = false
+                    guard let meters = TypedNumber.decimal(metersText), meters >= 0 else {
+                        errorMessage = "Enter the distance in meters."
+                        return
+                    }
+                    _ = try? service.setExactDistance(in: session, meters: meters)  // MARK: try? justified - best-effort; failure logged inside the called function.
+                    metersText = TypedNumber.text(session.totalMeters)
                 }
                 .buttonStyle(.bordered)
             }
@@ -265,11 +305,12 @@ struct SwimSessionView: View {
             session = s
             service = svc
             lapsExact = s.laps
-            metersExact = s.totalMeters
+            metersText = TypedNumber.text(s.totalMeters)
+            errorMessage = nil
             beginLiveMetrics(from: startedAt)
             Task { _ = await WorkoutLiveActivityController.start(workoutType: "Swim", startDate: startedAt) }
         } catch {
-            // logged inside service
+            errorMessage = "Couldn't start your swim. \(error.localizedDescription)"
         }
     }
 
@@ -286,10 +327,14 @@ struct SwimSessionView: View {
     }
 
     private func end(service: SwimService, session: SwimSession) async {
-        let mins = max(1, Int(Date().timeIntervalSince(startedAt) / 60))
+        // A swim resumed on a later day is capped instead of saving the
+        // whole time it sat open.
+        let mins = SessionElapsed.minutes(from: startedAt, to: Date(),
+                                          calendar: UserCalendar.current(modelContext: modelContext))
         // Measured energy when available, MET fallback otherwise, so the
-        // Health workout row carries calories for phone-only swims too.
-        await liveMetrics?.refreshOnce()
+        // Health workout row carries calories for phone-only swims too. A
+        // slow Health answer can't hold the swim open.
+        await liveMetrics?.refreshOnce(atMost: .seconds(4))
         let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .swim),
             weightLbs: profiles.first?.weightLbs,
@@ -305,7 +350,8 @@ struct SwimSessionView: View {
             LogFeedbackCenter.shared.confirm(IdentityCopy.workoutLogged)
             dismiss()
         } catch {
-            // logged inside service
+            ending = false
+            errorMessage = "Your swim hasn't saved yet. Try End session again. \(error.localizedDescription)"
         }
     }
 

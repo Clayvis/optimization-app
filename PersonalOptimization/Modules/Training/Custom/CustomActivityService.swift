@@ -73,6 +73,16 @@ final class CustomActivityService {
         try modelContext.save()
     }
 
+    /// The starter set: name, glyph, default minutes, tracks distance.
+    private static let starters: [(String, String, Int, Bool)] = [
+        ("Running",       "figure.run",                    30, true),
+        ("Walking",       "figure.walk",                   30, true),
+        ("HIIT",          "figure.highintensity.intervaltraining", 25, false),
+        ("Yoga",          "figure.yoga",                   30, false),
+        ("Cycling",       "figure.outdoor.cycle",          45, true),
+        ("Hiking",        "figure.hiking",                 60, true)
+    ]
+
     /// Seeds a small starter set for first-launch profiles. Idempotent: only
     /// runs when no templates exist yet. Names + glyphs picked to cover the
     /// common cases the wife test profile asked about (running, walking, HIIT,
@@ -81,25 +91,39 @@ final class CustomActivityService {
         let descriptor = FetchDescriptor<CustomActivityTemplate>()
         let count = modelContext.fetchCountOrZero(descriptor)
         guard count == 0 else { return }
-        let starters: [(String, String, Int, Bool)] = [
-            ("Running",       "figure.run",                    30, true),
-            ("Walking",       "figure.walk",                   30, true),
-            ("HIIT",          "figure.highintensity.intervaltraining", 25, false),
-            ("Yoga",          "figure.yoga",                   30, false),
-            ("Cycling",       "figure.outdoor.cycle",          45, true),
-            ("Hiking",        "figure.hiking",                 60, true)
-        ]
-        for (name, glyph, mins, distance) in starters {
-            let t = CustomActivityTemplate(
+        for (name, glyph, mins, distance) in Self.starters {
+            modelContext.insert(CustomActivityTemplate(
                 name: name,
                 systemImageName: glyph,
                 defaultDurationMinutes: mins,
                 trackDistance: distance
-            )
-            modelContext.insert(t)
+            ))
         }
         try modelContext.save()
-        logger.info("Seeded \(starters.count, privacy: .public) default custom activity templates")
+        logger.info("Seeded \(Self.starters.count, privacy: .public) default custom activity templates")
+    }
+
+    /// The user's "Seed starter set": adds each starter whose name (ignoring
+    /// case) isn't among the non-archived activities, so it works after the
+    /// user has added their own. Returns how many were added.
+    /// - Throws: the SwiftData save error.
+    @discardableResult
+    func addMissingStarters() throws -> Int {
+        let existing = Set(templates().map { $0.name.trimmingCharacters(in: .whitespaces).lowercased() })
+        var added = 0
+        for (name, glyph, mins, distance) in Self.starters where !existing.contains(name.lowercased()) {
+            modelContext.insert(CustomActivityTemplate(
+                name: name,
+                systemImageName: glyph,
+                defaultDurationMinutes: mins,
+                trackDistance: distance
+            ))
+            added += 1
+        }
+        guard added > 0 else { return 0 }
+        try modelContext.save()
+        logger.info("Added \(added, privacy: .public) starter custom activity templates")
+        return added
     }
 
     // MARK: - Sessions

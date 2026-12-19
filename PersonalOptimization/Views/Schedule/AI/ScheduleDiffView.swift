@@ -158,6 +158,9 @@ struct ScheduleDiffView: View {
             try ScheduleSeed.applyDrafts(drafts,
                                          anchorEvents: anchorEvents,
                                          modelContext: modelContext)
+            // The AI week replaced the template's blocks, so Time anchors
+            // must not re-apply the old template over it.
+            ScheduleTemplateApplier.record(nil, modelContext: modelContext)
             // M4.2: persist the optimization focuses that drove this proposal
             // so Settings + Coach prompts pick them up after apply.
             if !optimizationFocusesCSV.isEmpty,

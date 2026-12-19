@@ -55,6 +55,7 @@ struct TrainingHubView: View {
 /// but invisible from the hub). Crimson accent: this is the screen's one
 /// urgent affordance.
 private struct InProgressBanner: View {
+    @Environment(\.modelContext) private var modelContext
     // Only unfinished sessions are fetched (history is kept forever, so an
     // unfiltered query would load every session ever logged).
     @Query(filter: #Predicate<LiftSession> { $0.durationMinutes == 0 })
@@ -63,8 +64,35 @@ private struct InProgressBanner: View {
     private var activeBasketball: [BasketballSession]
     @Query(filter: #Predicate<SwimSession> { $0.durationMinutes == 0 })
     private var activeSwims: [SwimSession]
+    @Query(filter: #Predicate<CustomActivitySession> { $0.durationMinutes == 0 })
+    private var activeCustoms: [CustomActivitySession]
+    @Query(sort: [SortDescriptor(\CustomActivityTemplate.createdAt, order: .forward)])
+    private var templates: [CustomActivityTemplate]
 
-    private var hasAny: Bool { !activeLifts.isEmpty || !activeBasketball.isEmpty || !activeSwims.isEmpty }
+    /// Unfinished custom sessions with the template to resume them in
+    /// (matched by name, as the session stores it; archived ones included).
+    private var resumableCustoms: [ResumableCustom] {
+        activeCustoms.compactMap { session in
+            let matches = templates.filter { $0.name == session.templateName }
+            guard let template = matches.first(where: { !$0.archived }) ?? matches.first else { return nil }
+            return ResumableCustom(session: session, template: template)
+        }
+    }
+
+    private struct ResumableCustom: Identifiable {
+        let session: CustomActivitySession
+        let template: CustomActivityTemplate
+        var id: PersistentIdentifier { session.persistentModelID }
+    }
+
+    private var hasAny: Bool {
+        !activeLifts.isEmpty || !activeBasketball.isEmpty || !activeSwims.isEmpty || !resumableCustoms.isEmpty
+    }
+
+    /// "started 18:05", or with the day when the session began before today.
+    private func started(_ date: Date) -> String {
+        SessionElapsed.startedLabel(date, now: Date(), calendar: UserCalendar.current(modelContext: modelContext))
+    }
 
     var body: some View {
         if hasAny {
@@ -83,7 +111,7 @@ private struct InProgressBanner: View {
                         NavigationLink(destination: BasketballSessionView()) {
                             resumeRow(icon: "basketball.fill",
                                       title: "Basketball",
-                                      detail: "started \(formatTime(session.startTime))")
+                                      detail: started(session.startTime))
                         }
                         .buttonStyle(.plain)
                     }
@@ -91,7 +119,16 @@ private struct InProgressBanner: View {
                         NavigationLink(destination: SwimSessionView()) {
                             resumeRow(icon: "figure.pool.swim",
                                       title: "Swim",
-                                      detail: "started \(formatTime(session.date))")
+                                      detail: started(session.date))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(resumableCustoms) { item in
+                        NavigationLink(destination: CustomActivitySessionView(template: item.template,
+                                                                              resumeSession: item.session)) {
+                            resumeRow(icon: item.template.systemImageName,
+                                      title: item.session.templateName,
+                                      detail: started(item.session.date))
                         }
                         .buttonStyle(.plain)
                     }
@@ -103,7 +140,7 @@ private struct InProgressBanner: View {
     private func detail(for session: LiftSession) -> String {
         let exercises = session.exercises ?? []
         let sets = exercises.reduce(0) { $0 + ($1.sets ?? []).count }
-        return "\(sets) set\(sets == 1 ? "" : "s") logged · started \(formatTime(session.date))"
+        return "\(sets) set\(sets == 1 ? "" : "s") logged · \(started(session.date))"
     }
 
     @ViewBuilder
@@ -200,7 +237,7 @@ private struct WeekAtAGlanceCard: View {
         let weekLifts = lifts.filter { week.contains($0.date) && $0.durationMinutes > 0 }
         let weekBball = bball.filter { week.contains($0.date) && $0.endTime > $0.startTime }
         let weekSwims = swims.filter { week.contains($0.date) && $0.durationMinutes > 0 }
-        let weekCustoms = customs.filter { week.contains($0.date) }
+        let weekCustoms = customs.filter { week.contains($0.date) && $0.durationMinutes > 0 }
 
         let sessionCount = weekLifts.count + weekBball.count + weekSwims.count + weekCustoms.count
         let minutes = weekLifts.reduce(0) { $0 + $1.durationMinutes }
@@ -555,11 +592,13 @@ private struct TodaysSessionsCard: View {
         }
         for s in bball where cal.isDate(s.date, inSameDayAs: today) && s.endTime > s.startTime {
             let mins = Int(s.endTime.timeIntervalSince(s.startTime) / 60)
+            // The Achilles score only when the check-in recorded one.
+            let achilles = s.achillesPostScore.map { " · Achilles \($0)" } ?? ""
             out.append(withEffort(Row(id: s.persistentModelID,
                                       icon: "basketball.fill",
                                       tint: Theme.kin,
                                       title: "Basketball",
-                                      detail: "\(mins) min · achilles \(s.achillesPostScore.map(String.init) ?? "n/a")",
+                                      detail: "\(mins) min\(achilles)",
                                       date: s.date),
                                   sessionRef: nil, activity: .basketball, start: s.startTime))
         }
@@ -572,7 +611,8 @@ private struct TodaysSessionsCard: View {
                                       date: s.date),
                                   sessionRef: nil, activity: .swim, start: s.date))
         }
-        for s in customs where cal.isDate(s.date, inSameDayAs: today) {
+        // Unfinished sessions are in the In progress banner, not today's log.
+        for s in customs where cal.isDate(s.date, inSameDayAs: today) && s.durationMinutes > 0 {
             var detail = "\(s.durationMinutes) min"
             if let meters = s.distanceMeters, meters > 0 {
                 detail = String(format: "%.1f km · ", meters / 1000) + detail
@@ -583,9 +623,7 @@ private struct TodaysSessionsCard: View {
                           title: s.templateName,
                           detail: detail,
                           date: s.date)
-            out.append(s.durationMinutes > 0
-                       ? withEffort(row, sessionRef: nil, activity: .custom, start: s.date)
-                       : row)
+            out.append(withEffort(row, sessionRef: nil, activity: .custom, start: s.date))
         }
         return out.sorted { $0.date > $1.date }
     }
@@ -637,15 +675,6 @@ private struct TodaysSessionsCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .dojoCardSurface()
     }
-}
-
-// MARK: - Shared
-
-private func formatTime(_ date: Date) -> String {
-    let f = DateFormatter()
-    f.timeZone = TimeZone.current
-    f.dateFormat = "HH:mm"
-    return f.string(from: date)
 }
 
 #Preview {

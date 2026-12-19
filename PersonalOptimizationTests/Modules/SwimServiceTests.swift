@@ -89,4 +89,17 @@ final class SwimServiceTests: XCTestCase {
         try service.endSession(s, durationMinutes: 30)
         XCTAssertNil(service.currentSession(at: Date()))
     }
+
+    func test_endSession_twice_logsTheSwimOnce() throws {
+        let s = try service.startSession(at: Date())
+        try service.logLap(in: s, count: 4)
+        try service.endSession(s, durationMinutes: 30)
+        let second = try service.endSession(s, durationMinutes: 45)
+
+        XCTAssertNil(second, "A second End is a no-op")
+        XCTAssertEqual(s.durationMinutes, 30, "The first End's duration stands")
+        let events = try context.fetch(FetchDescriptor<WorkoutEvent>())
+        XCTAssertEqual(events.filter { $0.source == WorkoutEventSource.swim.rawValue }.count, 1,
+                       "Only one ledger entry for the swim")
+    }
 }

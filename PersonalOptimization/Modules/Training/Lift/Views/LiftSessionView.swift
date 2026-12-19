@@ -184,6 +184,15 @@ struct LiftSessionView: View {
     @ViewBuilder
     private func activeContent(session: LiftSession, service: LiftService) -> some View {
         List {
+            if SessionElapsed.startedOnEarlierDay(startedAt, now: Date(),
+                                                  calendar: UserCalendar.current(modelContext: modelContext)) {
+                Section {
+                    Text(SessionElapsed.staleNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let liveMetrics {
                 LiveWorkoutStatsSection(metrics: liveMetrics)
             }
@@ -199,6 +208,14 @@ struct LiftSessionView: View {
                             Button("Skip") { restTimerEndsAt = nil }
                         }
                     }
+                }
+                // Gone once the rest is over, instead of sitting at 0:00.
+                .task(id: endsAt) {
+                    let wait = endsAt.timeIntervalSinceNow
+                    if wait > 0 {
+                        do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                    }
+                    if restTimerEndsAt == endsAt { restTimerEndsAt = nil }
                 }
             }
 
@@ -324,6 +341,7 @@ struct LiftSessionView: View {
                 .disabled(ending)
             }
         }
+        .keyboardDoneButton { customNameFocused = false }
         .safeAreaInset(edge: .bottom) {
             if let setError { ErrorBanner(message: setError) { self.setError = nil } }
         }
@@ -600,14 +618,15 @@ struct LiftSessionView: View {
         guard !ending else { return }
         ending = true
         customNameFocused = false
-        let durationMinutes = max(1, Int(Date().timeIntervalSince(startedAt) / 60))
+        // A workout resumed on a later day is capped instead of saving the
+        // whole time it sat open.
+        let durationMinutes = SessionElapsed.minutes(from: startedAt, to: Date(),
+                                                     calendar: UserCalendar.current(modelContext: modelContext))
         // HealthKit-measured energy (watch worn) wins; otherwise a MET
         // estimate from body weight so the Health workout isn't calorie-less.
         // A slow Health answer can't hold the workout open: after a few
         // seconds the last polled reading (or the estimate) is used.
-        if let liveMetrics {
-            await Self.awaitAtMost(.seconds(4)) { await liveMetrics.refreshOnce() }
-        }
+        await liveMetrics?.refreshOnce(atMost: .seconds(4))
         let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .lift),
             weightLbs: profiles.first?.weightLbs,
@@ -628,26 +647,8 @@ struct LiftSessionView: View {
             WorkoutLiveActivityController.dismissAllSync()
         } catch {
             ending = false
-            loadError = error.localizedDescription
+            setError = error.localizedDescription
         }
-    }
-
-    /// Runs `work` and returns when it finishes or once `limit` passes,
-    /// whichever comes first. Past the limit the work carries on; only the
-    /// wait ends.
-    private static func awaitAtMost(_ limit: Duration,
-                                    _ work: @escaping @MainActor @Sendable () async -> Void) async {
-        let (finished, continuation) = AsyncStream.makeStream(of: Void.self)
-        Task { @MainActor in
-            await work()
-            continuation.finish()
-        }
-        let timer = Task {
-            try? await Task.sleep(for: limit)
-            continuation.finish()
-        }
-        for await _ in finished {}
-        timer.cancel()
     }
 }
 
@@ -667,11 +668,29 @@ private struct AddSetSheet: View {
     @Environment(\.dismiss) private var dismiss
     let isEditing: Bool
     let source: String
-    @State private var weight: Double
-    @State private var reps: Int
+    /// Weight and reps as typed. Read when Log set is tapped: a number pad
+    /// has no Return key, so a value-bound field could miss the last edit.
+    @State private var weightText: String
+    @State private var repsText: String
     @State private var restSeconds: Int
     @State private var rir: Int
     @State private var saveError: String?
+    /// True while Log set runs, so a double tap can't log the set twice.
+    @State private var saving = false
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case weight, reps }
+
+    /// The steppers adjust the typed text, so the field stays the one value.
+    private var weightStepper: Binding<Double> {
+        Binding(get: { TypedNumber.decimal(weightText) ?? 0 },
+                set: { weightText = TypedNumber.text($0) })
+    }
+
+    private var repsStepper: Binding<Int> {
+        Binding(get: { TypedNumber.whole(repsText) ?? 1 },
+                set: { repsText = String($0) })
+    }
 
     init(exercise: LiftExercise, draft: LiftSetDraft, isEditing: Bool,
          onConfirm: @escaping (Double, Int, Int?, Int?) throws -> Void) {
@@ -679,8 +698,8 @@ private struct AddSetSheet: View {
         self.isEditing = isEditing
         self.source = draft.source
         self.onConfirm = onConfirm
-        _weight = State(initialValue: draft.weightLbs)
-        _reps = State(initialValue: draft.reps)
+        _weightText = State(initialValue: TypedNumber.text(draft.weightLbs))
+        _repsText = State(initialValue: String(draft.reps))
         _restSeconds = State(initialValue: draft.restSeconds)
         _rir = State(initialValue: draft.repsInReserve ?? -1)
     }
@@ -692,16 +711,18 @@ private struct AddSetSheet: View {
                     Text(source).font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Weight (lb)") {
-                    TextField("Weight (lb)", value: $weight, format: .number)
+                    TextField("Weight (lb)", text: $weightText)
                         .keyboardType(.decimalPad)
+                        .focused($focusedField, equals: .weight)
                         .accessibilityIdentifier("lift.setWeight")
-                    Stepper("Adjust by 2.5 lb", value: $weight, in: 0...10_000, step: 2.5)
+                    Stepper("Adjust by 2.5 lb", value: weightStepper, in: 0...10_000, step: 2.5)
                 }
                 Section("Reps") {
-                    TextField("Reps", value: $reps, format: .number)
+                    TextField("Reps", text: $repsText)
                         .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .reps)
                         .accessibilityIdentifier("lift.setReps")
-                    Stepper("\(reps) reps", value: $reps, in: 1...1_000)
+                    Stepper("\(repsStepper.wrappedValue) reps", value: repsStepper, in: 1...1_000)
                 }
                 Section("Effort") {
                     Picker("Reps in reserve", selection: $rir) {
@@ -716,11 +737,23 @@ private struct AddSetSheet: View {
                 }
                 Section {
                     Button(isEditing ? "Save changes" : "Log set") {
+                        guard !saving else { return }
+                        focusedField = nil
+                        guard let weight = TypedNumber.decimal(weightText),
+                              let reps = TypedNumber.whole(repsText) else {
+                            saveError = "Enter the weight in pounds and a whole number of reps."
+                            return
+                        }
+                        saving = true
                         do {
                             try onConfirm(weight, reps, restSeconds > 0 ? restSeconds : nil, rir < 0 ? nil : rir)
                             dismiss()
-                        } catch { saveError = error.localizedDescription }
+                        } catch {
+                            saving = false
+                            saveError = error.localizedDescription
+                        }
                     }
+                    .disabled(saving)
                     .accessibilityIdentifier("lift.confirmSet")
                 }
             }
@@ -733,6 +766,7 @@ private struct AddSetSheet: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .keyboardDoneButton { focusedField = nil }
         }
     }
 }
