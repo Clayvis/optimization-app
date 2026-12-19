@@ -43,11 +43,17 @@ extension TodayView {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             streakStrip
-            DailyProgressBars()
+            DailyProgressBars(now: now)
             if let readiness = loaded?.readiness {
                 RecoveryCard(detail: readiness)
             }
-            PersonaWeeklyQuestionCard()
+            if let question = loaded?.weeklyQuestion {
+                PersonaWeeklyQuestionCard(
+                    question: question,
+                    onFinish: { insightsContent?.value.weeklyQuestion = nil },
+                    onAnswerInFull: { showingPersonaQuestionnaire = true }
+                )
+            }
             PersonaSignalCard()
             if isSunday {
                 WeeklyProgramCard()
@@ -90,6 +96,14 @@ extension TodayView {
         // marks it once it is on screen.
         content.surprise = SurpriseInsightService(modelContext: modelContext).surpriseForToday(asOf: asOf)
         content.readiness = RecoveryCard.readiness(modelContext: modelContext, profile: profile, asOf: asOf)
+        if !content.weeklyQuestionDecided {
+            // Decided once per day, here and not in a card's body: the card
+            // marks the question asked when it scrolls into view, which flips
+            // the weekly throttle, and a body that re-read it would vanish.
+            let persona = PersonaService(modelContext: modelContext)
+            content.weeklyQuestion = persona.shouldShowWeeklyQuestion(asOf: asOf) ? persona.nextQuestion() : nil
+            content.weeklyQuestionDecided = true
+        }
         insightsContent = DayScoped(day: day, value: content)
         await loadDailyQuote()
     }
@@ -120,7 +134,8 @@ extension TodayView {
                         : 0,
                     lineWidth: 7
                 ) {
-                    Text("\(tally.completedCount)/\(tally.scheduledCount)")
+                    // Nothing scheduled: a dash, not a "0/0" that reads as a miss.
+                    Text(tally.scheduledCount > 0 ? "\(tally.completedCount)/\(tally.scheduledCount)" : "–")
                         .font(Theme.numeral(17))
                         .foregroundStyle(Theme.textPrimary)
                 }
@@ -150,7 +165,7 @@ extension TodayView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tally.displayText)
-        .sheet(isPresented: $showingProtocolDetail) {
+        .sheet(isPresented: $showingProtocolDetail, onDismiss: { presentDeferredCelebration() }) {
             ProtocolDetailView(tally: tally)
         }
     }

@@ -116,4 +116,27 @@ final class AchievementServiceTests: XCTestCase {
         let map = service.unlockedByID()
         XCTAssertNotNil(map["diagnostics_clean"])
     }
+
+    // MARK: - Duplicate rows
+
+    func test_unlockedByID_toleratesDuplicateRowsAndKeepsEarliest() throws {
+        let early = Date(timeIntervalSince1970: 1_000_000)
+        let late = Date(timeIntervalSince1970: 2_000_000)
+        context.insert(Achievement(identifier: "diagnostics_clean", unlockedAt: late))
+        context.insert(Achievement(identifier: "diagnostics_clean", unlockedAt: early))
+        try context.save()
+
+        let map = service.unlockedByID()
+        XCTAssertEqual(map["diagnostics_clean"], early)
+    }
+
+    func test_earnedCount_countsDistinctKnownIdentifiers() {
+        let rows = [
+            Achievement(identifier: "diagnostics_clean"),
+            Achievement(identifier: "diagnostics_clean"),
+            Achievement(identifier: "not_in_registry")
+        ]
+        XCTAssertEqual(AchievementRegistry.earnedCount(rows), 1)
+        XCTAssertEqual(AchievementRegistry.unlockDates(rows).count, 2)
+    }
 }

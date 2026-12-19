@@ -130,6 +130,22 @@ enum AchievementRegistry {
             (cat, allAchievements.filter { $0.category == cat })
         }
     }
+
+    /// Identifier to unlock date for `rows`. Tolerates duplicate rows for one
+    /// identifier (an import or a sync can leave two) by keeping the earliest
+    /// unlock, where `Dictionary(uniqueKeysWithValues:)` would trap.
+    static func unlockDates(_ rows: [Achievement]) -> [String: Date] {
+        Dictionary(rows.map { ($0.identifier, $0.unlockedAt) },
+                   uniquingKeysWith: { first, second in min(first, second) })
+    }
+
+    /// How many registry achievements `rows` has earned: distinct identifiers
+    /// that the registry knows, so duplicate rows (or a retired identifier)
+    /// never push the count past the total.
+    static func earnedCount(_ rows: [Achievement]) -> Int {
+        let known = Set(allAchievements.map(\.id))
+        return Set(rows.map(\.identifier)).intersection(known).count
+    }
 }
 
 @MainActor
@@ -185,7 +201,7 @@ final class AchievementService {
     /// Returns the unlocked subset for UI rendering (id → unlock date).
     func unlockedByID() -> [String: Date] {
         let rows = modelContext.fetchOrEmpty(FetchDescriptor<Achievement>())
-        return Dictionary(uniqueKeysWithValues: rows.map { ($0.identifier, $0.unlockedAt) })
+        return AchievementRegistry.unlockDates(rows)
     }
 
     // MARK: - Metric harvest
