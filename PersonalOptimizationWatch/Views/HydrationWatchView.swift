@@ -4,6 +4,7 @@ import WatchKit
 
 struct HydrationWatchView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query private var profiles: [UserProfile]
     @State private var service: HydrationService?
     @State private var refreshTrigger = 0
     @State private var loadError: String?
@@ -12,13 +13,22 @@ struct HydrationWatchView: View {
     @State private var withElectrolytes = false
     @State private var logError: String?
 
-    private let bottleSizes: [Double] = [8, 16, 24, 32]
+    /// Millilitres for people who chose metric; storage stays in ounces.
+    private var metric: Bool { profiles.first?.usesMetric == true }
+
+    /// Bottle buttons in ounces: 8 to 32 oz, or 250 mL to 1 L for metric.
+    private var bottleSizes: [Double] {
+        metric ? [250, 500, 750, 1000].map { WaterUnits.ounces(fromDisplay: $0, metric: true) } : [8, 16, 24, 32]
+    }
 
     var body: some View {
         ScrollView {
             content
         }
         .task { await loadService() }
+        // A snapshot from the iPhone replaces today's drinks and targets.
+        .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in refreshTrigger += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in refreshTrigger += 1 }
     }
 
     @ViewBuilder
@@ -44,18 +54,19 @@ struct HydrationWatchView: View {
         )
         let dayType = service.dayType(for: now)
 
+        let metric = self.metric
         VStack(spacing: 6) {
             HStack(alignment: .lastTextBaseline) {
-                Text("\(Int(intake))").font(.title2.weight(.bold)).monospacedDigit()
-                Text("oz").font(.caption).foregroundStyle(.secondary)
+                Text("\(WaterUnits.value(intake, metric: metric))").font(.title2.weight(.bold)).monospacedDigit()
+                Text(WaterUnits.unit(metric: metric)).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(Int(target.lowerBound))-\(Int(target.upperBound))")
+                Text("\(WaterUnits.value(target.lowerBound, metric: metric))-\(WaterUnits.value(target.upperBound, metric: metric))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Hydration progress")
-            .accessibilityValue("\(Int(intake)) ounces logged, target \(Int(target.lowerBound)) to \(Int(target.upperBound)) ounces, \(dayType.rawValue) day")
+            .accessibilityValue("\(WaterUnits.text(intake, metric: metric)) logged, target \(WaterUnits.value(target.lowerBound, metric: metric)) to \(WaterUnits.text(target.upperBound, metric: metric)), \(dayType.rawValue) day")
             ProgressView(value: min(intake / target.upperBound, 1.0))
                 .tint(progressTint(intake: intake, target: target))
                 .accessibilityHidden(true)
@@ -93,15 +104,15 @@ struct HydrationWatchView: View {
                     HStack {
                         Image(systemName: withElectrolytes ? "bolt.fill" : "drop.fill")
                             .foregroundStyle(withElectrolytes ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tint))
-                        Text("\(Int(oz)) oz").font(.body.weight(.semibold))
+                        Text(WaterUnits.text(oz, metric: metric)).font(.body.weight(.semibold))
                         Spacer()
                     }
                     .frame(height: 38)
                 }
                 .buttonStyle(.borderedProminent)
-                .accessibilityLabel(withElectrolytes ? "Log \(Int(oz)) ounces with electrolytes"
-                                                     : "Log \(Int(oz)) ounces of water")
-                .accessibilityHint("Adds \(Int(oz)) ounces to today's total")
+                .accessibilityLabel(withElectrolytes ? "Log \(WaterUnits.text(oz, metric: metric)) with electrolytes"
+                                                     : "Log \(WaterUnits.text(oz, metric: metric)) of water")
+                .accessibilityHint("Adds \(WaterUnits.text(oz, metric: metric)) to today's total")
             }
         }
         .padding(.horizontal, 4)

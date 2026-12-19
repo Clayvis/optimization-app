@@ -1,7 +1,6 @@
 import SwiftUI
 import SwiftData
 import WatchKit
-import os
 
 #if os(watchOS)
 
@@ -16,10 +15,14 @@ struct TrainingWatchView: View {
     private var customTemplates: [CustomActivityTemplate]
     @Query(sort: [SortDescriptor(\PrescribedWorkout.generatedAt, order: .reverse)])
     private var prescriptions: [PrescribedWorkout]
+    /// Finished lifts, newest first, through a query so the list follows
+    /// the iPhone's history (which replaces these rows) instead of holding
+    /// rows that may have been replaced.
+    @Query(filter: #Predicate<LiftSession> { $0.durationMinutes > 0 },
+           sort: [SortDescriptor(\LiftSession.date, order: .reverse)])
+    private var finishedLifts: [LiftSession]
 
     @State private var auth = WatchHealthAuthorization.shared
-    @State private var recent: [LiftSession] = []
-    @State private var recentError: String?
 
     var body: some View {
         let menu = menuModel()
@@ -31,18 +34,12 @@ struct TrainingWatchView: View {
                 ForEach(menu.rows) { row in
                     rowButton(row, menu: menu)
                 }
-                if let recentError {
-                    Text(recentError)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
             .navigationTitle("Train")
         }
         .task {
             await auth.requestIfNeeded()
         }
-        .onAppear(perform: loadRecent)
     }
 
     // MARK: - Rows
@@ -68,6 +65,9 @@ struct TrainingWatchView: View {
                                            ? prescription.workoutType.displayName : prescription.creativeTitle)
         }
         var lifts: [String: LiftSession] = [:]
+        let now = Date()
+        let recent = LiftService.distinctRoutines(finishedLifts.filter { $0.date <= now },
+                                                  limit: WatchTrainMenu.repeatLimit)
         let recentValues = recent.map { session -> WatchTrainMenu.RecentLift in
             let id = String(describing: session.persistentModelID)
             lifts[id] = session
@@ -80,7 +80,7 @@ struct TrainingWatchView: View {
             return WatchTrainMenu.Activity(id: id, name: template.name,
                                            systemImageName: template.systemImageName, archived: template.archived)
         }
-        let today = WatchTrainMenu.todaysLiftPlan(planValues, now: Date(),
+        let today = WatchTrainMenu.todaysLiftPlan(planValues, now: now,
                                                   calendar: UserCalendar.current(modelContext: modelContext))
         return Menu(rows: WatchTrainMenu.rows(todaysPlan: today, recent: recentValues, activities: activityValues),
                     plans: plans, lifts: lifts, activities: activities)
@@ -196,17 +196,6 @@ struct TrainingWatchView: View {
         WatchWorkoutRouter.shared.open(destination)
     }
 
-    private func loadRecent() {
-        let service = LiftService(modelContext: modelContext, templatesFile: LiftTemplatesFile(version: 1, templates: []))
-        do {
-            recent = try service.recentWorkouts(limit: WatchTrainMenu.repeatLimit)
-            recentError = nil
-        } catch {
-            Logger.app.error("Recent workouts unavailable: \(error.localizedDescription, privacy: .public)")
-            recent = []
-            recentError = "Recent workouts couldn't load."
-        }
-    }
 }
 
 #endif

@@ -9,6 +9,7 @@ enum WatchComplications {
     static let hydrationKind = "HydrationComplication"
     static let protocolGoalKind = "ProtocolGoalComplication"
     static let mascotKind = "MascotComplication"
+    static let fastCountdownKind = "FastCountdownComplication"
 
     /// After water is logged: intake, today's goal count and the mascot.
     static func reloadAfterWaterLog() {
@@ -19,6 +20,17 @@ enum WatchComplications {
     /// basketball session can also log water).
     static func reloadAfterWorkout() {
         reload([hydrationKind, protocolGoalKind, mascotKind])
+    }
+
+    /// After a fast is ended on the watch: the countdown, today's goal count
+    /// and the mascot.
+    static func reloadAfterFastChange() {
+        reload([fastCountdownKind, protocolGoalKind, mascotKind])
+    }
+
+    /// After practice minutes are logged: today's goal count and the mascot.
+    static func reloadAfterLearningLog() {
+        reload([protocolGoalKind, mascotKind])
     }
 
     /// After a snapshot from the phone is applied.

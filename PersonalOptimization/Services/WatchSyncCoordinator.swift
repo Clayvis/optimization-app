@@ -18,9 +18,15 @@ final class WatchSyncCoordinator {
     /// launch, after asking WatchConnectivity to activate, with the durable
     /// store only. `onSnapshotApplied` runs after each snapshot that changed the
     /// store (the Watch app reloads its complications there).
-    static func startShared(container: ModelContainer, onSnapshotApplied: (() -> Void)? = nil) {
+    /// `isWorkoutOpen` says whether a workout screen is open; snapshots and
+    /// history wait until it closes (see `applyDeferred`).
+    static func startShared(container: ModelContainer,
+                            isWorkoutOpen: @escaping @MainActor () -> Bool = { false },
+                            onSnapshotApplied: (() -> Void)? = nil) {
         guard shared == nil else { return }
-        let coordinator = WatchSyncCoordinator(container: container, onSnapshotApplied: onSnapshotApplied)
+        let coordinator = WatchSyncCoordinator(container: container,
+                                               isWorkoutOpen: isWorkoutOpen,
+                                               onSnapshotApplied: onSnapshotApplied)
         shared = coordinator
         coordinator.catchUpIfNeeded()
         coordinator.start()
@@ -39,12 +45,21 @@ final class WatchSyncCoordinator {
     /// Runs after a snapshot is applied, for what only the Watch app has
     /// (its complications), since this file also builds into the iPhone app.
     private let onSnapshotApplied: (() -> Void)?
+    /// True while a workout screen is open on the Watch. Its screen holds
+    /// the rows a snapshot or history replaces (the session, the plan, the
+    /// activity template), so those wait until the workout closes.
+    private let isWorkoutOpen: @MainActor () -> Bool
+    /// The newest snapshot and history that arrived during a workout.
+    private(set) var deferredSnapshot: Data?
+    private(set) var deferredHistory: Data?
+    private var deferredTask: Task<Void, Never>?
 
     init(container: ModelContainer,
          outbox: WatchOutbox = WatchOutbox(),
          flushDelay: Duration = .seconds(1),
          sendEnvelope: @escaping (Data) -> Void = { WatchConnectivityService.shared.sendEnvelope($0) },
          requestSnapshot: @escaping () -> Void = { WatchConnectivityService.shared.requestSnapshot() },
+         isWorkoutOpen: @escaping @MainActor () -> Bool = { false },
          onSnapshotApplied: (() -> Void)? = nil) {
         self.container = container
         self.outbox = outbox
@@ -57,6 +72,7 @@ final class WatchSyncCoordinator {
         self.sendEnvelope = sendEnvelope
         self.requestSnapshot = requestSnapshot
         self.onSnapshotApplied = onSnapshotApplied
+        self.isWorkoutOpen = isWorkoutOpen
     }
 
     var pendingCount: Int { outbox.pending.count }
@@ -87,6 +103,8 @@ final class WatchSyncCoordinator {
         listenTask = nil
         flushTask?.cancel()
         flushTask = nil
+        deferredTask?.cancel()
+        deferredTask = nil
     }
 
     /// Keeps one saved change until the iPhone confirms it.
@@ -151,7 +169,14 @@ final class WatchSyncCoordinator {
 
     /// Applies the iPhone's snapshot. The rows it writes are not reported
     /// back. Changes the snapshot has not confirmed yet are sent again.
+    /// While a workout is open it is kept (the newest one only) and applied
+    /// when the workout closes.
     func applySnapshot(_ data: Data) {
+        if isWorkoutOpen() {
+            deferredSnapshot = data
+            Logger.sync.info("iPhone snapshot kept until the workout on the Watch closes")
+            return
+        }
         let context = container.mainContext
         let calendar = UserCalendar.current(modelContext: context)
         SyncHooks.isApplyingRemote = true
@@ -171,8 +196,14 @@ final class WatchSyncCoordinator {
         if !outbox.pending.isEmpty { scheduleFlush() }
     }
 
-    /// Applies the iPhone's longer workout history.
+    /// Applies the iPhone's longer workout history. While a workout is open
+    /// it is kept (the newest one only) and applied when the workout closes.
     func applyHistory(_ data: Data) {
+        if isWorkoutOpen() {
+            deferredHistory = data
+            Logger.sync.info("iPhone history kept until the workout on the Watch closes")
+            return
+        }
         SyncHooks.isApplyingRemote = true
         defer { SyncHooks.isApplyingRemote = false }
         do {
@@ -183,6 +214,35 @@ final class WatchSyncCoordinator {
             }
         } catch {
             Logger.sync.error("iPhone history not applied: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Applies what waited for a workout to close: the snapshot first (it
+    /// can start a new epoch, which the history must match), then the
+    /// history. Does nothing while a workout is still open.
+    func applyDeferred() {
+        guard !isWorkoutOpen() else { return }
+        if let snapshot = deferredSnapshot {
+            deferredSnapshot = nil
+            applySnapshot(snapshot)
+        }
+        if let history = deferredHistory {
+            deferredHistory = nil
+            applyHistory(history)
+        }
+    }
+
+    /// Call when a workout screen closes or a workout session ends. Waits a
+    /// moment so the closing screen is gone before rows it held change.
+    func workoutDidClose(after delay: Duration = .seconds(1)) {
+        guard deferredSnapshot != nil || deferredHistory != nil else { return }
+        deferredTask?.cancel()
+        deferredTask = Task { [weak self] in
+            // MARK: - try? justified because a cancelled wait only means stop() or a newer close ran; that one applies.
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.deferredTask = nil
+            self?.applyDeferred()
         }
     }
 }

@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import PersonalOptimization
 
 /// Mirror of `FastingLiveActivityControllerTests` for the workout
@@ -130,6 +131,33 @@ final class WorkoutLiveActivityControllerTests: XCTestCase {
         let retried = await controller.startInstance(workoutType: "Lift", startDate: start)
         XCTAssertNil(none)
         XCTAssertEqual(retried, "activity")
+    }
+
+    /// At launch a leftover workout activity ends unless a workout on this
+    /// iPhone is still unfinished.
+    func test_endLeftover_endsOnlyWhenNoWorkoutIsUnderWay() async throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        var endCallCount = 0
+        let controller = WorkoutLiveActivityController(
+            start: { _, _, _ in "id" },
+            update: { _, _ in },
+            endAll: { endCallCount += 1 }
+        )
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let finished = LiftSession(date: now.addingTimeInterval(-3600), template: "Lift A")
+        finished.durationMinutes = 45
+        context.insert(finished)
+        try context.save()
+        let endedWithNothingOpen = await controller.endLeftoverInstance(modelContext: context, now: now)
+        XCTAssertTrue(endedWithNothingOpen)
+        XCTAssertEqual(endCallCount, 1)
+
+        context.insert(BasketballSession(date: now, startTime: now.addingTimeInterval(-600), endTime: now.addingTimeInterval(-600)))
+        try context.save()
+        let endedWithAGameOpen = await controller.endLeftoverInstance(modelContext: context, now: now)
+        XCTAssertFalse(endedWithAGameOpen)
+        XCTAssertEqual(endCallCount, 1, "A workout under way keeps its activity")
     }
 
     func test_endAllInstance_clearsTrackedIDs() async throws {

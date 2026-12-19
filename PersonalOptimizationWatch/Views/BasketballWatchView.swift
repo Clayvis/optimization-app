@@ -15,6 +15,7 @@ import WatchKit
 struct BasketballWatchView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.isLuminanceReduced) private var dimmed
+    @Query private var profiles: [UserProfile]
     let resume: BasketballSession?
     let onClose: () -> Void
 
@@ -54,13 +55,13 @@ struct BasketballWatchView: View {
         ScrollView {
             VStack(spacing: 8) {
                 WorkoutStatsHeader(flow: flow)
-                Stepper("\(Int(sessionWater)) oz",
+                Stepper(WaterUnits.text(sessionWater, metric: metric),
                         onIncrement: { logWater(session: session, service: service) },
                         onDecrement: { undoWater(session: session, service: service) })
                     .font(.caption)
                     .accessibilityLabel("Water during the session")
-                    .accessibilityValue("\(Int(sessionWater)) ounces")
-                    .accessibilityHint("Plus logs 8 ounces now. Minus removes the last 8 you logged here.")
+                    .accessibilityValue(WaterUnits.text(sessionWater, metric: metric))
+                    .accessibilityHint("Plus logs \(WaterUnits.text(waterStepOz, metric: metric)) now. Minus removes the last amount you logged here.")
                 if let waterError {
                     Text(waterError)
                         .font(.caption2)
@@ -100,7 +101,13 @@ struct BasketballWatchView: View {
 
     // MARK: - Water
 
-    private static let waterStepOz: Double = 8
+    /// Millilitres for people who chose metric; storage stays in ounces.
+    private var metric: Bool { profiles.first?.usesMetric == true }
+
+    /// One tap of plus: 8 oz, or 250 mL for metric.
+    private var waterStepOz: Double {
+        metric ? WaterUnits.ounces(fromDisplay: 250, metric: true) : 8
+    }
 
     private func hydration() -> HydrationService {
         if let hydrationService { return hydrationService }
@@ -116,14 +123,14 @@ struct BasketballWatchView: View {
 
     private func logWater(session: BasketballSession, service: BasketballService) {
         do {
-            try service.logSessionWater(session, oz: Self.waterStepOz, hydration: hydration())
+            try service.logSessionWater(session, oz: waterStepOz, hydration: hydration())
         } catch {
             waterError = "Water not saved: \(error.localizedDescription)"
             WKInterfaceDevice.current().play(.failure)
             return
         }
         waterError = nil
-        waterChanged(oz: Self.waterStepOz)
+        waterChanged(oz: waterStepOz)
     }
 
     private func undoWater(session: BasketballSession, service: BasketballService) {
@@ -135,7 +142,7 @@ struct BasketballWatchView: View {
             return
         }
         waterError = nil
-        waterChanged(oz: -Self.waterStepOz)
+        waterChanged(oz: -waterStepOz)
     }
 
     private func waterChanged(oz: Double) {

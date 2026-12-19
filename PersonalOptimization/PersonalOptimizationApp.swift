@@ -223,6 +223,9 @@ struct PersonalOptimizationApp: App {
         // Direct iPhone and Watch sync: applies the Watch's changes and keeps
         // the Watch's copy current. Health data never goes through iCloud.
         PhoneSyncCoordinator.startShared(container: container)
+        // A workout Live Activity left after the app closed mid-workout keeps
+        // a clock running; end it unless a workout here is still unfinished.
+        WorkoutLiveActivityController.endLeftover(container: container)
         // Consume the WC event stream. Each event fans out into a
         // `userStateChanged` notification (mascot + UI rederive). Workout events
         // also kick a HealthKit sync so today's DailyLog reflects what the watch

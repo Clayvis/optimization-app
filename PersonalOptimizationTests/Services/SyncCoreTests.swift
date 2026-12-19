@@ -347,7 +347,9 @@ final class SyncCoreTests: XCTestCase {
         let oldLedger = SyncLedger.fresh()
         let store = DailyLogStore(modelContext: phone, calendar: cal)
         store.upsert(for: hours(-24 * 30)).waterOz = 50   // older than any window
-        phone.insert(LiftSession(date: hours(-24 * 30), template: "Lift A"))
+        let oldLift = LiftSession(date: hours(-24 * 30), template: "Lift A")
+        oldLift.durationMinutes = 50   // finished: an unfinished one is never copied or wiped
+        phone.insert(oldLift)
         try phone.save()
         try WatchSnapshotApplier.apply(try SnapshotBuilder.snapshot(ledger: oldLedger, context: phone, calendar: cal, now: now),
                                        outbox: box, context: watch, calendar: cal)
@@ -376,12 +378,16 @@ final class SyncCoreTests: XCTestCase {
     func test_watch_historyReplacesSessions_butKeepsAnUnsentLift() throws {
         let box = outbox()
         let ledger = SyncLedger.fresh()
-        phone.insert(SwimSession(date: hours(-24 * 3)))
+        let swim = SwimSession(date: hours(-24 * 3))
+        swim.durationMinutes = 30   // finished: the phone's unfinished sessions are not copied
+        phone.insert(swim)
         try phone.save()
         try WatchSnapshotApplier.apply(try SnapshotBuilder.snapshot(ledger: ledger, context: phone, calendar: cal, now: now),
                                        outbox: box, context: watch, calendar: cal)
 
+        // Finished, as only finished sessions are queued for the phone.
         let wristLift = LiftSession(date: hours(-1), template: "Lift B")
+        wristLift.durationMinutes = 40
         watch.insert(JSONImportService.makeLiftSession(from: LiftSessionDTO(wristLift)))
         try watch.save()
         try box.enqueue(.liftSession(LiftSessionDTO(wristLift)), at: now)
@@ -393,6 +399,78 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(lifts.count, 1)
         XCTAssertEqual(lifts.first?.sessionID, wristLift.sessionID)
         XCTAssertEqual(try WatchSnapshotApplier.apply(history, outbox: box, context: watch), .ignoredStale)
+    }
+
+    /// A fast the Watch ended is flagged so the phone ends its fasting Live
+    /// Activity; starting a fast is not.
+    func test_phone_flagsAFastEndedOnTheWatch() throws {
+        var started = WatchChangeApplier.Outcome()
+        try WatchChangeApplier.apply(.fast(day: now, start: hours(-2), end: nil, brokeEarly: false, reason: nil),
+                                     context: phone, calendar: cal, outcome: &started)
+        XCTAssertFalse(started.endedFast)
+        var ended = WatchChangeApplier.Outcome()
+        try WatchChangeApplier.apply(.fast(day: now, start: hours(-2), end: now, brokeEarly: false, reason: nil),
+                                     context: phone, calendar: cal, outcome: &ended)
+        XCTAssertTrue(ended.endedFast)
+    }
+
+    /// A workout still under way on the Watch (its session is unfinished, so
+    /// it was never queued for the phone) survives the phone's history, and
+    /// the phone's own unfinished sessions are not copied to the Watch.
+    func test_watch_historyKeepsAWorkoutStillUnderWay() throws {
+        let box = outbox()
+        let ledger = SyncLedger.fresh()
+        let phoneSwim = SwimSession(date: hours(-24 * 2))
+        phoneSwim.durationMinutes = 30
+        phone.insert(phoneSwim)
+        phone.insert(LiftSession(date: hours(-2), template: "Phone lift in progress"))
+        try phone.save()
+        try WatchSnapshotApplier.apply(try SnapshotBuilder.snapshot(ledger: ledger, context: phone, calendar: cal, now: now),
+                                       outbox: box, context: watch, calendar: cal)
+
+        let wristLift = LiftSession(date: hours(-0.5), template: "Lift A")
+        watch.insert(wristLift)
+        watch.insert(SwimSession(date: hours(-0.25)))
+        watch.insert(BasketballSession(date: now, startTime: hours(-0.2), endTime: hours(-0.2)))
+        watch.insert(CustomActivitySession(date: hours(-0.1), templateName: "Yoga", durationMinutes: 0))
+        try watch.save()
+
+        let history = try SnapshotBuilder.history(ledger: ledger, context: phone, calendar: cal, now: now)
+        XCTAssertEqual(try WatchSnapshotApplier.apply(history, outbox: box, context: watch), .applied)
+        let lifts = try watch.fetch(FetchDescriptor<LiftSession>())
+        XCTAssertEqual(lifts.map(\.sessionID), [wristLift.sessionID], "The workout under way stays; the phone's unfinished lift is not copied")
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<SwimSession>()), 2, "The unfinished swim stays beside the phone's finished one")
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<BasketballSession>()), 1)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<CustomActivitySession>()), 1)
+
+        // A later history neither deletes nor doubles anything.
+        let later = try SnapshotBuilder.history(ledger: ledger, context: phone, calendar: cal, now: hours(1))
+        XCTAssertEqual(try WatchSnapshotApplier.apply(later, outbox: box, context: watch), .applied)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<LiftSession>()), 1)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<SwimSession>()), 2)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<BasketballSession>()), 1)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<CustomActivitySession>()), 1)
+    }
+
+    /// A phone reset wipes the Watch's finished sessions but never a
+    /// workout still under way there.
+    func test_watch_resetKeepsAWorkoutStillUnderWay() throws {
+        let box = outbox()
+        try WatchSnapshotApplier.apply(try SnapshotBuilder.snapshot(ledger: SyncLedger.fresh(), context: phone, calendar: cal, now: now),
+                                       outbox: box, context: watch, calendar: cal)
+        let finished = LiftSession(date: hours(-24 * 30), template: "Lift B")
+        finished.durationMinutes = 45
+        watch.insert(finished)
+        let underWay = LiftSession(date: hours(-0.5), template: "Lift A")
+        watch.insert(underWay)
+        watch.insert(BasketballSession(date: now, startTime: hours(-0.2), endTime: hours(-0.2)))
+        try watch.save()
+
+        try WatchSnapshotApplier.apply(try SnapshotBuilder.snapshot(ledger: SyncLedger.fresh(), context: phone, calendar: cal, now: now),
+                                       outbox: box, context: watch, calendar: cal)
+        let lifts = try watch.fetch(FetchDescriptor<LiftSession>())
+        XCTAssertEqual(lifts.map(\.sessionID), [underWay.sessionID])
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<BasketballSession>()), 1)
     }
 
     // MARK: - Outbox

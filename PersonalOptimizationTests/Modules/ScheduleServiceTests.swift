@@ -172,6 +172,26 @@ final class ScheduleServiceTests: XCTestCase {
 
     // MARK: - Performance
 
+    /// A suggested workout (a training block) is never now, next or counted
+    /// down to; it is only named.
+    func test_timedBlocks_leaveOutTheSuggestedWorkout() throws {
+        let own = try InMemoryContainer.make()
+        let ctx = own.mainContext
+        ctx.insert(ScheduleBlock(dayOfWeek: 1, startTime: "09:00", endTime: "10:00", activity: "Lift A", type: .training))
+        ctx.insert(ScheduleBlock(dayOfWeek: 1, startTime: "10:30", endTime: "11:30", activity: "Study", type: .study))
+        try ctx.save()
+        let svc = ScheduleService(modelContext: ctx, timezone: jst)
+        // 2026-05-04 is a Monday in JST; 09:30 is inside the workout block.
+        let at = jstDate(year: 2026, month: 5, day: 4, hour: 9, minute: 30)
+
+        let timed = svc.timedBlocks(for: at)
+        XCTAssertEqual(timed.map(\.activity), ["Study"])
+        XCTAssertNil(svc.currentBlock(in: timed, at: at))
+        XCTAssertEqual(svc.nextBlock(in: timed, after: at)?.activity, "Study")
+        XCTAssertEqual(svc.timeUntilNextTransition(in: timed, from: at), 3600)
+        XCTAssertEqual(ScheduleService.suggestedWorkout(in: svc.todayBlocks(for: at))?.activity, "Lift A")
+    }
+
     func test_currentBlock_under50ms() throws {
         let date = jstDate(year: 2026, month: 5, day: 4, hour: 10, minute: 30)
         measure {

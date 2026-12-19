@@ -19,19 +19,25 @@ struct PersonalOptimizationWatchApp: App {
         container = bootstrap.container
         persistenceMode = bootstrap.mode
 
-        // Activate the WC session and consume events from the phone side. Each
-        // event posts userStateChanged so the watch's CharacterState and
-        // complications can react in real time (mirroring iOS). WC writes no
-        // store rows here, so it is safe in any persistence mode.
+        // Activate the WC session. The iPhone sends the Watch no live events
+        // today; what changes the Watch's screens is the direct sync below,
+        // which posts userStateChanged and dailyLogsRecomputed after each
+        // snapshot it applies. The event loop further down only forwards any
+        // live event that does arrive. WC writes no store rows here, so it is
+        // safe in any persistence mode.
         WatchConnectivityService.shared.activateIfPossible()
 
         // Direct sync with the phone, against a durable store only. The
         // watch never seeds a schedule of its own: the phone's snapshot
-        // brings the user's schedule and replaces the watch's copy.
+        // brings the user's schedule and replaces the watch's copy. While a
+        // workout is open (or one watchOS kept running waits to reopen) the
+        // phone's data waits, because the workout screen holds those rows.
         if bootstrap.mode.isDurable {
-            WatchSyncCoordinator.startShared(container: bootstrap.container) {
-                WatchComplications.reloadAfterSync()
-            }
+            WatchSyncCoordinator.startShared(
+                container: bootstrap.container,
+                isWorkoutOpen: { WatchWorkoutRouter.shared.isWorkoutOpen },
+                onSnapshotApplied: { WatchComplications.reloadAfterSync() }
+            )
         } else {
             Logger.persistence.fault("Watch launching in recovery mode; direct sync not started.")
         }

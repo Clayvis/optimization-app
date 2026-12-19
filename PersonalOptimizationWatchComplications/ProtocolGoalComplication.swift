@@ -87,22 +87,34 @@ struct ProtocolGoalComplicationView: View {
                     .trim(from: 0, to: progress)
                     .stroke(Color.orange, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
+                // A streak of 0 as a bare "0" says nothing: the flame alone.
+                if entry.streak > 0 {
+                    VStack(spacing: 0) {
+                        Image(systemName: "flame.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text("\(entry.streak)")
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                    }
+                } else {
                     Image(systemName: "flame.fill")
-                        .font(.caption2)
+                        .font(.body.weight(.bold))
                         .foregroundStyle(.orange)
-                    Text("\(entry.streak)")
-                        .font(.caption.weight(.bold))
-                        .monospacedDigit()
                 }
             }
-            .accessibilityLabel("\(entry.completedDomains) of \(entry.totalDomains) protocol tracks done, \(entry.streak) day streak")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.streak > 0
+                ? "\(entry.completedDomains) of \(entry.totalDomains) protocol tracks done, \(entry.streak) day streak"
+                : "\(entry.completedDomains) of \(entry.totalDomains) protocol tracks done")
         case .accessoryCorner:
             Text("\(entry.completedDomains)/\(entry.totalDomains)")
                 .font(.caption2.weight(.bold))
                 .widgetCurvesContent()
         case .accessoryInline:
-            Text("Protocol \(entry.completedDomains)/\(entry.totalDomains) \u{00B7} \(entry.streak)d")
+            Text(entry.streak > 0
+                 ? "Protocol \(entry.completedDomains)/\(entry.totalDomains) \u{00B7} \(entry.streak)d"
+                 : "Protocol \(entry.completedDomains)/\(entry.totalDomains)")
         default:
             Text("\(entry.completedDomains)/\(entry.totalDomains)")
         }
