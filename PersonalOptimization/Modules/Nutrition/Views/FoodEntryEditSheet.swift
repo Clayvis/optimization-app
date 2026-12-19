@@ -50,7 +50,7 @@ struct FoodEntryEditSheet: View {
                 }
                 Section("Servings") {
                     HStack {
-                        TextField("Servings", value: $servings, format: .number)
+                        DecimalField("Servings", value: $servings)
                             .keyboardType(.decimalPad)
                             .accessibilityIdentifier("nutrition.edit.servings")
                         Text("× \(servingLabel)").foregroundStyle(.secondary)

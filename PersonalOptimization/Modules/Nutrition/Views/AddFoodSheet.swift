@@ -8,6 +8,10 @@ struct AddFoodSheet: View {
     @State var slot: MealSlot
     let loggedAt: Date
     let service: NutritionService
+    /// A past day to log on. Entries then land at the chosen meal's usual
+    /// hour, following the meal picker; they stayed at the hour of the meal
+    /// the sheet opened on. Nil logs at `loggedAt`.
+    var mealHourDay: Date?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -95,6 +99,13 @@ struct AddFoodSheet: View {
             .onChange(of: mode) { _, _ in selected = nil; reloadMeals(); reloadFoods() }
             .disabled(didLog)
         }
+    }
+
+    /// When the entries are timestamped.
+    private var logTime: Date {
+        guard let mealHourDay else { return loggedAt }
+        let calendar = UserCalendar.current(modelContext: modelContext)
+        return calendar.date(bySettingHour: slot.defaultHour, minute: 0, second: 0, of: mealHourDay) ?? loggedAt
     }
 
     // MARK: - My foods
@@ -225,7 +236,7 @@ struct AddFoodSheet: View {
             }
             Section("Serving") {
                 HStack {
-                    TextField("Size", value: $draft.servingSize, format: .number)
+                    DecimalField("Size", value: $draft.servingSize)
                         .keyboardType(.decimalPad)
                         .accessibilityIdentifier("nutrition.newFood.servingSize")
                     TextField("Unit (g, ml, cup, slice)", text: $draft.servingUnit)
@@ -274,14 +285,10 @@ struct AddFoodSheet: View {
     /// A zero shows as an empty field with a "0" placeholder, so typing a
     /// label value never has to start by deleting a digit.
     private func macroField(_ label: String, value: Binding<Double>, unit: String, identifier: String) -> some View {
-        let display = Binding<Double?>(
-            get: { value.wrappedValue == 0 ? nil : value.wrappedValue },
-            set: { value.wrappedValue = $0 ?? 0 }
-        )
-        return HStack {
+        HStack {
             Text(label)
             Spacer()
-            TextField("0", value: display, format: .number)
+            DecimalField("0", value: value, zeroIsEmpty: true)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 110)
@@ -297,7 +304,7 @@ struct AddFoodSheet: View {
         HStack {
             Text(label)
             Spacer()
-            TextField("", value: value, format: .number)
+            DecimalField("", value: value)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 110)
@@ -348,7 +355,7 @@ struct AddFoodSheet: View {
                     }
                     Spacer()
                     Button("Log") {
-                        complete { _ = try service.logSavedMeal(meal, to: slot, at: loggedAt) }
+                        complete { _ = try service.logSavedMeal(meal, to: slot, at: logTime) }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.matcha)
@@ -360,7 +367,7 @@ struct AddFoodSheet: View {
     }
 
     private func logRecent(_ meal: RecentNutritionMeal) {
-        complete { _ = try service.copyEntries(meal.entries, to: loggedAt, meal: slot) }
+        complete { _ = try service.copyEntries(meal.entries, to: logTime, meal: slot) }
     }
 
     private func complete(_ action: () throws -> Void) {
@@ -376,7 +383,7 @@ struct AddFoodSheet: View {
     private func log(_ food: FoodItem, servings: Double) {
         guard !didLog else { return }
         do {
-            try service.logEntry(food: food, servings: servings, meal: slot, at: loggedAt)
+            try service.logEntry(food: food, servings: servings, meal: slot, at: logTime)
             didLog = true
             LogFeedbackCenter.shared.confirm(IdentityCopy.mealLogged)
             dismiss()
@@ -394,7 +401,7 @@ struct AddFoodSheet: View {
                                               servingUnit: draft.servingUnit,
                                               macros: draft.macros,
                                               barcode: draftBarcode)
-            try service.logEntry(food: food, servings: draftServings, meal: slot, at: loggedAt)
+            try service.logEntry(food: food, servings: draftServings, meal: slot, at: logTime)
             didLog = true
             LogFeedbackCenter.shared.confirm(IdentityCopy.mealLogged)
             dismiss()

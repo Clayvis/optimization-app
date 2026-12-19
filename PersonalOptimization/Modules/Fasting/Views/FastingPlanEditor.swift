@@ -7,9 +7,22 @@ import SwiftData
 /// Fasting tab, so all three ask the same questions.
 struct FastingPlanEditor: View {
     @Binding var plan: FastingPlan
+    /// True once the user picks Custom, so stepping onto a whole preset
+    /// length (14, 16, 18 or 20 hours) keeps the stepper instead of snapping
+    /// the picker back to the preset and hiding it.
+    @State private var isCustom: Bool
 
     /// Start times every half hour, as minutes after midnight.
     private static let startOptions = Array(stride(from: 0, to: 24 * 60, by: 30))
+
+    init(plan: Binding<FastingPlan>) {
+        _plan = plan
+        _isCustom = State(initialValue: !Self.isPreset(plan.wrappedValue.lengthMinutes))
+    }
+
+    private static func isPreset(_ lengthMinutes: Int) -> Bool {
+        lengthMinutes % 60 == 0 && FastingPlan.presetHours.contains(lengthMinutes / 60)
+    }
 
     var body: some View {
         Section {
@@ -57,27 +70,32 @@ struct FastingPlanEditor: View {
             } header: {
                 Text("Do you ever train during your fast?")
             } footer: {
-                Text(plan.trainsFasted == true
-                     ? "Workouts can land anywhere in your day."
-                     : "Workout suggestions and your schedule keep training inside your eating window.")
+                switch plan.trainsFasted {
+                case true?:
+                    Text("Workouts can land anywhere in your day.")
+                case false?:
+                    Text("Workout suggestions and your schedule keep training inside your eating window.")
+                case nil:
+                    Text("An answer is needed: choose No or Yes. Until you answer, workouts stay in your eating window.")
+                        .accessibilityIdentifier("fasting.trainsFastedNeeded")
+                }
             }
         }
     }
 
-    /// The selected preset in hours, or 0 for a custom length.
+    /// The selected preset in hours, or 0 for a custom length. Custom stays
+    /// selected (with its stepper) until the user taps a preset.
     private var presetBinding: Binding<Int> {
         Binding(
             get: {
-                let hours = plan.lengthMinutes / 60
-                return plan.lengthMinutes % 60 == 0 && FastingPlan.presetHours.contains(hours) ? hours : 0
+                isCustom || !Self.isPreset(plan.lengthMinutes) ? 0 : plan.lengthMinutes / 60
             },
             set: { hours in
                 if hours > 0 {
+                    isCustom = false
                     plan.lengthMinutes = hours * 60
-                } else if plan.lengthMinutes % 60 == 0, FastingPlan.presetHours.contains(plan.lengthMinutes / 60) {
-                    // Custom starts half an hour past the chosen preset so the
-                    // stepper shows and the picker stays on Custom.
-                    plan.lengthMinutes += 30
+                } else {
+                    isCustom = true
                 }
             }
         )

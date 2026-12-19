@@ -94,7 +94,7 @@ struct NutritionTargetsSheet: View {
         HStack {
             Text(label)
             Spacer()
-            TextField("0", value: value, format: .number.precision(.fractionLength(0)))
+            DecimalField("0", value: value, maxFractionDigits: 0)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 90)

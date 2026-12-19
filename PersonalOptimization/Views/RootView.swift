@@ -173,7 +173,7 @@ private struct DojoHubView: View {
                             subtitle: "Meals, macros, targets",
                             systemImage: "fork.knife",
                             tint: Theme.matcha,
-                            destination: NutritionDayView(initialDate: Date())
+                            destination: NutritionDayView()
                         )
                         dojoTile(
                             title: "Journey",

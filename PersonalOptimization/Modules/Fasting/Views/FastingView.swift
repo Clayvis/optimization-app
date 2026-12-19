@@ -98,19 +98,30 @@ struct FastingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if snap.state == .fasting, window != nil {
+                if snap.state == .fasting, let window {
+                    let pinned = FastingLiveActivityController.isPinned(window: window)
                     Button {
-                        // Read at the tap: a manual fast's window end moves
-                        // with the clock.
+                        // Read at the tap, in case the fast changed since the
+                        // last snapshot.
                         guard let current = service.activeFastWindow(at: Date(), profile: profile) else { return }
                         Task {
-                            _ = await FastingLiveActivityController.start(window: current)
+                            switch await FastingLiveActivityController.pin(window: current) {
+                            case .pinned, .alreadyPinned:
+                                actionFeedback = "Your fast is on the Lock Screen."
+                            case .disabled:
+                                actionFeedback = "Live Activities are off for this app. Turn them on in Settings to pin your fast."
+                            case .failed:
+                                actionFeedback = "Could not pin your fast to the Lock Screen."
+                            }
+                            snapshotRequest &+= 1
                         }
                     } label: {
-                        Label("Pin to Lock Screen", systemImage: "lock.iphone")
+                        Label(pinned ? "Pinned to Lock Screen" : "Pin to Lock Screen",
+                              systemImage: pinned ? "checkmark.circle" : "lock.iphone")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(pinned)
                 }
 
                 historyCard(fasts: snap.recentFasts)
@@ -143,7 +154,7 @@ struct FastingView: View {
         }
         .sheet(isPresented: $showingManualEndSheet, onDismiss: { snapshotRequest &+= 1 }) {
             ManualEndSheet(service: service) { reason in
-                actionFeedback = "Fast ended \(reason.map { "(\($0))" } ?? "")"
+                actionFeedback = "Fast ended" + (reason.map { " (\($0))." } ?? ".")
             }
             .presentationSizing(.form)
         }
@@ -168,6 +179,8 @@ struct FastingView: View {
                         snapshotRequest &+= 1
                     } catch FastingError.alreadyFasting {
                         actionFeedback = "A fast is already in progress."
+                    } catch FastingError.alreadyLoggedToday {
+                        actionFeedback = FastingError.alreadyLoggedToday.errorDescription
                     } catch {
                         actionFeedback = "Could not start fast: \(error.localizedDescription)"
                     }
@@ -256,7 +269,7 @@ struct FastingView: View {
                     Text(dayFormatter.string(from: fast.start))
                         .font(.subheadline)
                         .frame(width: 44, alignment: .leading)
-                    Text("\(timeFormatter.string(from: fast.start)) to \(timeFormatter.string(from: fast.end))")
+                    Text("\(fast.start.formatted(date: .omitted, time: .shortened)) to \(fast.end.formatted(date: .omitted, time: .shortened))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -284,12 +297,6 @@ struct FastingView: View {
         return f
     }
 
-    private var timeFormatter: DateFormatter {
-        let f = DateFormatter()
-        f.timeZone = TimeZone.current
-        f.dateFormat = "h:mm a"
-        return f
-    }
 
     @ViewBuilder
     private func fastingRing(state: FastingState, elapsed: TimeInterval, remaining: TimeInterval?, window: FastWindow?,
@@ -367,11 +374,10 @@ struct FastingView: View {
         service = FastingService(modelContext: modelContext)
     }
 
+    /// "Mon 10:00 PM" or "Mon 22:00", following the device's 12 or 24-hour
+    /// setting.
     private func format(date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone.current
-        formatter.dateFormat = "EEE h:mm a"
-        return formatter.string(from: date)
+        date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
     private func formatDuration(_ seconds: TimeInterval) -> String {
@@ -432,10 +438,15 @@ private struct ManualEndSheet: View {
     let onConfirm: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var note: String = ""
+    @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                if let errorMessage {
+                    ErrorBanner(message: errorMessage) { self.errorMessage = nil }
+                        .listRowInsets(EdgeInsets())
+                }
                 Section("Optional note") {
                     TextField("Why end now? (optional)", text: $note, axis: .vertical)
                         .lineLimit(2...4)
@@ -454,7 +465,15 @@ private struct ManualEndSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("End now") {
                         let reason = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                        _ = try? service.endManualFast(reason: reason.isEmpty ? nil : reason)  // MARK: try? justified - best-effort; failure logged inside the called function.
+                        do {
+                            _ = try service.endManualFast(reason: reason.isEmpty ? nil : reason)
+                        } catch FastingError.noActiveFast {
+                            errorMessage = "This fast has already ended."
+                            return
+                        } catch {
+                            errorMessage = "Could not end the fast: \(error.localizedDescription)"
+                            return
+                        }
                         Task { await FastingLiveActivityController.endAll() }
                         onConfirm(reason.isEmpty ? nil : reason)
                         LogFeedbackCenter.shared.confirm(reason.isEmpty ? IdentityCopy.fastClosed : IdentityCopy.fastBrokeEarly)
@@ -472,12 +491,17 @@ private struct EarlyBreakSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedReason = "Hunger"
     @State private var customReason = ""
+    @State private var errorMessage: String?
 
     private let presetReasons = ["Hunger", "Social meal", "Travel", "Sick", "Custom"]
 
     var body: some View {
         NavigationStack {
             Form {
+                if let errorMessage {
+                    ErrorBanner(message: errorMessage) { self.errorMessage = nil }
+                        .listRowInsets(EdgeInsets())
+                }
                 Section("Reason") {
                     Picker("Why are you breaking the fast?", selection: $selectedReason) {
                         ForEach(presetReasons, id: \.self) { reason in
@@ -507,10 +531,17 @@ private struct EarlyBreakSheet: View {
 
     private func confirm() {
         let reason = selectedReason == "Custom" && !customReason.isEmpty ? customReason : selectedReason
-        // try? justified: SwiftData write to local container; on the rare
-        // failure we still want the sheet to dismiss and the user to see
-        // unchanged state. Errors logged inside the service.
-        try? service.logEarlyBreak(at: Date(), reason: reason, profile: profile)  // MARK: try? justified - best-effort; failure logged inside the called function.
+        // A failure (the fast already ended while the sheet was open, or the
+        // day already holds a fast) is shown here instead of a confirmation.
+        do {
+            try service.logEarlyBreak(at: Date(), reason: reason, profile: profile)
+        } catch FastingError.noActiveFast {
+            errorMessage = "This fast has already ended, so there is nothing to break."
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         Task { await FastingLiveActivityController.endAll() }
         LogFeedbackCenter.shared.confirm(IdentityCopy.fastBrokeEarly)
         dismiss()
