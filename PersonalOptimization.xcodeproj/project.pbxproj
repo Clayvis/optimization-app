@@ -558,6 +558,7 @@
 		BEEC7FFC6F25C14B520857F4 /* schedule_gym_focused.json in Resources */ = {isa = PBXBuildFile; fileRef = 599374856F922D5F8E08A0AD /* schedule_gym_focused.json */; };
 		BF57E0D080EA6F1911F2FE10 /* SchemaV5.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAF4652FE69EA281396290FC /* SchemaV5.swift */; };
 		BF60A6F09A34735508937456 /* PersonalOptimizationSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642D3287B9E22DD33B9C4006 /* PersonalOptimizationSmokeTests.swift */; };
+		3ED95CB256E6E27CAF006A3C /* ScreenWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BD92F891AA344294AD478AD /* ScreenWalkTests.swift */; };
 		BFCDF30137917AA67D8B10E0 /* HypertrophyRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B98273D19B99F7DDA2571ED /* HypertrophyRules.swift */; };
 		C02A36AD1E449207ED574141 /* SchemaV11.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F0A53A0E0F9A088AD6E9C3 /* SchemaV11.swift */; };
 		C07CA1D626597E29C3B096C4 /* LabDrawEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AC7B22738762F1B5F076D9 /* LabDrawEditorView.swift */; };
@@ -994,6 +995,7 @@
 		62ED2C2DF973CA2FB4501EBB /* CustomActivitySessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomActivitySessionView.swift; sourceTree = "<group>"; };
 		63900474B867510B71486008 /* StartCurrentBlockWorkoutIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartCurrentBlockWorkoutIntent.swift; sourceTree = "<group>"; };
 		642D3287B9E22DD33B9C4006 /* PersonalOptimizationSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalOptimizationSmokeTests.swift; sourceTree = "<group>"; };
+		3BD92F891AA344294AD478AD /* ScreenWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkTests.swift; sourceTree = "<group>"; };
 		64C01CAA4C1C9882EA8BCA48 /* CurrentBlockComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentBlockComplication.swift; sourceTree = "<group>"; };
 		64CC19D9481E22E753BF2D01 /* LabInterpretationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabInterpretationService.swift; sourceTree = "<group>"; };
 		6525F274C22AF0DB515D9230 /* ProtocolRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolRules.swift; sourceTree = "<group>"; };
@@ -1362,6 +1364,7 @@
 			isa = PBXGroup;
 			children = (
 				642D3287B9E22DD33B9C4006 /* PersonalOptimizationSmokeTests.swift */,
+				3BD92F891AA344294AD478AD /* ScreenWalkTests.swift */,
 			);
 			path = PersonalOptimizationUITests;
 			sourceTree = "<group>";
@@ -2632,6 +2635,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BF60A6F09A34735508937456 /* PersonalOptimizationSmokeTests.swift in Sources */,
+				3ED95CB256E6E27CAF006A3C /* ScreenWalkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
