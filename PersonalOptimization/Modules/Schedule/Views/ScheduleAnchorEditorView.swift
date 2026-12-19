@@ -3,10 +3,11 @@ import SwiftData
 
 /// V11 Settings surface for editing the user's daily anchors after
 /// onboarding. Reuses ScheduleAnchorDraft from OnboardingView so both
-/// surfaces speak the same shape. On save, prompts the user to re-apply
-/// the most recently-applied template against the new anchors. Custom
-/// blocks survive the re-apply because ScheduleSeed preserves
-/// `isCustom == true` rows.
+/// surfaces speak the same shape. On save, offers to re-apply the template
+/// the schedule was last built from (recorded by ScheduleTemplateApplier)
+/// against the new anchors. Without a recorded template it offers to keep
+/// the current blocks rather than guessing one. Custom blocks survive the
+/// re-apply because ScheduleSeed preserves `isCustom == true` rows.
 @MainActor
 struct ScheduleAnchorEditorView: View {
     @Environment(\.modelContext) private var modelContext
@@ -16,14 +17,15 @@ struct ScheduleAnchorEditorView: View {
     @State private var didLoadDraft = false
     @State private var showReapplyPrompt = false
     @State private var feedback: String?
-    @State private var pendingTemplate: ScheduleTemplate?
+    /// The offer the save made; drives the dialog's title and buttons.
+    @State private var pendingOffer: ScheduleTemplateApplier.AnchorReapplyOffer = .nothing
 
     private var profile: UserProfile? { profiles.first }
 
     var body: some View {
         Form {
             Section {
-                Text("Templates resolve against these anchors. Move them here when your routine shifts. You can re-apply the current template right after saving — your custom blocks survive.")
+                Text("Templates resolve against these anchors. Move them here when your routine shifts. You can re-apply your template right after saving, and your custom blocks survive.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -104,15 +106,17 @@ struct ScheduleAnchorEditorView: View {
                 // real choice ("Save anchors only") gets the default role and
                 // Cancel is its own button. Anchors are already saved here.
                 .confirmationDialog(
-                    "Re-apply current template with new anchors?",
+                    reapplyTitle,
                     isPresented: $showReapplyPrompt,
                     titleVisibility: .visible
                 ) {
-                    Button("Re-apply (keep custom blocks)", role: .destructive) { reapply() }
+                    if case .reapply(let template) = pendingOffer {
+                        Button("Re-apply \(template.displayName) (keep custom blocks)", role: .destructive) { reapply() }
+                    }
                     Button("Save anchors only") { keepAnchorsOnly() }
                     Button("Cancel", role: .cancel) { keepAnchorsOnly() }
                 } message: {
-                    Text("Your custom blocks survive. Seeded blocks are replaced using the new anchors.")
+                    Text(reapplyMessage)
                 }
             }
             if let feedback {
@@ -128,10 +132,34 @@ struct ScheduleAnchorEditorView: View {
         .task { loadDraftIfNeeded() }
     }
 
+    private var reapplyTitle: String {
+        if case .reapply(let template) = pendingOffer {
+            return "Re-apply \(template.displayName) with the new anchors?"
+        }
+        return "Keep your current schedule blocks?"
+    }
+
+    private var reapplyMessage: String {
+        if case .reapply = pendingOffer {
+            return "Your custom blocks survive. Seeded blocks are replaced using the new anchors."
+        }
+        return resetsToBundledWeek
+            ? "Your schedule is the default week, which keeps its own times. To use the new anchors, apply a template in Schedule templates."
+            : "Your schedule wasn't built from a template the app recorded, so its blocks keep their times. To use the new anchors, apply a template in Schedule templates."
+    }
+
+    /// Same rule as the schedule editor's reset (ScheduleSeedGate).
+    private var resetsToBundledWeek: Bool {
+        guard let profile else { return false }
+        return ScheduleSeedGate.resetsToBundledWeek(
+            onboardingCompleted: profile.onboardingCompleted,
+            quickProfileCompleted: profile.metadata("quickProfile.completed", as: Bool.self) == true)
+    }
+
     /// The anchors were saved before the prompt; this only skips the re-apply.
     private func keepAnchorsOnly() {
         feedback = "Anchors saved."
-        pendingTemplate = nil
+        pendingOffer = .nothing
     }
 
     private func loadDraftIfNeeded() {
@@ -149,19 +177,21 @@ struct ScheduleAnchorEditorView: View {
             feedback = "Save failed: \(error.localizedDescription)"
             return
         }
-        // If the user has an inferable "current template" (from
-        // lastAppliedTemplateRaw or a sensible default), offer to re-apply.
-        // Otherwise just confirm the save inline.
-        if let inferred = inferredCurrentTemplate(profile: profile) {
-            pendingTemplate = inferred
-            showReapplyPrompt = true
-        } else {
+        // Offer the recorded template, or keeping the current blocks when no
+        // template is recorded. With nothing seeded, just confirm the save.
+        let offer = ScheduleTemplateApplier.anchorReapplyOffer(
+            recorded: ScheduleTemplateApplier.lastApplied(profile: profile),
+            hasSeededBlocks: hasSeededBlocks())
+        if offer == .nothing {
             feedback = "Anchors saved."
+        } else {
+            pendingOffer = offer
+            showReapplyPrompt = true
         }
     }
 
     private func reapply() {
-        guard let template = pendingTemplate, let profile else { return }
+        guard case .reapply(let template) = pendingOffer, let profile else { return }
         let anchors = SchedulePlanner.AnchorSet.from(profile: profile)
         do {
             try ScheduleTemplateApplier.apply(
@@ -173,21 +203,17 @@ struct ScheduleAnchorEditorView: View {
         } catch {
             feedback = "Re-apply failed: \(error.localizedDescription)"
         }
-        pendingTemplate = nil
+        pendingOffer = .nothing
     }
 
-    /// Best-effort inference of the template the user is currently on.
-    /// V11 does not persist a `lastAppliedTemplate` field (additive-only
-    /// migrations only), so we fall back to `.balanced` if the user has
-    /// any seeded (non-custom, non-override) blocks. Returns nil if the
-    /// schedule is empty or fully custom so the editor doesn't bug a
-    /// user who built every block by hand.
-    private func inferredCurrentTemplate(profile: UserProfile) -> ScheduleTemplate? {
+    /// True when the schedule has seeded (non-custom, non-override) blocks.
+    /// An empty or fully custom schedule gets no prompt, so the editor
+    /// doesn't bug a user who built every block by hand.
+    private func hasSeededBlocks() -> Bool {
         let descriptor = FetchDescriptor<ScheduleBlock>(
             predicate: #Predicate<ScheduleBlock> { $0.isCustom == false && $0.isOverride == false }
         )
-        let count = modelContext.fetchCountOrZero(descriptor)
-        return count > 0 ? .balanced : nil
+        return modelContext.fetchCountOrZero(descriptor) > 0
     }
 }
 

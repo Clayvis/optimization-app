@@ -11,6 +11,9 @@ struct CustomActivitiesSettingsView: View {
 
     @State private var showingAdd = false
     @State private var editing: CustomActivityTemplate?
+    /// What the last "Seed starter set" tap did, or why it failed.
+    @State private var seedMessage: String?
+    @State private var errorMessage: String?
 
     private var visibleTemplates: [CustomActivityTemplate] {
         templates.filter { !$0.archived }
@@ -72,6 +75,17 @@ struct CustomActivitiesSettingsView: View {
                 Text("Adds Running, Walking, HIIT, Yoga, Cycling, Hiking. Skips any that already exist.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if let seedMessage {
+                    Text(seedMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let errorMessage {
+                ErrorBanner(message: errorMessage) { self.errorMessage = nil }
+                    .padding(.horizontal)
             }
         }
         .navigationTitle("Activities")
@@ -82,6 +96,7 @@ struct CustomActivitiesSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel("Add activity")
             }
         }
         .sheet(isPresented: $showingAdd) {
@@ -123,7 +138,16 @@ struct CustomActivitiesSettingsView: View {
 
     private func seedStarters() {
         let svc = CustomActivityService(modelContext: modelContext)
-        _ = try? svc.seedDefaultsIfNeeded()  // MARK: try? justified - best-effort; failure logged inside the called function.
+        do {
+            let added = try svc.addMissingStarters()
+            errorMessage = nil
+            seedMessage = added == 0
+                ? "You already have every starter activity."
+                : "Added \(added) starter \(added == 1 ? "activity" : "activities")."
+        } catch {
+            seedMessage = nil
+            errorMessage = "Couldn't add the starter set. \(error.localizedDescription)"
+        }
     }
 }
 
@@ -148,7 +172,7 @@ private struct CustomActivityEditSheet: View {
         "figure.boxing", "figure.martial.arts",
         "figure.pool.swim", "figure.surfing", "figure.skiing.downhill",
         "figure.strengthtraining.functional", "figure.core.training",
-        "figure.archery", "figure.outdoor.cycle", "figure.tennis",
+        "figure.archery", "figure.tennis",
         "figure.basketball", "figure.soccer"
     ]
 
