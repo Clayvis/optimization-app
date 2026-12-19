@@ -32,7 +32,11 @@ struct RootView: View {
             if let profile = profiles.first, profile.onboardingCompleted {
                 tabRoot
             } else {
+                // After a reset (or a restore that needs setup) the tab
+                // selection would otherwise still be the Dojo, where Settings
+                // was; a new setup starts on Today.
                 OnboardingView()
+                    .onAppear { selectedTab = .today }
             }
         }
         .environment(\.mascotReducedMotion, profiles.first?.reducedMotion == true)
@@ -245,22 +249,30 @@ private struct DojoHubView: View {
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
 
-                HStack(spacing: Theme.Space.s) {
-                    if workoutStreak > 0 {
-                        StatChip(systemImage: "flame.fill", text: "\(workoutStreak)d streak", tint: Theme.kin)
-                    }
-                    if longestStreak > 0 {
-                        StatChip(systemImage: "crown.fill", text: "best \(longestStreak)d", tint: Theme.textSecondary)
-                    }
-                    StatChip(systemImage: "trophy.fill",
-                             text: "\(achievements.count) earned",
-                             tint: achievements.isEmpty ? Theme.textSecondary : Theme.kin)
+                // One row when it fits; stacked at large accessibility text
+                // sizes instead of running off the card.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.s) { statChips }
+                    VStack(spacing: Theme.Space.s) { statChips }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Workout streak \(workoutStreak) days, longest \(longestStreak) days, \(achievements.count) achievements earned")
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    @ViewBuilder
+    private var statChips: some View {
+        if workoutStreak > 0 {
+            StatChip(systemImage: "flame.fill", text: "\(workoutStreak)d streak", tint: Theme.kin)
+        }
+        if longestStreak > 0 {
+            StatChip(systemImage: "crown.fill", text: "best \(longestStreak)d", tint: Theme.textSecondary)
+        }
+        StatChip(systemImage: "trophy.fill",
+                 text: "\(achievements.count) earned",
+                 tint: achievements.isEmpty ? Theme.textSecondary : Theme.kin)
     }
 
     private var workoutStreak: Int {

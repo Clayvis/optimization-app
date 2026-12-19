@@ -3,11 +3,20 @@ import UserNotifications
 
 extension SettingsView {
 
-    @ViewBuilder
     /// Opt-in reminders. They follow the Fast tab's schedule, the water log
-    /// and the wake time above, and come alongside the Lock Screen status.
-    var remindersSection: some View {
+    /// and the wake time set in Time anchors, and come alongside the Lock
+    /// Screen status.
+    @ViewBuilder
+    func remindersSection(profile: UserProfile) -> some View {
         Section {
+            // The one wake time the reminders use, edited in Time anchors so
+            // the schedule and the reminders never disagree.
+            NavigationLink {
+                ScheduleAnchorEditorView()
+            } label: {
+                LabeledContent("Wake time", value: Self.clockText(profile.wakeHHMM))
+            }
+            .accessibilityHint(Text("Opens Time anchors, where the wake time is set"))
             Toggle("Start of fast", isOn: $fastStartReminder)
                 .accessibilityHint(Text("Reminds you when your fast window starts"))
             Toggle("End of fast, water check", isOn: $fastEndReminder)
@@ -25,7 +34,7 @@ extension SettingsView {
         } header: {
             Text("Reminders")
         } footer: {
-            Text("Times follow the Fast tab's schedule and your wake time. Workout detection reads your Watch's exercise minutes from Health, so it can come a few minutes late.")
+            Text("Fast reminders follow the Fast tab's schedule. The workout reminder counts from your wake time, and the end-of-fast water pace starts at it. Workout detection reads your Watch's exercise minutes from Health, so it can come a few minutes late.")
         }
         .disabled(requestingNotifications)
         .onChange(of: fastStartReminder) { _, on in remindersChanged(turnedOn: on) }
@@ -33,6 +42,19 @@ extension SettingsView {
         .onChange(of: workoutReviewReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutDetection) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutReviewMinutes) { _, _ in remindersChanged(turnedOn: false) }
+        // A wake time saved in Time anchors moves the reminders at once.
+        .onChange(of: profile.wakeHHMM) { _, _ in remindersChanged(turnedOn: false) }
+    }
+
+    /// A stored "HH:MM" as the person's clock shows it ("6:30 AM"), or "Not
+    /// set" when it does not read as a time.
+    static func clockText(_ hhmm: String) -> String {
+        guard let minutes = HabitReminderPlan.minutesAfterMidnight(hhmm),
+              let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60,
+                                               second: 0, of: Date()) else {
+            return String(localized: "Not set")
+        }
+        return date.formatted(date: .omitted, time: .shortened)
     }
 
     /// Turning a reminder on asks for notification access the first time,

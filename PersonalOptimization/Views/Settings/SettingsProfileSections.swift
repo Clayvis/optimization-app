@@ -11,6 +11,7 @@ extension SettingsView {
             LabeledContent("Name") {
                 TextField("Name", text: $profile.name)
                     .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .name)
             }
             Picker("Units", selection: $profile.usesMetric) {
                 Text("ft / lb / oz").tag(false)
@@ -29,11 +30,18 @@ extension SettingsView {
                 sex: $profile.sex,
                 heightInches: $profile.heightInches,
                 weightLbs: $profile.weightLbs,
-                usesMetric: profile.usesMetric
+                usesMetric: profile.usesMetric,
+                weightFocus: $weightFocused
             )
             Button {
+                // One save at a time: a second tap while the first runs
+                // would write a second sample to Health.
+                guard !savingWeight else { return }
+                savingWeight = true
+                weightFocused = false
                 let lbs = profile.weightLbs
                 Task {
+                    defer { savingWeight = false }
                     do {
                         try await LiveHealthKitService.shared.saveBodyMass(lbs: lbs)
                         bodySyncFeedback = "Weight saved to Apple Health."
@@ -42,8 +50,13 @@ extension SettingsView {
                     }
                 }
             } label: {
-                Label("Save weight to Apple Health", systemImage: "arrow.up.heart")
+                HStack {
+                    Label("Save weight to Apple Health", systemImage: "arrow.up.heart")
+                    Spacer()
+                    if savingWeight { ProgressView() }
+                }
             }
+            .disabled(savingWeight)
             if let bodySyncFeedback {
                 Text(bodySyncFeedback)
                     .font(.caption)
@@ -67,10 +80,11 @@ extension SettingsView {
         }
     }
 
+    /// The Lock Screen live status. Wake time lives in Time anchors and is
+    /// shown with the reminders that use it.
     @ViewBuilder
     func quietHoursSection(profile: UserProfile) -> some View {
-        @Bindable var profile = profile
-        Section("Quiet hours") {
+        Section("Lock Screen status") {
             Button("Show live status on Lock Screen") {
                 Task {
                     await NotificationService.shared.cancelHabitReminders()
@@ -83,19 +97,6 @@ extension SettingsView {
             Text("Status refreshes when you open the app or new data arrives. iOS controls background updates; a stale status asks you to reopen the app.")
                 .font(.caption).foregroundStyle(.secondary)
             if let notificationFeedback { Text(notificationFeedback).font(.caption) }
-            LabeledContent("Sleep starts") {
-                TextField("22:00", text: $profile.sleepWindowStartHHMM)
-                    .multilineTextAlignment(.trailing)
-                    .autocapitalization(.none)
-            }
-            LabeledContent("Sleep ends") {
-                TextField("07:00", text: $profile.sleepWindowEndHHMM)
-                    .multilineTextAlignment(.trailing)
-                    .autocapitalization(.none)
-            }
-            Text("Hydration and other check-in notifications are suppressed during this window.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -124,7 +125,9 @@ extension SettingsView {
     func hydrationSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
         Section {
-            HydrationGoalRow(profile: profile)
+            HydrationGoalRow(profile: profile, fieldFocus: $waterGoalFocused)
+                // A restore swaps in a new profile; a fresh row reads its goal.
+                .id(profile.persistentModelID)
             LabeledContent(profile.usesMetric ? "Bottle size (mL)" : "Bottle size (oz)") {
                 TextField(profile.usesMetric ? "750" : "32", value: Binding(
                     get: { Double(WaterUnits.value(profile.bottleSizeOz, metric: profile.usesMetric)) },
@@ -132,12 +135,14 @@ extension SettingsView {
                 ), format: .number)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .bottleSize)
             }
             if !profile.usesMetric {
                 LabeledContent("Quick-pick presets (oz)") {
                     TextField("4,8,12,16,20,24,32", text: $profile.hydrationQuickPicksOzCSV)
                         .multilineTextAlignment(.trailing)
                         .autocapitalization(.none)
+                        .focused($focusedField, equals: .quickPicks)
                 }
             }
         } header: {
@@ -159,11 +164,13 @@ extension SettingsView {
                     set: { profile.primaryGoal = $0.isEmpty ? nil : $0 }
                 ))
                 .multilineTextAlignment(.trailing)
+                .focused($focusedField, equals: .primaryGoal)
             }
             LabeledContent("Secondary goals") {
                 TextField("comma-separated", text: $profile.secondaryGoalsCSV)
                     .multilineTextAlignment(.trailing)
                     .autocapitalization(.none)
+                    .focused($focusedField, equals: .secondaryGoals)
             }
             Picker("Equipment access", selection: $profile.equipmentAccess) {
                 Text("Full gym").tag("gym")
@@ -172,11 +179,27 @@ extension SettingsView {
                 Text("Bodyweight").tag("bodyweight")
                 Text("Outdoor").tag("outdoor")
             }
-            Stepper("Weekly target: \(profile.weeklyTrainingTargetSessions) sessions", value: $profile.weeklyTrainingTargetSessions, in: 0...14)
+            // The same goal as Today's Weekly goal picker, written to every
+            // store that holds it.
+            let weeklyGoal = WeeklyWorkoutGoal.current(profile: profile)
+            let weeklyGoalTitle: String = weeklyGoal == 1
+                ? "Weekly goal: 1 workout day"
+                : "Weekly goal: \(weeklyGoal) workout days"
+            Stepper(weeklyGoalTitle,
+                    value: Binding(
+                        get: { WeeklyWorkoutGoal.current(profile: profile) },
+                        set: {
+                            WeeklyWorkoutGoal.set($0, on: profile)
+                            modelContext.saveOrLog()
+                        }
+                    ),
+                    in: WeeklyWorkoutGoal.range)
+                .accessibilityIdentifier("settings.weeklyGoal")
             LabeledContent("Restrictions") {
                 TextField("injuries, dietary, time", text: $profile.restrictionsCSV)
                     .multilineTextAlignment(.trailing)
                     .autocapitalization(.none)
+                    .focused($focusedField, equals: .restrictions)
             }
         }
     }
@@ -189,9 +212,12 @@ extension SettingsView {
 private struct HydrationGoalRow: View {
     @Environment(\.modelContext) private var modelContext
     let profile: UserProfile
+    /// Settings' focus for this field, so its keyboard Done button closes it.
+    var fieldFocus: FocusState<Bool>.Binding
     @State private var text = ""
     @State private var loaded = false
-    @FocusState private var focused: Bool
+    /// The person typed since the last commit.
+    @State private var edited = false
 
     private var metric: Bool { profile.usesMetric }
     private var custom: Double? { profile.metadata(HydrationGoal.customDailyOzKey, as: Double.self) }
@@ -202,16 +228,21 @@ private struct HydrationGoalRow: View {
             TextField(suggestedOz.map { "\(WaterUnits.value($0, metric: metric))" } ?? "", text: $text)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
-                .focused($focused)
+                .focused(fieldFocus)
                 .onSubmit(commit)
-                .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+                .onChange(of: fieldFocus.wrappedValue) { _, isFocused in if !isFocused { commit() } }
+                .onChange(of: text) { _, _ in if fieldFocus.wrappedValue { edited = true } }
                 .accessibilityIdentifier("settings.hydrationGoal")
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if let custom { text = "\(WaterUnits.value(custom, metric: metric))" }
+            refill()
         }
+        // The number shows in the person's unit; a units change rewrites it.
+        .onChange(of: metric) { _, _ in refill() }
+        // Leaving Settings with the field still open keeps what was typed.
+        .onDisappear { if edited { commit() } }
         Text(caption)
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -233,7 +264,15 @@ private struct HydrationGoalRow: View {
         return "Following your weekday table. Type a number to set your own daily goal."
     }
 
+    /// Shows the saved goal in the current unit, or nothing when the
+    /// suggested goal applies.
+    private func refill() {
+        text = custom.map { "\(WaterUnits.value($0, metric: metric))" } ?? ""
+        edited = false
+    }
+
     private func commit() {
+        edited = false
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, let typed = QuickProfileDraft.number(trimmed) else {
             if let custom { text = "\(WaterUnits.value(custom, metric: metric))" }

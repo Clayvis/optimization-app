@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import HealthKit
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -22,10 +23,15 @@ extension SettingsView {
 
             if exportData == nil {
                 Button {
-                    prepareExport()
+                    Task { await prepareExport() }
                 } label: {
-                    Label("Prepare export", systemImage: "square.and.arrow.up")
+                    HStack {
+                        Label("Prepare export", systemImage: "square.and.arrow.up")
+                        Spacer()
+                        if exportBusy { ProgressView() }
+                    }
                 }
+                .disabled(exportBusy)
             } else if let data = exportData {
                 ShareLink(item: ExportFile(data: data),
                           preview: SharePreview("PersonalOptimization-export.json")) {
@@ -53,7 +59,7 @@ extension SettingsView {
             if let hkSyncFeedback {
                 Text(hkSyncFeedback)
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(hkSyncFailed ? Color.secondary : Color.green)
             }
             if let exportFeedback {
                 Text(exportFeedback)
@@ -84,28 +90,68 @@ extension SettingsView {
         lastSyncDate = mostRecentSync
     }
 
+    /// Says "Refreshed." only when today's sync ran and reported no error.
     private func refreshFromHealthKit() async {
         hkSyncBusy = true
         hkSyncFeedback = nil
+        hkSyncFailed = false
         defer { hkSyncBusy = false }
 
-        // Request auth (no-op if already granted) then sync today.
-        _ = try? await LiveHealthKitService.shared.requestAuthorization()  // MARK: try? justified - best-effort; failure logged inside the called function.
+        guard HKHealthStore.isHealthDataAvailable() else {
+            reportHealthRefresh(failed: "Apple Health is not available on this device.")
+            return
+        }
+        // Shows the permission sheet the first time; a no-op after that.
+        do {
+            _ = try await LiveHealthKitService.shared.requestAuthorization()
+        } catch {
+            reportHealthRefresh(failed: "Apple Health did not connect: \(error.localizedDescription)")
+            return
+        }
+        guard await LiveHealthKitService.shared.healthAccessRequested() else {
+            reportHealthRefresh(failed: "Apple Health is not connected. Allow access in the Health app, then try again.")
+            return
+        }
         let service = HealthKitSyncService(modelContext: modelContext)
-        _ = await service.syncToday()
-
-        lastSyncDate = Date()
+        await service.refreshToday()
+        if let error = service.lastSyncError {
+            reportHealthRefresh(failed: "Could not refresh from Apple Health: \(error)")
+            return
+        }
+        lastSyncDate = service.lastSyncedAt ?? Date()
         hkSyncFeedback = "Refreshed."
     }
 
-    private func prepareExport() {
+    private func reportHealthRefresh(failed message: String) {
+        hkSyncFailed = true
+        hkSyncFeedback = message
+    }
+
+    private func prepareExport() async {
+        exportBusy = true
+        defer { exportBusy = false }
+        await SettingsView.letSpinnerDraw()
         do {
             let data = try JSONExportService.export(modelContext: modelContext)
             exportData = data
-            exportFeedback = "Ready to share — tap above."
+            exportFeedback = "Ready. Tap Share export above."
         } catch {
             exportFeedback = "Export failed: \(error.localizedDescription)"
         }
+    }
+
+    /// Drops a prepared export and its note, so the next share is prepared
+    /// from the data as it is then.
+    func clearPreparedExport() {
+        exportData = nil
+        exportFeedback = nil
+    }
+
+    /// The export, restore and reset run on the main actor in one go; a
+    /// short pause first lets SwiftUI draw the spinner that was just turned
+    /// on. A plain yield does not always reach a screen update.
+    static func letSpinnerDraw() async {
+        try? await Task.sleep(for: .milliseconds(50))  // MARK: try? justified - sleep only throws on cancellation, which just skips the pause.
     }
 
     private func relativeText(_ date: Date) -> String {

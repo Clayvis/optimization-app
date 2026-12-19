@@ -93,7 +93,8 @@ enum HabitReminderInstaller {
             waterLoggedTodayOz: hydration.intakeForDay(of: now),
             trainedToday: AdaptiveNotificationTiming.shouldSuppressIfAlreadyLogged(
                 domain: .workout, history: history, asOf: now, timezone: timezone),
-            wakeHHMM: profile.sleepWindowEndHHMM,
+            // One wake time across the app: the one set in Time anchors.
+            wakeHHMM: profile.wakeHHMM,
             // Someone with their own water goal stops water reminders an
             // hour before the bedtime they chose; the bundled 21:00 stays for
             // profiles on the bundled table.
