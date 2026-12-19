@@ -57,6 +57,9 @@ final class BasketballService {
                     estimatedCalories: Double? = nil,
                     effort: SessionEffortInput? = nil,
                     waterWindowEnd: Date? = nil) throws -> Task<Void, Never>? {
+        // An unfinished session has endTime == startTime. A second End (double
+        // tap, or a retry after the first one saved) must not log it twice.
+        guard session.startTime == session.endTime else { return nil }
         session.hydrationOz = sessionWaterOz(session, through: max(endTime, waterWindowEnd ?? endTime))
             + max(0, hydrationOz)
         session.endTime = endTime
@@ -112,7 +115,14 @@ final class BasketballService {
             CompletionHistoryWriter.record(domain: .hydration, at: session.date, modelContext: modelContext)
         }
 
-        try modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            // Back to unfinished, so the visible retry can save it.
+            modelContext.rollback()
+            logger.error("Basketball save failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
         CompletionHistoryWriter.record(domain: .workout, at: session.date, modelContext: modelContext)
         logger.info("Ended basketball session, achilles=\(achillesPostScore ?? -1, privacy: .public)")
 

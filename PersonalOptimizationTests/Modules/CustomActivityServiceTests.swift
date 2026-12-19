@@ -44,6 +44,24 @@ final class CustomActivityServiceTests: XCTestCase {
         XCTAssertEqual(service.templates().count, firstRun, "Second run is a no-op")
     }
 
+    func test_addMissingStarters_addsOnlyStartersNotAlreadyActive() throws {
+        _ = try service.addTemplate(name: "Rucking")
+        _ = try service.addTemplate(name: "running")
+        let archived = try service.addTemplate(name: "Yoga")
+        try service.archiveTemplate(archived)
+
+        let added = try service.addMissingStarters()
+
+        XCTAssertEqual(added, 5, "Running already exists (case ignored); archived Yoga comes back")
+        let names = service.templates().map(\.name)
+        XCTAssertEqual(names.filter { $0.lowercased() == "running" }.count, 1)
+        XCTAssertTrue(names.contains("Rucking"))
+        XCTAssertTrue(names.contains("Yoga"))
+        XCTAssertEqual(names.count, 7)
+        XCTAssertEqual(try service.addMissingStarters(), 0, "A second tap adds nothing")
+        XCTAssertEqual(service.templates().count, 7)
+    }
+
     func test_endSession_writesWorkoutEvent_andCompletionHistory() throws {
         let t = try service.addTemplate(name: "HIIT")
         let s = try service.startSession(for: t)

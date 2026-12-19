@@ -113,6 +113,21 @@ final class BasketballServiceTests: XCTestCase {
         XCTAssertEqual(fake.savedWorkouts[0].3, 800)
     }
 
+    func test_endSession_twice_logsTheGameOnce() throws {
+        let start = Date()
+        let session = try service.startSession(at: start)
+        try service.endSession(session, endTime: start.addingTimeInterval(3600), achillesPostScore: 4, hydrationOz: 0)
+        let second = try service.endSession(session, endTime: start.addingTimeInterval(7200),
+                                            achillesPostScore: 7, hydrationOz: 0)
+
+        XCTAssertNil(second, "A second End is a no-op")
+        XCTAssertEqual(session.endTime, start.addingTimeInterval(3600), "The first End's time stands")
+        XCTAssertEqual(session.achillesPostScore, 4)
+        let events = try context.fetch(FetchDescriptor<WorkoutEvent>())
+        XCTAssertEqual(events.filter { $0.source == WorkoutEventSource.basketball.rawValue }.count, 1,
+                       "Only one ledger entry for the game")
+    }
+
     // MARK: - currentSession
 
     func test_currentSession_returnsActiveSession() throws {

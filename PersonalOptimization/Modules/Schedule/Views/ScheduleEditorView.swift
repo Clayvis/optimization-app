@@ -144,6 +144,9 @@ struct ScheduleEditorView: View {
         do {
             if resetsToBundledWeek {
                 try ScheduleSeed.resetToDefault(modelContext: modelContext)
+                // The bundled week is no template: Time anchors then offers
+                // to keep these blocks instead of re-applying an old template.
+                ScheduleTemplateApplier.record(nil, modelContext: modelContext)
             } else {
                 let anchors = profiles.first.map { SchedulePlanner.AnchorSet.from(profile: $0) } ?? .defaultForFallback
                 try ScheduleTemplateApplier.apply(.balanced, modelContext: modelContext, anchors: anchors)
@@ -189,6 +192,17 @@ struct ScheduleBlockEditSheet: View {
     @State private var activity: String
     @State private var typeRaw: String
     @State private var module: String
+    /// The quarter hours plus the block's own minute (a block ending 19:20
+    /// would otherwise open with a blank minute picker).
+    private let startMinuteChoices: [Int]
+    private let endMinuteChoices: [Int]
+
+    /// 00, 15, 30 and 45, plus `minute` when it is none of them.
+    static func minuteChoices(including minute: Int) -> [Int] {
+        var choices: Set<Int> = [0, 15, 30, 45]
+        if (0..<60).contains(minute) { choices.insert(minute) }
+        return choices.sorted()
+    }
 
     init(block: ScheduleBlock?,
          defaultDayOfWeek: Int = 1,
@@ -208,6 +222,8 @@ struct ScheduleBlockEditSheet: View {
             self._activity = State(initialValue: block.activity)
             self._typeRaw = State(initialValue: block.typeRaw)
             self._module = State(initialValue: block.module ?? "")
+            self.startMinuteChoices = Self.minuteChoices(including: sm)
+            self.endMinuteChoices = Self.minuteChoices(including: em)
         } else {
             self._dayOfWeek = State(initialValue: defaultDayOfWeek)
             self._startHour = State(initialValue: 9)
@@ -217,6 +233,8 @@ struct ScheduleBlockEditSheet: View {
             self._activity = State(initialValue: "")
             self._typeRaw = State(initialValue: BlockType.other.rawValue)
             self._module = State(initialValue: "")
+            self.startMinuteChoices = Self.minuteChoices(including: 0)
+            self.endMinuteChoices = Self.minuteChoices(including: 0)
         }
     }
 
@@ -249,7 +267,7 @@ struct ScheduleBlockEditSheet: View {
                         }
                         .labelsHidden()
                         Picker("Start min", selection: $startMinute) {
-                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                            ForEach(startMinuteChoices, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
                         }
                         .labelsHidden()
                     }
@@ -261,7 +279,7 @@ struct ScheduleBlockEditSheet: View {
                         }
                         .labelsHidden()
                         Picker("End min", selection: $endMinute) {
-                            ForEach([0, 15, 30, 45], id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                            ForEach(endMinuteChoices, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
                         }
                         .labelsHidden()
                     }

@@ -14,12 +14,18 @@ struct CustomActivitySessionView: View {
     let template: CustomActivityTemplate
     var suggestedDurationMinutes: Int? = nil
     var startsImmediately = false
+    /// An unfinished session to continue (the Training hub's In progress
+    /// banner), which can be from an earlier day.
+    var resumeSession: CustomActivitySession? = nil
 
     @State private var service: CustomActivityService?
     @State private var session: CustomActivitySession?
     @State private var startedAt = Date()
     @State private var durationMinutes: Int = 0
-    @State private var distanceMeters: Double = 0
+    /// The distance field's text, read when the session is saved (a number
+    /// pad has no Return key to commit a value-bound field).
+    @State private var distanceText: String = ""
+    @FocusState private var distanceFocused: Bool
     @State private var intensity: String = "moderate"
     @State private var notes: String = ""
     @State private var completionCount: Int = 0
@@ -55,6 +61,7 @@ struct CustomActivitySessionView: View {
         }
         .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: completionCount)
+        .keyboardDoneButton { distanceFocused = false }
         .safeAreaInset(edge: .top) {
             if let errorMessage {
                 ErrorBanner(message: errorMessage) { self.errorMessage = nil }
@@ -132,6 +139,12 @@ struct CustomActivitySessionView: View {
                             .clipShape(Capsule())
                     }
                 }
+                if SessionElapsed.startedOnEarlierDay(startedAt, now: Date(),
+                                                      calendar: UserCalendar.current(modelContext: modelContext)) {
+                    Text(SessionElapsed.staleNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if let liveMetrics {
@@ -147,6 +160,7 @@ struct CustomActivitySessionView: View {
                     // Set before the first await to close the double-tap window.
                     guard !isSaving else { return }
                     isSaving = true
+                    distanceFocused = false
                     if endedAt == nil { endedAt = Date() }
                     Task { await end(service: service, session: session) }
                 } label: {
@@ -172,16 +186,18 @@ struct CustomActivitySessionView: View {
                     if template.trackDistance {
                         VStack(alignment: .leading) {
                             HStack {
-                                TextField("Meters", value: $distanceMeters, format: .number)
+                                TextField("Meters", text: $distanceText)
                                     .keyboardType(.decimalPad)
                                     .multilineTextAlignment(.leading)
+                                    .focused($distanceFocused)
+                                    .accessibilityLabel("Distance in meters")
                                 Text("m").foregroundStyle(.secondary)
                             }
-                            Stepper("Step by 100 m", value: $distanceMeters, in: 0...100_000, step: 100)
+                            Stepper("Step by 100 m", value: distanceStepper, in: 0...100_000, step: 100)
                                 .labelsHidden()
                             if let measured = liveMetrics?.distanceMeters, measured > 50 {
                                 Button("Use Apple Health (\(WorkoutMetrics.milesText(meters: measured)))") {
-                                    distanceMeters = measured.rounded()
+                                    distanceText = TypedNumber.text(measured.rounded())
                                 }
                             }
                         }
@@ -198,8 +214,17 @@ struct CustomActivitySessionView: View {
         }
     }
 
+    /// The stepper adjusts the typed text, so the field stays the one value.
+    private var distanceStepper: Binding<Double> {
+        Binding(get: { TypedNumber.decimal(distanceText) ?? 0 },
+                set: { distanceText = TypedNumber.text($0) })
+    }
+
+    /// Capped when the session started on an earlier day, so a session
+    /// resumed later doesn't save the whole time it sat open.
     private var elapsedMinutes: Int {
-        max(1, Int((endedAt ?? Date()).timeIntervalSince(startedAt) / 60))
+        SessionElapsed.minutes(from: startedAt, to: endedAt ?? Date(),
+                               calendar: UserCalendar.current(modelContext: modelContext))
     }
 
     private func formatDuration(_ s: TimeInterval) -> String {
@@ -213,7 +238,8 @@ struct CustomActivitySessionView: View {
     private func resumeIfActive() {
         guard session == nil else { return }
         let svc = CustomActivityService(modelContext: modelContext, healthKit: LiveHealthKitService.shared)
-        if let active = svc.currentSession(for: template) {
+        let resumable = resumeSession.flatMap { $0.durationMinutes == 0 ? $0 : nil }
+        if let active = resumable ?? svc.currentSession(for: template) {
             service = svc
             session = active
             startedAt = active.date
@@ -265,8 +291,8 @@ struct CustomActivitySessionView: View {
         // Manual entry wins; otherwise take the HealthKit-measured distance.
         var meters: Double?
         if template.trackDistance {
-            if distanceMeters > 0 {
-                meters = distanceMeters
+            if let typed = TypedNumber.decimal(distanceText), typed > 0 {
+                meters = typed
             } else if let measured = liveMetrics?.distanceMeters, measured > 50 {
                 meters = measured.rounded()
             }

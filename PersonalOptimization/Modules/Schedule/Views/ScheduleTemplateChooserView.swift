@@ -174,6 +174,7 @@ enum ScheduleTemplateApplier {
             let toDelete = modelContext.fetchOrEmpty(descriptor)
             for block in toDelete { modelContext.delete(block) }
             try modelContext.save()
+            record(template, modelContext: modelContext)
             return
         }
         guard let resourceName = template.resourceName else {
@@ -187,6 +188,50 @@ enum ScheduleTemplateApplier {
             modelContext: modelContext,
             bundle: bundle
         )
+        record(template, modelContext: modelContext)
+    }
+
+    // MARK: - The template the schedule was built from
+
+    /// Profile metadata key (additive, no schema change) holding the raw
+    /// value of the template last applied.
+    static let lastAppliedTemplateKey = "schedule.lastAppliedTemplate"
+
+    /// The template the current schedule was built from. Nil when unknown:
+    /// the bundled default week, an AI-built week, or a schedule from before
+    /// the app recorded this.
+    static func lastApplied(profile: UserProfile) -> ScheduleTemplate? {
+        profile.metadata(lastAppliedTemplateKey, as: String.self).flatMap(ScheduleTemplate.init(rawValue:))
+    }
+
+    /// Records `template` as the one the schedule was built from (nil clears
+    /// it, for a schedule no template made). Without a profile there is
+    /// nothing to record. A failed save is logged: the blocks are already in
+    /// place, and the worst case is Time anchors not offering a re-apply.
+    static func record(_ template: ScheduleTemplate?, modelContext: ModelContext) {
+        guard let profile = modelContext.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else { return }
+        profile.setMetadata(lastAppliedTemplateKey, value: template?.rawValue)
+        modelContext.saveOrLog()
+    }
+
+    /// What saving new time anchors offers.
+    enum AnchorReapplyOffer: Equatable {
+        /// No seeded blocks (or a blank slate): nothing to move.
+        case nothing
+        /// Re-apply the recorded template against the new anchors.
+        case reapply(ScheduleTemplate)
+        /// No template is recorded, so the seeded blocks keep their times
+        /// unless the user picks a template themselves.
+        case keepCurrent
+    }
+
+    static func anchorReapplyOffer(recorded: ScheduleTemplate?, hasSeededBlocks: Bool) -> AnchorReapplyOffer {
+        guard hasSeededBlocks else { return .nothing }
+        switch recorded {
+        case .some(.blank): return .nothing
+        case .some(let template): return .reapply(template)
+        case .none: return .keepCurrent
+        }
     }
 }
 

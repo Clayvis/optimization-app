@@ -15,6 +15,10 @@ struct BasketballSessionView: View {
     @State private var waterError: String?
     @State private var achillesScore: Int = 5
     @State private var ended = false
+    /// True from the End tap until the screen closes or the save fails, so a
+    /// second tap can't save the game twice.
+    @State private var ending = false
+    @State private var errorMessage: String?
     @State private var liveMetrics: LiveWorkoutMetrics?
     /// Optional 1-10 rating chosen before ending; nil means skipped.
     @State private var effortRating: Int?
@@ -42,6 +46,12 @@ struct BasketballSessionView: View {
         }
         .liveWorkoutMetricsPolling(liveMetrics)
         .sensoryFeedback(.success, trigger: ended)
+        .safeAreaInset(edge: .top) {
+            if let errorMessage {
+                ErrorBanner(message: errorMessage) { self.errorMessage = nil }
+                    .padding(.horizontal)
+            }
+        }
     }
 
     // MARK: - Ready state (nothing inserted until the user starts)
@@ -107,6 +117,12 @@ struct BasketballSessionView: View {
                             .clipShape(Capsule())
                     }
                 }
+                if SessionElapsed.startedOnEarlierDay(startedAt, now: Date(),
+                                                      calendar: UserCalendar.current(modelContext: modelContext)) {
+                    Text(SessionElapsed.staleNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if let liveMetrics {
@@ -134,15 +150,12 @@ struct BasketballSessionView: View {
 
             if achillesCheckInEnabled {
                 Section("Achilles check-in (1-10)") {
-                    HStack {
-                        Text("Score").foregroundStyle(.secondary).font(.subheadline)
-                        Spacer()
-                        Picker("", selection: $achillesScore) {
-                            ForEach(1...10, id: \.self) { Text("\($0)").tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                    // A menu, not ten segments: segments truncate at large text sizes.
+                    Picker("Score", selection: $achillesScore) {
+                        ForEach(1...10, id: \.self) { Text("\($0)").tag($0) }
                     }
-                    .padding(.vertical, 4)
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("basketball.achillesScore")
                 }
             }
 
@@ -150,11 +163,16 @@ struct BasketballSessionView: View {
 
             Section {
                 Button(role: .destructive) {
+                    // Set before the first await to close the double-tap window.
+                    guard !ending else { return }
+                    ending = true
                     Task { await endWorkout(session: session, service: service) }
                 } label: {
-                    Label("End session", systemImage: "stop.circle")
+                    Label(ending ? "Saving…" : "End session", systemImage: "stop.circle")
                         .frame(maxWidth: .infinity)
                 }
+                .disabled(ending)
+                .accessibilityIdentifier("basketball.end")
             }
         }
     }
@@ -181,13 +199,14 @@ struct BasketballSessionView: View {
         let svc = service ?? BasketballService(modelContext: modelContext, healthKit: LiveHealthKitService.shared)
         do {
             let s = try svc.startSession(at: Date())
-            startedAt = Date()
+            startedAt = s.startTime
             session = s
             service = svc
+            errorMessage = nil
             beginLiveMetrics(from: startedAt)
             _ = await WorkoutLiveActivityController.start(workoutType: "Basketball", startDate: startedAt)
         } catch {
-            // Logged inside service.
+            errorMessage = "Couldn't start your session. \(error.localizedDescription)"
         }
     }
 
@@ -204,10 +223,15 @@ struct BasketballSessionView: View {
     }
 
     private func endWorkout(session: BasketballSession, service: BasketballService) async {
-        let end = Date()
+        let now = Date()
+        // A game resumed on a later day is capped instead of saving the
+        // whole time it sat open.
+        let end = SessionElapsed.end(from: startedAt, to: now,
+                                     calendar: UserCalendar.current(modelContext: modelContext))
         // Prefer HealthKit-measured energy for the Health workout row; fall
         // back to a MET estimate from body weight for phone-only sessions.
-        await liveMetrics?.refreshOnce()
+        // A slow Health answer can't hold the game open.
+        await liveMetrics?.refreshOnce(atMost: .seconds(4))
         let elapsedMinutes = end.timeIntervalSince(startedAt) / 60
         let energy = liveMetrics?.closingEnergy(
             met: WorkoutMetrics.met(for: .basketball),
@@ -225,7 +249,8 @@ struct BasketballSessionView: View {
                                    achillesPostScore: achillesCheckInEnabled ? achillesScore : nil,
                                    hydrationOz: 0,
                                    estimatedCalories: energy?.kcal,
-                                   effort: effort)
+                                   effort: effort,
+                                   waterWindowEnd: now)
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
             await WorkoutLiveActivityController.endAll()
@@ -233,7 +258,8 @@ struct BasketballSessionView: View {
             LogFeedbackCenter.shared.confirm(IdentityCopy.workoutLogged)
             dismiss()
         } catch {
-            // Logged inside service.
+            ending = false
+            errorMessage = "Your game hasn't saved yet. Try End session again. \(error.localizedDescription)"
         }
     }
 
