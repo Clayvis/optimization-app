@@ -421,6 +421,7 @@
 		9657809AAC04D0887C6A5D2C /* CharacterStateService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 354926C56217E04EDDF8B579 /* CharacterStateService.swift */; };
 		96F2846853996961F085C7F9 /* SwimSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674F2531C120A4003550A0C0 /* SwimSessionView.swift */; };
 		974B5F630FCAF48A671194EA /* ScheduleTemplateChooserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C48F4695A6BBE5F3E70C2B89 /* ScheduleTemplateChooserTests.swift */; };
+		A4D5A2713987BB2C6EB5370E /* ScheduleAnchorDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58E21333BE3939C4455424AF /* ScheduleAnchorDraftTests.swift */; };
 		974EEFB0201288A2E56CA0FC /* ScheduleSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B79525ED54C2630347BC1E7F /* ScheduleSuggestion.swift */; };
 		97C1908B88562A9EB17A25B2 /* SchemaV10.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE5F407DE69792F708AAA331 /* SchemaV10.swift */; };
 		9896D30C9402E9AC64CBB95B /* BiomarkerParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE3B375BE82E1D175DD2CAD0 /* BiomarkerParserTests.swift */; };
@@ -1160,6 +1161,7 @@
 		C3417029E301F6F5A5E07DCB /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		C3F31266DF504D0F540B369D /* ScheduleBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleBlock.swift; sourceTree = "<group>"; };
 		C48F4695A6BBE5F3E70C2B89 /* ScheduleTemplateChooserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTemplateChooserTests.swift; sourceTree = "<group>"; };
+		58E21333BE3939C4455424AF /* ScheduleAnchorDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleAnchorDraftTests.swift; sourceTree = "<group>"; };
 		C4D1D235C5F07960EFA4A112 /* WorkoutEffortDuplicates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutEffortDuplicates.swift; sourceTree = "<group>"; };
 		C588A635E0A7F644E8E0BA87 /* PerformanceRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceRegressionTests.swift; sourceTree = "<group>"; };
 		C608CA325D483F55214ED4BE /* FastCountdownTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastCountdownTimelineProvider.swift; sourceTree = "<group>"; };
@@ -1516,6 +1518,7 @@
 				1D07E40975A5EFFC26755ECF /* ScheduleSeedTests.swift */,
 				4802E896C8352210A8A52524 /* ScheduleServiceTests.swift */,
 				C48F4695A6BBE5F3E70C2B89 /* ScheduleTemplateChooserTests.swift */,
+				58E21333BE3939C4455424AF /* ScheduleAnchorDraftTests.swift */,
 				1E74DAEF2EE8233EFEEF488C /* ScheduleValidatorTests.swift */,
 				A0B4D3ACADB14B6885AA7894 /* SessionEffortCaptureTests.swift */,
 				0A2A570EDF2D3F344E883CE3 /* SessionLifecycleRegressionTests.swift */,
@@ -2619,6 +2622,7 @@
 				13472C39166401253FC4630C /* ScheduleSeedTests.swift in Sources */,
 				D7454F6A195563E1DF6DCBDC /* ScheduleServiceTests.swift in Sources */,
 				974B5F630FCAF48A671194EA /* ScheduleTemplateChooserTests.swift in Sources */,
+				A4D5A2713987BB2C6EB5370E /* ScheduleAnchorDraftTests.swift in Sources */,
 				68C27BE2A6E28573AFA755DE /* ScheduleValidatorTests.swift in Sources */,
 				C6AAB91454257D6B6FF19445 /* SchemaMigrationTestHarness.swift in Sources */,
 				EFDEF63634B285422CE5A97C /* SchemaV1Tests.swift in Sources */,

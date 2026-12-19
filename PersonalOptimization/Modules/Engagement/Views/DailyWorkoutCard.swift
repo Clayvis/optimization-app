@@ -83,7 +83,7 @@ struct DailyWorkoutCard: View {
         return "\(day)-\(selectedGoalMinutes)-\(recoveryEvaluated ? recovery.rawValue : "pending")-\(resting)"
     }
     private var selectedWeeklyGoal: Int {
-        min(7, max(1, profiles.first?.metadata("dailyWorkout.weeklyGoal", as: Int.self) ?? weeklyGoal))
+        WeeklyWorkoutGoal.clamped(profiles.first?.metadata(WeeklyWorkoutGoal.key, as: Int.self) ?? weeklyGoal)
     }
     private var targetMinutes: Int { recovery == .downgrade ? min(5, selectedGoalMinutes) : selectedGoalMinutes }
     private var selectedTemplate: CustomActivityTemplate? {
@@ -206,7 +206,7 @@ struct DailyWorkoutCard: View {
                             .foregroundStyle(Theme.textPrimary)
                         Spacer(minLength: Theme.Space.s)
                         Picker("Weekly goal", selection: Binding(
-                            get: { selectedWeeklyGoal }, set: { saveGoalPreference("dailyWorkout.weeklyGoal", value: $0) }
+                            get: { selectedWeeklyGoal }, set: { saveWeeklyGoal($0) }
                         )) {
                             ForEach(1...7, id: \.self) { Text(Self.daysText($0)).tag($0) }
                         }
@@ -597,6 +597,27 @@ struct DailyWorkoutCard: View {
         }
         if key == "dailyWorkout.goalMinutes" { goalMinutes = value }
         else { weeklyGoal = value }
+    }
+
+    /// The weekly goal goes to every store that holds it (the profile field
+    /// Settings shows, the synced metadata and the local default), so
+    /// Settings and Today show the same number.
+    private func saveWeeklyGoal(_ days: Int) {
+        let previousLocal = weeklyGoal
+        guard let profile = profiles.first else {
+            WeeklyWorkoutGoal.set(days, on: nil)
+            return
+        }
+        let previousBlob = profile.metadataBlob
+        let previousSessions = profile.weeklyTrainingTargetSessions
+        WeeklyWorkoutGoal.set(days, on: profile)
+        do { try modelContext.save() }
+        catch {
+            profile.metadataBlob = previousBlob
+            profile.weeklyTrainingTargetSessions = previousSessions
+            weeklyGoal = previousLocal
+            errorMessage = "Couldn't save your goal. Please try again."
+        }
     }
 }
 

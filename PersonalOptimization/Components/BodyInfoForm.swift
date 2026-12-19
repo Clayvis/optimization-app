@@ -20,17 +20,33 @@ struct BodyInfoForm: View {
     /// hasn't been requested yet).
     var showsHealthPrefill: Bool = true
 
+    /// The host's focus for the weight field, so the host's keyboard Done
+    /// button can close it. Nil leaves focus to the system.
+    var weightFocus: FocusState<Bool>.Binding?
+
     @State private var prefillBusy = false
     @State private var prefillNote: String?
 
-    /// Sane picker window: nobody using this app was born before 1930 or
-    /// after 2015. Also keeps the wheel from opening at year 1 when the
-    /// profile still holds the `.distantPast` sentinel.
-    private var dobRange: ClosedRange<Date> {
+    /// Picker window shared with setup: 1920 to 13 years ago.
+    static var birthDateRange: ClosedRange<Date> {
         let cal = Calendar.current
-        let low = cal.date(from: DateComponents(year: 1930, month: 1, day: 1)) ?? .distantPast
-        let high = cal.date(from: DateComponents(year: 2015, month: 12, day: 31)) ?? Date()
+        let low = cal.date(from: DateComponents(year: 1920, month: 1, day: 1)) ?? .distantPast
+        let high = cal.date(byAdding: .year, value: -13, to: Date()) ?? Date()
         return low...high
+    }
+
+    /// Where the picker opens when a date of birth is first added.
+    static let defaultBirthDate: Date =
+        Calendar.current.date(from: DateComponents(year: 1990, month: 1, day: 1)) ?? Date()
+
+    /// The date of birth is optional: `.distantPast` on the profile means
+    /// none was given, and the toggle shows it as off instead of a made-up
+    /// date.
+    private var hasBirthDate: Binding<Bool> {
+        Binding(
+            get: { dob != .distantPast },
+            set: { dob = $0 ? (dob == .distantPast ? Self.defaultBirthDate : dob) : .distantPast }
+        )
     }
 
     private var feet: Int { Int(heightInches.rounded()) / 12 }
@@ -46,11 +62,15 @@ struct BodyInfoForm: View {
     }
 
     var body: some View {
-        DatePicker("Date of birth", selection: $dob, in: dobRange, displayedComponents: .date)
+        Toggle("Add date of birth", isOn: hasBirthDate)
+            .accessibilityIdentifier("body.addBirthDate")
+        if dob != .distantPast {
+            DatePicker("Date of birth", selection: $dob, in: Self.birthDateRange, displayedComponents: .date)
 
-        if let age = Self.age(dob: dob) {
-            LabeledContent("Age", value: "\(age)")
-                .foregroundStyle(.secondary)
+            if let age = Self.age(dob: dob) {
+                LabeledContent("Age", value: "\(age)")
+                    .foregroundStyle(.secondary)
+            }
         }
 
         Picker("Sex", selection: $sex) {
@@ -97,6 +117,7 @@ struct BodyInfoForm: View {
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 100)
+                .modifier(OptionalFocus(binding: weightFocus))
                 .accessibilityLabel(usesMetric ? "Weight in kilograms" : "Weight in pounds")
         }
 
@@ -151,6 +172,19 @@ struct BodyInfoForm: View {
         prefillNote = filled.isEmpty
             ? "Nothing found in Apple Health. Check Health access in Settings, or enter values manually."
             : "Filled \(filled.joined(separator: ", ")) from Apple Health."
+    }
+}
+
+/// `.focused(_:)` when the host gave a focus binding, else nothing.
+private struct OptionalFocus: ViewModifier {
+    let binding: FocusState<Bool>.Binding?
+
+    func body(content: Content) -> some View {
+        if let binding {
+            content.focused(binding)
+        } else {
+            content
+        }
     }
 }
 

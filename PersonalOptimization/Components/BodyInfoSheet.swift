@@ -9,7 +9,9 @@ struct BodyInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [UserProfile]
 
-    @State private var dob: Date = Calendar.current.date(from: DateComponents(year: 1995, month: 1, day: 1)) ?? Date()
+    /// Starts unset (the profile's sentinel), so the date of birth toggle
+    /// starts off instead of offering a made-up date.
+    @State private var dob: Date = .distantPast
     @State private var sex: String = QuickProfileDraft.unspecifiedSex
     @State private var heightInches: Double = 70
     @State private var weightLbs: Double = 180

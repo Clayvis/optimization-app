@@ -70,6 +70,7 @@ extension SettingsView {
                           ),
                           axis: .vertical)
                 .lineLimit(2...5)
+                .focused($focusedField, equals: .customStyle)
             }
             Toggle("AI-generated quotes", isOn: $profile.aiQuotesEnabled)
         }
@@ -99,12 +100,18 @@ extension SettingsView {
             Toggle("Sick today", isOn: Binding(
                 get: { sickActive },
                 set: { newValue in
-                    let service = StreakService(modelContext: modelContext)
                     if newValue {
-                        try? service.activateSickDay()  // MARK: try? justified - best-effort; failure logged inside the called function.
-                        graceFeedback = IdentityCopy.sickBanner
+                        do {
+                            try StreakService(modelContext: modelContext).activateSickDay()
+                            graceFeedback = IdentityCopy.sickBanner
+                        } catch {
+                            graceFeedback = "Couldn't mark today as a sick day: \(error.localizedDescription)"
+                        }
                     } else {
                         profile.sickDayActiveUntil = nil
+                        modelContext.saveOrLog()
+                        // The banner said today is covered; it no longer is.
+                        if graceFeedback == IdentityCopy.sickBanner { graceFeedback = nil }
                     }
                 }
             ))
@@ -116,6 +123,7 @@ extension SettingsView {
                 if travelActive {
                     Button("End travel mode", role: .destructive) {
                         try? StreakService(modelContext: modelContext).deactivateTravelMode()  // MARK: try? justified - best-effort; failure logged inside the called function.
+                        if graceFeedback == IdentityCopy.travelBanner { graceFeedback = nil }
                     }
                 } else {
                     Stepper("\(travelDays) days", value: $travelDays, in: 1...14)
@@ -139,7 +147,12 @@ extension SettingsView {
         } header: {
             Text("Streak grace")
         } footer: {
-            Text("Sick day covers today. Travel mode covers the next \(travelDays) days. Streaks are preserved through ledger entries; nothing fakes a workout.")
+            if travelActive, let until = profile.travelModeActiveUntil {
+                Text("Sick day covers today. Travel mode is on through \(until.formatted(date: .abbreviated, time: .omitted)). Streaks are preserved through ledger entries; nothing fakes a workout.")
+            } else {
+                let span = travelDays == 1 ? "today" : "\(travelDays) days, starting today"
+                Text("Sick day covers today. Travel mode covers \(span). Streaks are preserved through ledger entries; nothing fakes a workout.")
+            }
         }
     }
 

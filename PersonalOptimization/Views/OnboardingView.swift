@@ -142,14 +142,14 @@ struct OnboardingView: View {
                 .accessibilityIdentifier("onboarding.sex")
                 Toggle("Add date of birth", isOn: Binding(
                     get: { draft.dateOfBirth != nil },
-                    set: { draft.dateOfBirth = $0 ? (draft.dateOfBirth ?? Self.defaultBirthDate) : nil }
+                    set: { draft.dateOfBirth = $0 ? (draft.dateOfBirth ?? BodyInfoForm.defaultBirthDate) : nil }
                 ))
                 .accessibilityIdentifier("onboarding.addBirthDate")
                 if let dob = draft.dateOfBirth {
                     DatePicker("Date of birth", selection: Binding(
                         get: { dob },
                         set: { draft.dateOfBirth = $0 }
-                    ), in: Self.birthDateRange, displayedComponents: .date)
+                    ), in: BodyInfoForm.birthDateRange, displayedComponents: .date)
                 }
             } header: {
                 Text("Optional")
@@ -324,16 +324,6 @@ struct OnboardingView: View {
             errorMessage = error.localizedDescription
         }
     }
-
-    private static let defaultBirthDate: Date =
-        Calendar.current.date(from: DateComponents(year: 1990, month: 1, day: 1)) ?? Date()
-
-    private static var birthDateRange: ClosedRange<Date> {
-        let cal = Calendar.current
-        let low = cal.date(from: DateComponents(year: 1920, month: 1, day: 1)) ?? .distantPast
-        let high = cal.date(byAdding: .year, value: -13, to: Date()) ?? Date()
-        return low...high
-    }
 }
 
 #Preview {
@@ -379,11 +369,34 @@ struct ScheduleAnchorDraft {
     }
 
     /// Validity gate for the Save button: wake strictly before bedtime and,
-    /// with a school run, drop-off strictly before pickup. Sub-minute
-    /// equality counts as invalid (same anchor for both events is a
-    /// configuration error).
-    var isValid: Bool {
-        wakeDate < bedtimeDate && (!hasSchoolRun || kidDropDate < kidPickupDate)
+    /// with a school run, drop-off strictly before pickup. Equal times count
+    /// as invalid (same anchor for both events is a configuration error).
+    var isValid: Bool { validationMessage == nil }
+
+    /// Why Save is off, in plain words, or nil when the anchors are fine.
+    /// Times compare as minutes after midnight, whatever day the picker's
+    /// date holds. A bedtime after midnight is refused on purpose: the
+    /// schedule planner and validator place the evening between wake and
+    /// bedtime on one day, so a 00:30 bedtime would put evening blocks in
+    /// the early morning.
+    var validationMessage: String? {
+        let wake = Self.minutesAfterMidnight(wakeDate)
+        let bed = Self.minutesAfterMidnight(bedtimeDate)
+        if bed == wake {
+            return String(localized: "Wake time and bedtime can't be the same.")
+        }
+        if bed < wake {
+            return String(localized: "Bedtime has to be later than wake time on the same day, by 11:59 PM. Bedtimes after midnight aren't supported yet.")
+        }
+        if hasSchoolRun, Self.minutesAfterMidnight(kidDropDate) >= Self.minutesAfterMidnight(kidPickupDate) {
+            return String(localized: "Drop-off has to be before pickup.")
+        }
+        return nil
+    }
+
+    private static func minutesAfterMidnight(_ date: Date) -> Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
     }
 
     /// Flushes draft values into the profile's HH:MM string fields and
@@ -436,12 +449,13 @@ struct ScheduleAnchorDraft {
     }
 }
 
-/// The keyboard's Done button. On iOS 27 a flexible space in the keyboard
+/// The keyboard's Done button, used by setup and Settings. Attach it once per
+/// screen: every keyboard toolbar item in a screen shows together. On iOS 27 a flexible space in the keyboard
 /// toolbar (a `Spacer` in a group, or a flexible `ToolbarSpacer`) is laid out
 /// with a non-finite width ("Invalid frame dimension (negative or
 /// non-finite)"), so from iOS 26 the button stands alone and the system
 /// places it.
-private struct KeyboardDoneToolbar: ViewModifier {
+struct KeyboardDoneToolbar: ViewModifier {
     let done: () -> Void
 
     func body(content: Content) -> some View {
