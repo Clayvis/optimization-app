@@ -52,6 +52,44 @@ final class ScheduleTemplateChooserTests: XCTestCase {
         XCTAssertGreaterThan(remaining.count, 1)
     }
 
+    // MARK: - The template the schedule was built from
+
+    func test_apply_recordsTheTemplate_andClearingForgetsIt() throws {
+        let profile = UserProfile(name: "New")
+        context.insert(profile)
+        try context.save()
+        XCTAssertNil(ScheduleTemplateApplier.lastApplied(profile: profile))
+
+        try ScheduleTemplateApplier.apply(.gymFocused,
+                                          modelContext: context,
+                                          bundle: ScheduleSeedTests.resourceBundle())
+        XCTAssertEqual(ScheduleTemplateApplier.lastApplied(profile: profile), .gymFocused)
+
+        ScheduleTemplateApplier.record(nil, modelContext: context)
+        XCTAssertNil(ScheduleTemplateApplier.lastApplied(profile: profile))
+    }
+
+    func test_anchorReapplyOffer_usesTheRecordedTemplate_neverGuessesBalanced() {
+        XCTAssertEqual(ScheduleTemplateApplier.anchorReapplyOffer(recorded: .languageFocused, hasSeededBlocks: true),
+                       .reapply(.languageFocused))
+        XCTAssertEqual(ScheduleTemplateApplier.anchorReapplyOffer(recorded: nil, hasSeededBlocks: true),
+                       .keepCurrent, "Nothing recorded: keep the blocks instead of applying Balanced")
+        XCTAssertEqual(ScheduleTemplateApplier.anchorReapplyOffer(recorded: .blank, hasSeededBlocks: true), .nothing)
+        XCTAssertEqual(ScheduleTemplateApplier.anchorReapplyOffer(recorded: .balanced, hasSeededBlocks: false), .nothing)
+    }
+
+    func test_blockEditor_minuteChoicesKeepTheBlocksOwnMinute() {
+        XCTAssertEqual(ScheduleBlockEditSheet.minuteChoices(including: 20), [0, 15, 20, 30, 45])
+        XCTAssertEqual(ScheduleBlockEditSheet.minuteChoices(including: 30), [0, 15, 30, 45])
+    }
+
+    func test_scheduleBuilder_readsTheHourOfAnAnchor() {
+        XCTAssertEqual(ScheduleGenerationView.hour(ofHHMM: "22:30"), 22)
+        XCTAssertEqual(ScheduleGenerationView.hour(ofHHMM: "06:00"), 6)
+        XCTAssertNil(ScheduleGenerationView.hour(ofHHMM: ""))
+        XCTAssertNil(ScheduleGenerationView.hour(ofHHMM: "25:00"))
+    }
+
     func test_template_displayName_humanReadable() {
         XCTAssertEqual(ScheduleTemplate.balanced.displayName, "Balanced")
         XCTAssertEqual(ScheduleTemplate.gymFocused.displayName, "Gym focused")

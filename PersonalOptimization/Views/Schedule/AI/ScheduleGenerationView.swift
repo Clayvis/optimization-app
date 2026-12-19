@@ -78,7 +78,7 @@ struct ScheduleGenerationView: View {
             } header: {
                 Text("What are you optimizing?")
             } footer: {
-                Text("Language, music, strength, sleep — pick what you're sharpening this season. Each one gets at least one weekly block.")
+                Text("Language, music, strength, sleep. Pick what you're sharpening this season. Each one gets at least one weekly block.")
             }
 
             Section("Sleep window") {
@@ -131,7 +131,7 @@ struct ScheduleGenerationView: View {
                 Button {
                     // Ask once before the first request sends data to Anthropic.
                     if AIConsent.isGranted() {
-                        Task { await runGenerate() }
+                        startGenerate()
                     } else {
                         showingConsent = true
                     }
@@ -155,7 +155,7 @@ struct ScheduleGenerationView: View {
         .navigationTitle("Build my schedule")
         .sheet(isPresented: $showingConsent) {
             AIConsentSheet {
-                Task { await runGenerate() }
+                startGenerate()
             }
         }
         .navigationBarTitleDisplayMode(.large)
@@ -187,6 +187,14 @@ struct ScheduleGenerationView: View {
     private var canGenerate: Bool {
         !intake.availableDays.isEmpty
             && intake.latestTrainingHour > intake.earliestTrainingHour
+    }
+
+    /// Starts one generation. `isGenerating` is set before the Task, so a
+    /// double tap can't start two paid requests.
+    private func startGenerate() {
+        guard !isGenerating else { return }
+        isGenerating = true
+        Task { await runGenerate() }
     }
 
     private func runGenerate() async {
@@ -225,8 +233,11 @@ struct ScheduleGenerationView: View {
         intake.restrictionsCSV = profile.restrictionsCSV
         intake.weeklyTrainingTargetSessions = profile.weeklyTrainingTargetSessions
         intake.motivationStyle = profile.motivationStyle
-        intake.sleepStartHour = profile.fastWindowStartHour    // sensible default before user picks
-        intake.sleepEndHour = profile.fastWindowEndHour
+        // The sleep window starts from the person's bedtime and wake anchors
+        // (Time anchors), not the fasting window; the intake default stays
+        // when an anchor can't be read.
+        if let bedtime = Self.hour(ofHHMM: profile.bedtimeHHMM) { intake.sleepStartHour = bedtime }
+        if let wake = Self.hour(ofHHMM: profile.wakeHHMM) { intake.sleepEndHour = wake }
         intake.optimizationFocusesCSV = profile.optimizationFocusesCSV
         let existing = profile.anchorEvents
         if !existing.isEmpty {
@@ -277,6 +288,13 @@ struct ScheduleGenerationView: View {
     }
 
     private func format(_ hour: Int) -> String { String(format: "%02d:00", hour) }
+
+    /// The hour of an "HH:mm" anchor, nil when it can't be read.
+    static func hour(ofHHMM text: String) -> Int? {
+        let parts = text.split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), (0..<24).contains(hour) else { return nil }
+        return hour
+    }
 
     private func weekdayLabel(_ day: Int) -> String {
         switch day {

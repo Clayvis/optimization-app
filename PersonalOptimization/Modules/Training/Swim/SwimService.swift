@@ -72,12 +72,14 @@ final class SwimService {
                     avgHR: Int? = nil,
                     estimatedCalories: Double? = nil,
                     effort: SessionEffortInput? = nil) throws -> Task<Void, Never>? {
+        // Duration is the completion marker. A second End (double tap, or a
+        // retry after the first one saved) must not log the workout twice.
+        guard session.durationMinutes == 0 else { return nil }
         session.durationMinutes = durationMinutes
         session.avgHR = avgHR ?? effort?.measuredHeartRate?.averageBPM
         if session.waterType == .pool {
             session.totalMeters = Double(session.laps) * session.poolLengthMeters
         }
-        try modelContext.save()
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone.current
         let day = cal.startOfDay(for: session.date)
@@ -89,7 +91,15 @@ final class SwimService {
         let window = SessionEffortWindow(activity: .swim, title: "Swim", start: session.date, end: end,
                                          sessionRef: sourceID.uuidString)
         if let effort { recorder.recordEnd(window, input: effort) }
-        try modelContext.save()
+        do {
+            // One save for the session and its ledger entry. A failure puts the
+            // session back to unfinished so the visible retry can save it.
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            logger.error("Swim save failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
         CompletionHistoryWriter.record(domain: .workout, at: session.date, modelContext: modelContext)
         logger.info("Ended swim session laps=\(session.laps, privacy: .public) meters=\(session.totalMeters, privacy: .public)")
 
