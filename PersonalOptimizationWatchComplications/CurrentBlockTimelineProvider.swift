@@ -6,9 +6,9 @@ struct CurrentBlockEntry: TimelineEntry, Sendable {
     let date: Date
     let label: String       // "NOW" or "NEXT"
     let title: String       // full activity
-    let subtitle: String    // "09:30 – 11:00" or "starts 09:00"
+    let subtitle: String    // "09:30 – 11:00" or "starts 09:00"; empty for none
     let short: String       // 10-char fallback
-    let compactTime: String // "10:30" or "1h 30m"
+    let compactTime: String // "10:30" or "1h 30m"; empty for none
 }
 
 struct CurrentBlockTimelineProvider: TimelineProvider {
@@ -39,30 +39,35 @@ struct CurrentBlockTimelineProvider: TimelineProvider {
         CurrentBlockEntry(
             date: Date(),
             label: "NOW",
-            title: "Lift A",
-            subtitle: "09:30 – 11:00",
-            short: "Lift A",
-            compactTime: "10:30"
+            title: "Study",
+            subtitle: "13:00 – 14:30",
+            short: "Study",
+            compactTime: "1h 30m"
         )
     }
 
+    /// Blocks with a set time drive Now, Next and the time left. A
+    /// suggested workout (a training block) is a suggestion for the day, so
+    /// it never gets a start time or a countdown: it shows by name only, and
+    /// only when no set block is under way or still ahead.
     @MainActor
     static func makeEntry(at date: Date) -> CurrentBlockEntry {
         guard let container = sharedContainer() else {
-            return CurrentBlockEntry(
-                date: date,
-                label: "OFFLINE",
-                title: "PersonalOptimization",
-                subtitle: "Sync pending",
-                short: "—",
-                compactTime: "—"
-            )
+            return openPhoneEntry(at: date, subtitle: "Open Optimization")
+        }
+        let context = container.mainContext
+        // No profile yet: the iPhone's first snapshot (which brings the
+        // schedule too) has not arrived, so "Day complete" would be wrong.
+        guard context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) != nil else {
+            return openPhoneEntry(at: date, subtitle: "to finish setup")
         }
 
-        let service = ScheduleService(modelContext: container.mainContext)
+        let service = ScheduleService(modelContext: context)
+        let today = service.todayBlocks(for: date)
+        let timed = ScheduleService.timedBlocks(in: today)
 
-        if let current = service.currentBlock(at: date) {
-            let remaining = service.timeUntilNextTransition(from: date) ?? 0
+        if let current = service.currentBlock(in: timed, at: date) {
+            let remaining = service.timeUntilNextTransition(in: timed, from: date) ?? 0
             return CurrentBlockEntry(
                 date: date,
                 label: "NOW",
@@ -73,7 +78,7 @@ struct CurrentBlockTimelineProvider: TimelineProvider {
             )
         }
 
-        if let next = service.nextBlock(after: date) {
+        if let next = service.nextBlock(in: timed, after: date) {
             return CurrentBlockEntry(
                 date: date,
                 label: "NEXT",
@@ -84,13 +89,38 @@ struct CurrentBlockTimelineProvider: TimelineProvider {
             )
         }
 
+        if let workout = ScheduleService.suggestedWorkout(in: today),
+           ProtocolGoalSnapshot.make(modelContext: context, asOf: date).openTracks.contains("Train") {
+            return CurrentBlockEntry(
+                date: date,
+                label: "SUGGESTED",
+                title: workout.activity,
+                subtitle: "Any time today",
+                short: String(workout.activity.prefix(10)),
+                compactTime: ""
+            )
+        }
+
         return CurrentBlockEntry(
             date: date,
             label: "DONE",
             title: "Day complete",
-            subtitle: "—",
+            subtitle: "",
             short: "Done",
-            compactTime: "—"
+            compactTime: ""
+        )
+    }
+
+    /// No schedule to show: the store did not open, or no profile has come
+    /// from the iPhone yet.
+    private static func openPhoneEntry(at date: Date, subtitle: String) -> CurrentBlockEntry {
+        CurrentBlockEntry(
+            date: date,
+            label: "OPTIMIZATION",
+            title: "Open iPhone",
+            subtitle: subtitle,
+            short: "Open",
+            compactTime: "iPhone"
         )
     }
 

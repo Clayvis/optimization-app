@@ -13,8 +13,12 @@ private struct MascotHomeEntry: TimelineEntry {
     let completedGoals: Int
     let totalGoals: Int
     let streak: Int
+    /// The app has not written today's tally yet (first run, or the last
+    /// write was before midnight): no counts are shown, only a prompt.
+    var needsUpdate: Bool = false
 
     var progress: Double {
+        guard !needsUpdate else { return 0 }
         guard totalGoals > 0 else { return 0 }
         return min(1, max(0, Double(completedGoals) / Double(totalGoals)))
     }
@@ -42,32 +46,54 @@ private struct MascotHomeProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MascotHomeEntry>) -> Void) {
-        let entry = loadEntry()
-        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: Date())
-            ?? Date().addingTimeInterval(1_800)
-        completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
+        let now = Date()
+        let entry = loadEntry(now: now)
+        var entries = [entry]
+        // Yesterday's tally must not carry past midnight: from then on the
+        // widget asks for the app until the app writes the new day's.
+        if !entry.needsUpdate,
+           let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) {
+            entries.append(Self.needsUpdateEntry(at: midnight, assetName: entry.assetName))
+        }
+        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: now)
+            ?? now.addingTimeInterval(1_800)
+        completion(Timeline(entries: entries, policy: .after(nextRefresh)))
     }
 
-    private func loadEntry() -> MascotHomeEntry {
+    private func loadEntry(now: Date = Date()) -> MascotHomeEntry {
         guard let defaults = UserDefaults(suiteName: appGroupID) else {
-            return MascotHomeEntry(
-                date: Date(), state: "neutral", assetName: "NinjaMale_Neutral",
-                reason: "Open Optimization to begin", completedGoals: 0, totalGoals: 4, streak: 0
-            )
+            return Self.needsUpdateEntry(at: now, assetName: "NinjaMale_Neutral")
         }
 
         let updatedAt = defaults.double(forKey: "mascotWidget.updatedAt")
-        let date = updatedAt > 0 ? Date(timeIntervalSince1970: updatedAt) : Date()
         let total = defaults.integer(forKey: "mascotWidget.totalGoals")
+        let assetName = defaults.string(forKey: "mascotWidget.assetName") ?? "NinjaMale_Neutral"
+        // Only today's tally is shown. An older one (the app has not run
+        // since midnight) or a missing total is not today's count.
+        guard updatedAt > 0, total > 0,
+              Calendar.current.isDate(Date(timeIntervalSince1970: updatedAt), inSameDayAs: now) else {
+            return Self.needsUpdateEntry(at: now, assetName: assetName)
+        }
 
         return MascotHomeEntry(
-            date: date,
+            date: Date(timeIntervalSince1970: updatedAt),
             state: defaults.string(forKey: "mascotWidget.state") ?? "neutral",
-            assetName: defaults.string(forKey: "mascotWidget.assetName") ?? "NinjaMale_Neutral",
-            reason: defaults.string(forKey: "mascotWidget.reason") ?? "Open Optimization to begin",
+            assetName: assetName,
+            reason: defaults.string(forKey: "mascotWidget.reason") ?? "",
             completedGoals: defaults.integer(forKey: "mascotWidget.completedGoals"),
-            totalGoals: total > 0 ? total : 4,
+            totalGoals: total,
             streak: defaults.integer(forKey: "mascotWidget.streak")
+        )
+    }
+
+    /// A neutral mascot that asks for the app instead of showing counts.
+    static func needsUpdateEntry(at date: Date, assetName: String) -> MascotHomeEntry {
+        // The same character ("NinjaMale_Proud" becomes "NinjaMale_Neutral").
+        let character = assetName.split(separator: "_").first.map(String.init) ?? "NinjaMale"
+        return MascotHomeEntry(
+            date: date, state: "neutral", assetName: "\(character)_Neutral",
+            reason: "Open Optimization to update", completedGoals: 0, totalGoals: 0, streak: 0,
+            needsUpdate: true
         )
     }
 }
@@ -146,11 +172,13 @@ private struct MascotHomeWidgetView: View {
             }
             .frame(width: 92, height: 92)
 
-            Text("\(entry.completedGoals) of \(entry.totalGoals) complete")
+            Text(entry.needsUpdate ? "Open Optimization to update" : "\(entry.completedGoals) of \(entry.totalGoals) complete")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
                 .monospacedDigit()
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
@@ -177,18 +205,20 @@ private struct MascotHomeWidgetView: View {
                     .foregroundStyle(.white.opacity(0.70))
                     .lineLimit(2)
 
-                ProgressView(value: entry.progress)
-                    .tint(crimson)
+                if !entry.needsUpdate {
+                    ProgressView(value: entry.progress)
+                        .tint(crimson)
 
-                HStack(spacing: 10) {
-                    Label("\(entry.completedGoals)/\(entry.totalGoals)", systemImage: "checkmark.seal.fill")
-                    if entry.streak > 0 {
-                        Label("\(entry.streak)d", systemImage: "flame.fill")
-                            .foregroundStyle(gold)
+                    HStack(spacing: 10) {
+                        Label("\(entry.completedGoals)/\(entry.totalGoals)", systemImage: "checkmark.seal.fill")
+                        if entry.streak > 0 {
+                            Label("\(entry.streak)d", systemImage: "flame.fill")
+                                .foregroundStyle(gold)
+                        }
                     }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.82))
                 }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.82))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -202,7 +232,8 @@ private struct MascotHomeWidgetView: View {
     }
 
     private var accessibilitySummary: String {
-        "Mascot \(entry.state), \(entry.completedGoals) of \(entry.totalGoals) goals complete, \(entry.streak) day streak"
+        if entry.needsUpdate { return "Mascot. Open Optimization to update today's goals." }
+        return "Mascot \(entry.state), \(entry.completedGoals) of \(entry.totalGoals) goals complete, \(entry.streak) day streak"
     }
 }
 

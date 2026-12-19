@@ -137,10 +137,25 @@ final class PhoneSyncCoordinator {
                 Logger.sync.error("Practice streak not recomputed: \(error.localizedDescription, privacy: .public)")
             }
         }
+        if outcome.endedFast { endFastingActivityIfNoFast(context: context, timezone: timezone) }
         #endif
         NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
         NotificationCenter.default.post(name: .userStateChanged, object: nil)
     }
+
+    #if !os(watchOS)
+    /// A fast ended on the Watch reaches the phone as DailyLog fields, so
+    /// FastingService's own dismissal never runs here. When the phone now
+    /// shows no fast in progress, end the fasting Live Activity the same way
+    /// ending the fast on the phone does; otherwise it keeps counting, then
+    /// sits at zero.
+    private func endFastingActivityIfNoFast(context: ModelContext, timezone: TimeZone) {
+        guard let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else { return }
+        let fasting = FastingService(modelContext: context, timezone: timezone)
+        guard fasting.state(at: Date(), profile: profile) != .fasting else { return }
+        FastingLiveActivityController.dismissAllSync()
+    }
+    #endif
 
     private func schedulePush() {
         guard pushTask == nil else { return }

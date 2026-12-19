@@ -20,10 +20,16 @@ struct FastingLiveActivity: Widget {
                         .font(.caption.weight(.bold))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: context.attributes.startDate...context.attributes.endDate, countsDown: true)
-                        .monospacedDigit()
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    Group {
+                        if context.isStale {
+                            Text("Fast ended")
+                        } else {
+                            Text(timerInterval: context.attributes.startDate...context.attributes.endDate, countsDown: true)
+                                .monospacedDigit()
+                        }
+                    }
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     Text(context.attributes.windowLabel.capitalized + " window")
@@ -38,9 +44,14 @@ struct FastingLiveActivity: Widget {
                 Image(systemName: "timer")
                     .foregroundStyle(.tint)
             } compactTrailing: {
-                Text(timerInterval: context.attributes.startDate...context.attributes.endDate, countsDown: true, showsHours: true)
-                    .monospacedDigit()
-                    .frame(maxWidth: 60)
+                if context.isStale {
+                    Text("Ended")
+                        .frame(maxWidth: 60)
+                } else {
+                    Text(timerInterval: context.attributes.startDate...context.attributes.endDate, countsDown: true, showsHours: true)
+                        .monospacedDigit()
+                        .frame(maxWidth: 60)
+                }
             } minimal: {
                 Image(systemName: "timer")
                     .foregroundStyle(.tint)
@@ -50,10 +61,33 @@ struct FastingLiveActivity: Widget {
     }
 }
 
+/// Past its stale date (a minute after the window ends, or once the fast
+/// ended somewhere the app could not end the activity) the timer would sit at
+/// 0:00, so it says the fast ended instead.
 struct LockScreenFastingView: View {
     let context: ActivityViewContext<FastingActivityAttributes>
 
     var body: some View {
+        if context.isStale {
+            ended
+        } else {
+            running
+        }
+    }
+
+    private var ended: some View {
+        HStack {
+            Label("Fast ended", systemImage: "checkmark.circle")
+                .font(.headline)
+            Spacer()
+            Text("Open Optimization to see it")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding()
+    }
+
+    private var running: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Fasting", systemImage: "timer")

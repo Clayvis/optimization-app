@@ -261,6 +261,58 @@ final class SyncTransportTests: XCTestCase {
         XCTAssertEqual(box.histories.count, 2)
     }
 
+    @MainActor
+    final class WorkoutGate {
+        var open = false
+    }
+
+    /// While a workout is open on the Watch, the phone's snapshot and
+    /// history wait (its screen holds the rows they replace); the newest of
+    /// each lands once the workout closes.
+    func test_watch_keepsPhoneDataUntilTheWorkoutCloses() throws {
+        let box = Box()
+        let gate = WorkoutGate()
+        let watchSync = WatchSyncCoordinator(
+            container: watchContainer,
+            outbox: WatchOutbox(url: stateDir.appendingPathComponent("outbox.json")),
+            flushDelay: .seconds(600),
+            sendEnvelope: { box.envelopes.append($0) },
+            requestSnapshot: { box.requests += 1 },
+            isWorkoutOpen: { gate.open })
+        let phoneSync = PhoneSyncCoordinator(
+            container: phoneContainer,
+            ledgerStore: SyncLedgerStore(url: stateDir.appendingPathComponent("ledger.json")),
+            pushDelay: .seconds(600),
+            sendSnapshot: { box.snapshots.append($0) },
+            sendHistory: { box.histories.append($0) })
+        self.watchSync = watchSync
+        self.phoneSync = phoneSync
+        phone.insert(ScheduleBlock(dayOfWeek: 1, startTime: "09:00", endTime: "10:00", activity: "Study", type: .study))
+        let swim = SwimSession(date: now.addingTimeInterval(-2 * 86_400))
+        swim.durationMinutes = 30
+        phone.insert(swim)
+        try phone.save()
+
+        gate.open = true
+        phoneSync.pushNow(now: now)
+        watchSync.handle(.snapshot(try XCTUnwrap(box.snapshots.last)))
+        watchSync.handle(.history(try XCTUnwrap(box.histories.last)))
+        XCTAssertNotNil(watchSync.deferredSnapshot)
+        XCTAssertNotNil(watchSync.deferredHistory)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<ScheduleBlock>()), 0, "Nothing changes during the workout")
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<SwimSession>()), 0)
+
+        watchSync.applyDeferred()
+        XCTAssertNotNil(watchSync.deferredSnapshot, "Still open: still waiting")
+
+        gate.open = false
+        watchSync.applyDeferred()
+        XCTAssertNil(watchSync.deferredSnapshot)
+        XCTAssertNil(watchSync.deferredHistory)
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<ScheduleBlock>()), 1, "The snapshot lands after the workout")
+        XCTAssertEqual(try watch.fetchCount(FetchDescriptor<SwimSession>()), 1, "Then the history")
+    }
+
     // MARK: - WatchConnectivity routing
 
     func test_transport_smallSnapshotUsesTheContext_largeOneAFile() {

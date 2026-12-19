@@ -46,6 +46,10 @@ struct ContentView: View {
         }
         .onAppear(perform: openRecoveredWorkout)
         .onChange(of: live.recoveredContext) { _, _ in openRecoveredWorkout() }
+        .onChange(of: router.isWorkoutOpen) { _, open in
+            // The iPhone's data that arrived during the workout lands now.
+            if !open { WatchSyncCoordinator.shared?.workoutDidClose() }
+        }
     }
 
     /// Reopens the screen of a workout watchOS kept running across a
@@ -114,9 +118,32 @@ struct WatchStorageUnavailableView: View {
     }
 }
 
+/// Shown in place of a page's numbers until the iPhone's first snapshot
+/// brings the profile: before then every count would read as zero.
+struct WatchSetupNeededView: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "iphone")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Open Optimization on your iPhone to finish setup")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Today's schedule. Blocks with a set time drive Now, Next and the time
+/// left; a suggested workout is listed by name only, with no time. Redraws
+/// every minute and whenever a snapshot changes the blocks.
 struct ScheduleWatchView: View {
     @Environment(\.modelContext) private var modelContext
-    @State private var now: Date = Date()
+    @Query private var profiles: [UserProfile]
+    @Query(sort: [SortDescriptor(\ScheduleBlock.startTime)]) private var allBlocks: [ScheduleBlock]
 
     private var service: ScheduleService {
         ScheduleService(modelContext: modelContext)
@@ -124,8 +151,26 @@ struct ScheduleWatchView: View {
 
     var body: some View {
         NavigationStack {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                page(at: context.date)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func page(at now: Date) -> some View {
+        if profiles.isEmpty {
+            ScrollView { WatchSetupNeededView() }
+                .navigationTitle("Schedule")
+        } else {
+            let service = self.service
+            let weekday = service.isoWeekday(for: now)
+            let today = allBlocks.filter { $0.dayOfWeek == weekday && !$0.isOverride }
+            let timed = ScheduleService.timedBlocks(in: today)
+            let suggested = suggestedWorkout(in: today, at: now)
+            let upcoming = remaining(timed, service: service, at: now)
             List {
-                if let current = service.currentBlock(at: now) {
+                if let current = service.currentBlock(in: timed, at: now) {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("NOW")
@@ -136,14 +181,15 @@ struct ScheduleWatchView: View {
                             Text("\(current.startTime) – \(current.endTime)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            if let interval = service.timeUntilNextTransition(from: now) {
-                                Text(formattedInterval(interval) + " left")
+                            if let interval = service.timeUntilNextTransition(in: timed, from: now),
+                               let left = formattedInterval(interval) {
+                                Text(left + " left")
                                     .font(.caption2)
                                     .foregroundStyle(.tint)
                             }
                         }
                     }
-                } else if let next = service.nextBlock(after: now) {
+                } else if let next = service.nextBlock(in: timed, after: now) {
                     Section {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("NEXT")
@@ -157,10 +203,17 @@ struct ScheduleWatchView: View {
                     }
                 }
 
+                if let suggested {
+                    Section {
+                        Text("Suggested: \(suggested.activity)")
+                            .font(.body)
+                    }
+                }
+
                 Section("Today") {
-                    let upcoming = remainingBlocks
                     if upcoming.isEmpty {
-                        Text("Day complete.").foregroundStyle(.secondary)
+                        Text(suggested == nil ? "Day complete." : "Nothing else scheduled.")
+                            .foregroundStyle(.secondary)
                     } else {
                         ForEach(upcoming) { block in
                             VStack(alignment: .leading, spacing: 2) {
@@ -173,13 +226,18 @@ struct ScheduleWatchView: View {
                     }
                 }
             }
-            .navigationTitle(weekdayShort)
+            .navigationTitle(weekdayShort(now))
         }
-        .onAppear { now = Date() }
     }
 
-    private var remainingBlocks: [ScheduleBlock] {
-        let blocks = service.todayBlocks(for: now)
+    /// The day's suggested workout while today's training is still open.
+    private func suggestedWorkout(in blocks: [ScheduleBlock], at now: Date) -> ScheduleBlock? {
+        guard let workout = ScheduleService.suggestedWorkout(in: blocks) else { return nil }
+        let open = ProtocolGoalSnapshot.make(modelContext: modelContext, asOf: now).openTracks.contains("Train")
+        return open ? workout : nil
+    }
+
+    private func remaining(_ blocks: [ScheduleBlock], service: ScheduleService, at now: Date) -> [ScheduleBlock] {
         let nowMinutes = service.minutesFromMidnight(at: now)
         return blocks.filter { block in
             guard let end = ScheduleService.parseTimeToMinutes(block.endTime) else { return false }
@@ -187,18 +245,18 @@ struct ScheduleWatchView: View {
         }
     }
 
-    private var weekdayShort: String {
+    private func weekdayShort(_ now: Date) -> String {
         let formatter = DateFormatter()
         formatter.timeZone = TimeZone.current
         formatter.dateFormat = "EEE d"
         return formatter.string(from: now)
     }
 
-    private func formattedInterval(_ interval: TimeInterval) -> String {
+    private func formattedInterval(_ interval: TimeInterval) -> String? {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.hour, .minute]
         formatter.unitsStyle = .abbreviated
         formatter.maximumUnitCount = 2
-        return formatter.string(from: interval) ?? "—"
+        return formatter.string(from: interval)
     }
 }

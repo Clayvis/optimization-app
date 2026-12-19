@@ -47,15 +47,17 @@ struct FastCountdownTimelineProvider: TimelineProvider {
     @MainActor
     static func makeEntry(at date: Date) -> FastCountdownEntry {
         guard let container = sharedContainer() else {
-            return placeholderEntry(at: date)
+            return openPhoneEntry(at: date, subtitle: "Open Optimization")
         }
 
         let context = container.mainContext
         // Read only. A complication must never insert a profile: the profile
-        // is the phone's and reaches the watch in its sync snapshot. Without
-        // a synced profile, a never-inserted default value supplies the
-        // default fasting plan.
-        let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) ?? UserProfile()
+        // is the phone's and reaches the watch in its sync snapshot. Until it
+        // arrives there is no fasting plan to count down, so the entry points
+        // to the iPhone instead of a default plan's countdown.
+        guard let profile = context.fetchFirstOrNil(FetchDescriptor<UserProfile>()) else {
+            return openPhoneEntry(at: date, subtitle: "to finish setup")
+        }
         let service = FastingService(modelContext: context)
 
         if let window = service.currentWindow(at: date, profile: profile) {
@@ -91,14 +93,16 @@ struct FastCountdownTimelineProvider: TimelineProvider {
         )
     }
 
-    private static func placeholderEntry(at date: Date) -> FastCountdownEntry {
+    /// No numbers to show: the store did not open, or no profile has come
+    /// from the iPhone yet.
+    private static func openPhoneEntry(at date: Date, subtitle: String) -> FastCountdownEntry {
         FastCountdownEntry(
             date: date,
-            label: "OFFLINE",
-            primary: "—",
-            subtitle: "Sync pending",
-            shortLabel: "—",
-            compactDuration: "—",
+            label: "OPTIMIZATION",
+            primary: "Open iPhone",
+            subtitle: subtitle,
+            shortLabel: "Open",
+            compactDuration: "iPhone",
             progress: 0
         )
     }

@@ -26,9 +26,11 @@ struct WorkoutLiveActivity: Widget {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.primaryMetric)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let metric = context.state.shownMetric {
+                        Text(metric)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } compactLeading: {
                 Image(systemName: "figure.run").foregroundStyle(.tint)
@@ -57,10 +59,21 @@ struct LockScreenWorkoutView: View {
                     .monospacedDigit()
                     .font(.subheadline.weight(.semibold))
             }
-            Text(context.state.primaryMetric)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let metric = context.state.shownMetric {
+                Text(metric)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding()
+    }
+}
+
+extension WorkoutActivityAttributes.State {
+    /// The metric line, or nil while it is still the start placeholder (a
+    /// dash the controller sets until a real reading arrives).
+    var shownMetric: String? {
+        let trimmed = primaryMetric.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty || trimmed == "\u{2014}" ? nil : trimmed
     }
 }

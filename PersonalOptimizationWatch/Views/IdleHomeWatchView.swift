@@ -35,16 +35,24 @@ struct IdleHomeWatchView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                mascotBlock
-                fastingBlock
-                quickLogRow
-                streakRow
+                if profile == nil {
+                    // Before the iPhone's first snapshot every number here
+                    // would read as zero or "day closed".
+                    WatchSetupNeededView()
+                } else {
+                    mascotBlock
+                    fastingBlock
+                    quickLogRow
+                    streakRow
+                }
             }
             .padding(.horizontal, 4)
             .id(refreshTrigger)
         }
         .task { await loadServices() }
         .onAppear { recomputeMascot() }
+        .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in recomputeMascot() }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in recomputeMascot() }
     }
 
     // MARK: - Blocks
@@ -237,6 +245,7 @@ struct IdleHomeWatchView: View {
         _ = try? svc.logBottle(oz: oz)  // MARK: try? justified - haptic still confirms; a failed write surfaces on next refresh rather than blocking the glance.
         WKInterfaceDevice.current().play(.success)
         WatchComplications.reloadAfterWaterLog()
+        recomputeMascot()
         refreshTrigger += 1
     }
 
@@ -244,6 +253,8 @@ struct IdleHomeWatchView: View {
         guard let svc = fastingService else { return }
         _ = try? svc.endManualFast()  // MARK: try? justified - same glance posture as logBottle above.
         WKInterfaceDevice.current().play(.success)
+        WatchComplications.reloadAfterFastChange()
+        recomputeMascot()
         refreshTrigger += 1
     }
 
