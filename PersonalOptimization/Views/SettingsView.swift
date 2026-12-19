@@ -21,6 +21,17 @@ struct SettingsView: View {
     @State var showingRestoreSheet = false
     @State var showingFastingPlan = false
     @State var bodySyncFeedback: String?
+    /// A save of the weight to Apple Health is running; a second tap waits.
+    @State var savingWeight = false
+    /// The last Health refresh failed, so its note is not shown as success.
+    @State var hkSyncFailed = false
+    @State var exportBusy = false
+    /// Text fields in the form, so the keyboard's Done button can close any
+    /// of them. The weight field and the water goal sit in their own views
+    /// and take a Bool each.
+    @FocusState var focusedField: SettingsField?
+    @FocusState var weightFocused: Bool
+    @FocusState var waterGoalFocused: Bool
     @State var notificationFeedback: String?
     @State var requestingNotifications = false
     @State var reminderFeedback: String?
@@ -34,6 +45,10 @@ struct SettingsView: View {
 
     enum APIKeyStatus {
         case unknown, set, missing
+    }
+
+    enum SettingsField: Hashable {
+        case name, bottleSize, quickPicks, primaryGoal, secondaryGoals, restrictions, customStyle
     }
 
     @ViewBuilder
@@ -60,6 +75,15 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
         .onAppear { refreshAPIKeyStatus() }
+        // A prepared export is a snapshot; leaving Settings drops it so a
+        // later share never sends stale data.
+        .onDisappear { clearPreparedExport() }
+        // Number pads have no return key; Done closes whichever field is open.
+        .modifier(KeyboardDoneToolbar {
+            focusedField = nil
+            weightFocused = false
+            waterGoalFocused = false
+        })
         .sheet(isPresented: $showingKeyEntry) {
             APIKeyEntrySheet { _ in
                 refreshAPIKeyStatus()
@@ -70,7 +94,9 @@ struct SettingsView: View {
         }
         // Attached here, outside the profile form, so the sheet stays up
         // while a restore replaces the profile the form is showing.
-        .sheet(isPresented: $showingRestoreSheet) {
+        // A prepared export holds the data from before the restore, so it is
+        // dropped and has to be prepared again.
+        .sheet(isPresented: $showingRestoreSheet, onDismiss: { clearPreparedExport() }) {
             RestoreDataView()
         }
     }
@@ -83,7 +109,7 @@ struct SettingsView: View {
             bodySection(profile: profile)
             timeZoneSection(profile: profile)
             quietHoursSection(profile: profile)
-            remindersSection
+            remindersSection(profile: profile)
             fastingSection(profile: profile)
             hydrationSection(profile: profile)
             scheduleSection(profile: profile)

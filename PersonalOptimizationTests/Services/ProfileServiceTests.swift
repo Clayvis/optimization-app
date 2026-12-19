@@ -257,4 +257,46 @@ final class ProfileServiceTests: XCTestCase {
         XCTAssertThrowsError(try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: context))
         XCTAssertFalse(profile.onboardingCompleted)
     }
+
+    // MARK: - Weekly workout goal
+
+    func test_weeklyGoalSetWritesEveryStoreAndClamps() throws {
+        let container = try InMemoryContainer.make()
+        let profile = ProfileService.currentOrCreate(modelContext: container.mainContext)
+        let suite = "WeeklyGoalTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(WeeklyWorkoutGoal.set(5, on: profile, defaults: defaults), 5)
+        XCTAssertEqual(profile.weeklyTrainingTargetSessions, 5)
+        XCTAssertEqual(profile.metadata(WeeklyWorkoutGoal.key, as: Int.self), 5)
+        XCTAssertEqual(defaults.integer(forKey: WeeklyWorkoutGoal.key), 5)
+        XCTAssertEqual(WeeklyWorkoutGoal.current(profile: profile), 5)
+
+        XCTAssertEqual(WeeklyWorkoutGoal.set(0, on: profile, defaults: defaults), 1)
+        XCTAssertEqual(profile.weeklyTrainingTargetSessions, 1)
+        XCTAssertEqual(WeeklyWorkoutGoal.set(12, on: profile, defaults: defaults), 7)
+        XCTAssertEqual(profile.metadata(WeeklyWorkoutGoal.key, as: Int.self), 7)
+        XCTAssertEqual(defaults.integer(forKey: WeeklyWorkoutGoal.key), 7)
+    }
+
+    func test_weeklyGoalCurrentPrefersMetadataThenProfileField() throws {
+        let container = try InMemoryContainer.make()
+        let profile = ProfileService.currentOrCreate(modelContext: container.mainContext)
+        profile.weeklyTrainingTargetSessions = 4
+        XCTAssertEqual(WeeklyWorkoutGoal.current(profile: profile), 4, "Without the key the profile field counts")
+        profile.setMetadata(WeeklyWorkoutGoal.key, value: 2)
+        XCTAssertEqual(WeeklyWorkoutGoal.current(profile: profile), 2, "Today's key wins")
+        profile.setMetadata(WeeklyWorkoutGoal.key, value: Int?.none)
+        profile.weeklyTrainingTargetSessions = 14
+        XCTAssertEqual(WeeklyWorkoutGoal.current(profile: profile), 7, "Old values past 7 read as 7")
+    }
+
+    func test_weeklyGoalWithoutProfileStillWritesTheLocalDefault() {
+        let suite = "WeeklyGoalTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        WeeklyWorkoutGoal.set(3, on: nil, defaults: defaults)
+        XCTAssertEqual(defaults.integer(forKey: WeeklyWorkoutGoal.key), 3)
+    }
 }
