@@ -56,7 +56,10 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertFalse(confirm.isEnabled, "Erase waits for the typed confirmation")
         let field = app.textFields["reset.confirmation"]
         type("RESET", into: field, in: app)
-        XCTAssertTrue(confirm.isEnabled, "Typing RESET enables the erase")
+        // The button re-renders a moment after the text binding changes, so a
+        // loaded simulator can still report it disabled right after typing.
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: confirm)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 5), .completed, "Typing RESET enables the erase")
         // Return submits the confirmation, so no tap has to land clear of the keyboard.
         field.typeText("\n")
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 20), "Setup shows after the reset")
