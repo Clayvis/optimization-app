@@ -37,8 +37,8 @@ For every implementation or repair task, create a tracked handoff under `docs/pl
 | Layer | Choice |
 |-------|--------|
 | UI | SwiftUI (iOS + watchOS) |
-| Persistence | SwiftData |
-| Sync | CloudKit private database |
+| Persistence | SwiftData, local only (`cloudKitDatabase: .none`, App Group store) |
+| Sync | Direct iPhone and Watch sync over WatchConnectivity (`PhoneSyncCoordinator` / `WatchSyncCoordinator`). No iCloud, no server |
 | Cross-device messaging | WatchConnectivity |
 | Health metrics | HealthKit |
 | Workouts | HKWorkoutSession + HKLiveWorkoutBuilder |
@@ -67,7 +67,7 @@ NO third-party packages. No CocoaPods, no Carthage, no SPM dependencies beyond A
 
 ## Data Retention (load-bearing from M3.7 onward)
 
-SwiftData retention is **permanent**. There is no auto-delete code, no TTL-based cleanup, no "after N days" purge. The full activity history (sessions, daily logs, biomarkers, character state log) is preserved forever in the user's iCloud-backed private database. TrendAnalyticsService and CoachService v2 depend on this guarantee to produce year-plus historical context.
+SwiftData retention is **permanent**. There is no auto-delete code, no TTL-based cleanup, no "after N days" purge. The full activity history (sessions, daily logs, biomarkers, character state log) is preserved forever in the iPhone's local SwiftData store. There is no iCloud copy; the export in Settings > Data is the user's way to keep or move it. TrendAnalyticsService and CoachService v2 depend on this guarantee to produce year-plus historical context.
 
 Allowed deletions (explicit user actions only):
 - ScheduleEditorView swipe-to-delete on a ScheduleBlock
@@ -82,6 +82,8 @@ Allowed deletions (explicit user actions only):
 Non-destructive by construction (2026-05-30 stability pass, decision 013): DailyLog dedupe no longer deletes duplicates. It merges each duplicate into the canonical row, then marks the duplicate `supersededAt` and neutralizes its fields, so a retained tombstone contributes zero to any aggregate. CoachMemory expired rows are filtered at read time, not deleted. ScheduleGenerationRun.purgeStale was removed (it was dormant and would have violated retention the moment it was wired). No non-user-action delete path remains in the codebase.
 
 ActivityArchive (added M3.7) is an additive rollup; it does not replace or supersede source-of-truth session rows. Source rows remain intact even if archives are corrupted or migrated.
+
+Sync exception: the Watch holds a replica of the iPhone's data. `WatchSnapshotApplier` replaces the Watch's rows inside the snapshot window with the iPhone's copy (and the whole replica after a phone reset or restore). That replacement runs only on the Watch. On the iPhone, sync deletes only what the user deleted on the Watch (a drink).
 
 If you find yourself writing `modelContext.delete(...)` inside a service method that runs on a timer, BG task, or any non-user-action path: stop. That violates retention. Add a TODO and surface it.
 
@@ -100,7 +102,7 @@ import os
 extension Logger {
     static let schedule = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "schedule")
     static let healthkit = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "healthkit")
-    static let cloudkit = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "cloudkit")
+    static let sync = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "sync")
     static let parser = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "parser")
     static let character = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "character")
     static let api = Logger(subsystem: "com.<YOUR-TEAM>.PersonalOptimization", category: "api")
@@ -159,7 +161,8 @@ optimization-app/
 │   │   ├── NotificationService.swift
 │   │   ├── WatchConnectivityService.swift
 │   │   ├── KeychainService.swift
-│   │   ├── CloudKitSyncService.swift
+│   │   ├── PhoneSyncCoordinator.swift          # iPhone side of the direct Watch sync
+│   │   ├── WatchSyncCoordinator.swift          # Watch side (outbox, snapshots)
 │   │   ├── ClaudeAPIClient.swift
 │   │   └── Logger+Categories.swift
 │   ├── Views/
@@ -201,7 +204,7 @@ optimization-app/
 - Widget extension: `com.<YOUR-TEAM>.PersonalOptimization.widgets`
 - Live Activity extension: `com.<YOUR-TEAM>.PersonalOptimization.liveactivity`
 - App Group: `group.com.<YOUR-TEAM>.PersonalOptimization`
-- CloudKit container: `iCloud.com.<YOUR-TEAM>.PersonalOptimization`
+- iCloud / CloudKit container: none (removed 2026-12-18). The only iCloud use left is the optional iCloud Keychain sync of the Anthropic API key, which needs no capability. The iCloud capability can be turned off for the App IDs in the developer portal.
 
 The agent prompts user for `<YOUR-TEAM>` value at bootstrap and replaces all occurrences before first build.
 
@@ -256,7 +259,7 @@ Each milestone closes only when ALL pass:
 4. Widget extension builds (after M6 introduces it).
 5. Performance benchmarks for the milestone pass per PERFORMANCE.md.
 6. New code has unit tests; coverage stays above 70% on Models/Services.
-7. Privacy manifest (`PrivacyInfo.xcprivacy`) updated if new HealthKit/CloudKit/Network usage added.
+7. Privacy manifest (`PrivacyInfo.xcprivacy`) updated if new HealthKit or network usage added.
 8. PR created, reviewed by user, merged to main.
 9. Git tag `m<id>-complete` pushed.
 

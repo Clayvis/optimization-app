@@ -6,21 +6,16 @@ The code side of the privacy audit is in that branch: AI consent gate, doctor re
 
 ## 1. Owner decisions (block submission)
 
-### (a) May health-derived data sync through iCloud?
+### (a) May health-derived data sync through iCloud? Resolved 2026-12-18
 
-Guideline 5.1.3(ii): apps "may not store personal health information in iCloud". Today it does:
+Guideline 5.1.3(ii): apps "may not store personal health information in iCloud". The owner chose to keep health data on the user's devices (option 3 below, turn iCloud off, with a direct iPhone and Watch sync in its place). Done on the `claude/local-only-sync-*` branches and `claude/local-only-docs`; see `LOCAL_ONLY_SYNC_SWITCH_HANDOFF_2026-12-18.md` and `LOCAL_ONLY_DOCS_HANDOFF_2026-12-18.md`.
 
-- `PersistenceBootstrap.swift:160-164` opens one `ModelConfiguration` with `cloudKitDatabase: .private(...)` for the whole schema, so every model syncs.
-- `HealthKitSyncService.swift` (about lines 155-230) copies weight, lean mass, resting heart rate, HRV, heart rate recovery, wrist temperature, sleep, steps, energy, calories and macros, caffeine, daylight and mindful minutes from HealthKit into `DailyLog`.
-- `LabDraw` (blood panels), `InBodyScan` (body composition) and `WearableEntry` also sync.
+- The store opens with `cloudKitDatabase: .none`; the iCloud entitlements and the `remote-notification` background mode are gone.
+- The iPhone and the Watch sync directly over WatchConnectivity (`PhoneSyncCoordinator`, `WatchSyncCoordinator`).
+- `docs/PRIVACY_POLICY.md`, the Settings > Data footer and `AboutView` say the data stays on the iPhone and Watch, and the policy tells users how to delete the copy earlier versions left in iCloud.
+- Still to do by the owner: build and test on a paired iPhone and Watch (device checks in the switch handoff), and turn the iCloud capability off in the developer portal (section 3).
 
-Options:
-
-1. Keep sync and accept the review risk. Reviewers do reject health apps on 5.1.3(ii).
-2. Smallest fix (recommended): open two `ModelConfiguration`s on the same container. One, `cloudKitDatabase: .private(...)`, holds the non-health models (schedule, habits, settings, streaks, coach text). The other, `cloudKitDatabase: .none`, holds the health-bearing models (`DailyLog`, `LabDraw`, `InBodyScan`, `InBodyValues`, `WearableEntry`, and any model that stores HealthKit-derived numbers). A model can live in only one configuration, so `DailyLog` goes local-only as a whole; the watch then reads health numbers from HealthKit or WatchConnectivity instead of the synced store. Needs a migration plan, a schema-parity update and device testing of iPhone and Watch together. Not done in this branch.
-3. Turn iCloud sync off entirely for the App Store build.
-
-Whichever is chosen, update `docs/PRIVACY_POLICY.md` ("What the app stores and where"), the Settings > Data footer and `AboutView` copy to match.
+The options considered were: 1. keep iCloud sync and accept the review risk; 2. split the store into a synced non-health configuration and a local health configuration; 3. turn iCloud sync off entirely (chosen).
 
 ### (b) May the coach send health data to Anthropic at all?
 
@@ -28,13 +23,14 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 
 ## 2. App Store Connect
 
-- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host), replace `[support email]` with a real address, then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > About shows the bundled copy.
+- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host), replace `[support email]` with a real address, then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > About shows the bundled copy. If a copy was already hosted, update it to the 2026-12-18 text (local-only storage, the old iCloud copy and how to delete it).
 - **Support URL**: required. A simple page with the support email works.
 - **Support email**: `AppLinks.supportEmail` still holds the owner's personal Gmail (used by Settings > Send feedback). Change it there before release if support should go elsewhere.
 - **App Privacy label** ("Data Used to Track You": none):
   - Health & Fitness > Health: collected, not linked to identity, purpose App Functionality, no tracking.
   - Health & Fitness > Fitness: same answers.
   - User Content > Other User Content: same answers (goals, notes and schedule text sent to the AI coach).
+  - None of these answers depends on iCloud, so turning iCloud off changes nothing here. If an earlier draft in App Store Connect described iCloud storage or data linked to the user's iCloud account, remove that.
   - These match `PersonalOptimization/PrivacyInfo.xcprivacy`. Generate the Xcode privacy report from an archive (Organizer > Generate Privacy Report) and compare before submitting.
   - Barcode lookups send only the barcode number to Open Food Facts; that is not personal data. Revisit if the label reviewer asks.
 - **Age rating questionnaire**: Medical/Treatment Information: Infrequent. Everything else: None.
@@ -50,8 +46,9 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 
 ## 3. Developer portal and Xcode
 
-- **CloudKit schema**: deploy the Development schema to Production in the CloudKit Console before the release build, or sync fails for every App Store user.
-- **Push capability**: `UIBackgroundModes` includes `remote-notification` for CloudKit's silent pushes, but no target has the `aps-environment` entitlement. Enable Push Notifications for the App IDs in the portal, then add `aps-environment` to the entitlements (Xcode adds `development`; archives use `production`). Not added in code because it needs the portal change first.
+- **iCloud capability (owner step)**: the app no longer uses iCloud for data, and the iCloud entitlements are gone from every target. In the developer portal, turn the iCloud capability off for the App IDs (iPhone app, Watch app, Watch complications), then refresh the provisioning profiles (or let Xcode automatic signing regenerate them) so they match the entitlements. The iCloud Keychain option for the API key needs no capability. Leave the existing CloudKit container itself alone: users' old copies live there until they delete them.
+- ~~**CloudKit schema**: deploy the Development schema to Production.~~ Obsolete: the app no longer uses CloudKit.
+- ~~**Push capability** for CloudKit's silent pushes.~~ Obsolete: `remote-notification` was removed with CloudKit. Notifications are local, Live Activities update locally, and nothing registers for remote pushes, so no `aps-environment` entitlement is needed.
 - **Developer identity (5.1.1(ix))**: apps in highly regulated fields, including healthcare, should be submitted by a legal entity, not an individual. If the account is an individual one, enroll as an organization (needs a D-U-N-S number) or confirm with App Review that this wellness app is acceptable from an individual.
 - **Archive check**: confirm no `anthropic_key*` file is in the archive (CI's Release job already fails if it is; Release also sets `EXCLUDED_SOURCE_FILE_NAMES = anthropic_key.txt`).
 - **Privacy manifests**: each bundle now has one (app, Watch app, Live Activity/widget extension, complications extension). ITMS-91053 warnings should be gone; check the upload email.
@@ -61,3 +58,5 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 - `NSHealthUpdateUsageDescription` says the app writes "workouts, water intake, and logged meals"; it also writes body weight, active energy and effort ratings. Consider naming them.
 - The committed `project.pbxproj` and `project.yml` already disagreed before this pass on some watch and extension resources (for example `MascotAssets.xcassets` and `Resources` in the watch and complications targets). Regenerating with XcodeGen will change those targets; build and test after any regeneration.
 - `LabInterpretationService.interpretLatest` passes the budget to `ClaudeAPIClient.complete` (which records usage) and then records usage again, so lab reads count double against the daily token budget.
+- After a reset, the Watch keeps rows of models the direct sync never carries (food entries, lab draws, InBody scans and similar) that iCloud had copied there before the switch. The policy tells users to delete the app from the Watch to remove everything. See `LOCAL_ONLY_DOCS_HANDOFF_2026-12-18.md`.
+- The AI consent sheet now also lists daylight minutes, which the coach always sent. Bump `AIConsent.currentVersion` if existing testers should consent again.

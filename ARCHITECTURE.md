@@ -9,7 +9,7 @@ Locked technical decisions. Not open for debate during planning. Changing a deci
 - Mac Catalyst: not supported.
 - visionOS: not supported.
 
-iOS 18 baseline gives access to: SwiftData with CloudKit sync, ActivityKit Live Activities (Dynamic Island), App Intents, Control Center widgets, Translation framework, ScreenshotKit. No deployment target lower than iOS 18 supported.
+iOS 18 baseline gives access to: SwiftData, ActivityKit Live Activities (Dynamic Island), App Intents, Control Center widgets, Translation framework, ScreenshotKit. No deployment target lower than iOS 18 supported.
 
 ## Language and Framework Versions
 
@@ -22,23 +22,26 @@ iOS 18 baseline gives access to: SwiftData with CloudKit sync, ActivityKit Live 
 
 - SwiftData for all local persistence.
 - All `@Model` classes live in `Models/` directory, one file per model.
-- CloudKit sync via SwiftData's built-in CloudKit container support.
+- Local only: the App Group store opens with `cloudKitDatabase: .none` (`PersistenceBootstrap`). No iCloud mirroring, no CloudKit code. If the store cannot open, the app falls back to an in-memory recovery store and never deletes the file on disk.
 - Schema versioning via `VersionedSchema` from day one. Migration plan for every schema change.
-- **Single source of truth for the schema**: `AppSchema.current` (in `Models/AppSchema.swift`). Every production `ModelContainer` MUST construct its `Schema` via `AppSchema.schema()`. Three targets share a CloudKit container (iOS app, Watch, Watch Complications); if any of them declares a different schema version, CloudKit will faithfully replicate records containing fields one target doesn't know about, and SwiftData has to decide what to do. The safe answer is "do not let that happen". Cross-cutting test CT-1 enforces this.
+- **Single source of truth for the schema**: `AppSchema.current` (in `Models/AppSchema.swift`). Every production `ModelContainer` MUST construct its `Schema` via `AppSchema.schema()`. Several processes open the same App Group store file (on the iPhone the app and its App Intents; on the Watch the app and its complications), and the iPhone and Watch exchange rows through the sync payloads. If any of them declares a different schema version, one opener migrates the file under another, or a payload carries fields the other side does not know. The safe answer is "do not let that happen". Cross-cutting test CT-1 enforces this.
 - **Schema-bump-only-when-required rule** (metadata-blob-first):
   - Bump the schema (new `SchemaVN`) ONLY for actual entity changes: new `@Model` classes, new relationships, type changes.
   - Additive default-valued scalar attributes ride on `metadataBlob: Data?` instead of forcing a new schema version. Read via `metadata(_:as:)`, write via `setMetadata(_:value:)`. Pattern lives on `DailyLog` and `UserProfile` already; extend to other entities when an additive scalar field would otherwise require a new SchemaVN.
   - Migrating a metadata-blob field into a first-class column is allowed on the next legitimate schema bump (consolidate at the next mandatory version).
-- **DailyLog writes** must go through `DailyLogStore.upsert(for:)` (in `Services/DailyLogStore.swift`). Direct `DailyLog(date:)` construction is forbidden outside `DailyLog.swift` itself, the store, and the JSON import path. SwiftData prohibits `@Attribute(.unique)` on CloudKit-mirrored models, so uniqueness is enforced application-side via the store plus a one-shot dedupe migration (`DailyLogDedupeOnce`).
+- **DailyLog writes** must go through `DailyLogStore.upsert(for:)` (in `Services/DailyLogStore.swift`). Direct `DailyLog(date:)` construction is forbidden outside `DailyLog.swift` itself, the store, and the JSON import path. The models were designed for CloudKit, which prohibits `@Attribute(.unique)`, and adding a unique constraint now would need a migration that merges existing duplicates first, so uniqueness stays application-side via the store plus a one-shot dedupe migration (`DailyLogDedupeOnce`).
 - **Calendar / time-zone resolution** for app logic (day boundaries, streak rollovers, schedule blocks, notification suppression) must go through `UserCalendar.current(modelContext:)` (in `Services/UserCalendar.swift`). It reads `UserProfile.timezone` by default; the user can opt into device-tz via `UserProfile.travelModeFollowsDevice`. Display formatters (`DateFormatter` for "now" labels) should stay on the device's `TimeZone.current`.
 
 ## Sync
 
-- CloudKit private database. Single user, no sharing.
-- Container ID: `iCloud.com.<YOUR-TEAM>.PersonalOptimization`.
-- No CKShare, no public database.
-- WatchConnectivity for low-latency phone-to-watch updates (live workout state, immediate logging confirmations).
-- Conflict resolution: last-write-wins per record, except for streaks (custom merge: take max of currentStreak).
+- No iCloud and no server. Health data stays on the user's iPhone and Apple Watch (decided 2026-12-18 for App Review Guideline 5.1.3(ii); see `docs/planning/LOCAL_ONLY_SYNC_*_HANDOFF_2026-12-18.md`). The copy earlier versions put in the user's private iCloud database is neither read nor written; the user deletes it in iOS Settings.
+- The iPhone is the source of truth. The iPhone and the Watch sync directly over WatchConnectivity: `PhoneSyncCoordinator` (iPhone) and `WatchSyncCoordinator` (Watch), started at launch only for the durable store and never under tests.
+- iPhone to Watch: a snapshot (`PhoneSnapshot`, built by `SnapshotBuilder`) after the iPhone's saves. It carries the whole profile, schedule, custom templates and streaks, and a rolling window of 8 days of daily logs, workout events, effort records, completions and prescriptions (2 days of drinks). It goes as the application context, or as a file above the 48 KB budget. A history file (120 days of sessions, older effort records) goes with the first push and then at most every 6 hours. Nothing is sent when no paired Watch has the app.
+- Watch to iPhone: each change the Watch makes (drinks, fasts, minutes, completions, workout events, effort records, finished sessions, prescription status) goes into a persistent outbox (`WatchOutbox`) and is sent as an envelope (`WatchEnvelope`) until a snapshot confirms it.
+- Matching and conflicts: rows have no shared ID column, so they are matched by keys (`SyncKeys`: dates within 1 second, workout events by `sourceID`, then HealthKit UUID, lifts by `sessionID`, effort records by `id`). The iPhone applies each change once (`WatchChangeApplier`, idempotent by key, with a per-install watermark for minutes), then runs the repairs (DailyLog dedupe and water reconcile, streak recompute). The Watch replaces its copy inside each window with the snapshot and lays its unconfirmed changes back on top (`WatchSnapshotApplier`).
+- A reset or restore on the iPhone starts a new epoch (`dataWasReplaced()`); the Watch then drops its replica and any change made against the old data.
+- Sync bookkeeping (`SyncLedger`, `WatchOutbox`) lives in small JSON files in Application Support, not in SwiftData.
+- One iPhone and its paired Watch only. A second iPhone or an iPad does not sync. Deleting the app deletes its data; the JSON export in Settings > Data is the way to keep or move it.
 
 ## HealthKit
 
@@ -95,7 +98,7 @@ IDs:
 
 - Keychain via custom `KeychainService` wrapper.
 - Stored items: Anthropic API key (single string).
-- Access via `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (no iCloud sync of keys).
+- Access: by default `kSecAttrAccessibleAfterFirstUnlock` with `kSecAttrSynchronizable`, so the key follows the user through iCloud Keychain (M4.2). Settings > AI can switch it to `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`UserProfile.apiKeyICloudSync`). This is the app's only use of iCloud.
 - Never log keys, never write to UserDefaults, never include in JSON export.
 
 ## PDF Parsing

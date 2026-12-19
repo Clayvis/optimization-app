@@ -35,7 +35,7 @@ Measure with Instruments (Time Profiler + App Launch template) on iPhone 16 Pro 
 | Anthropic API call (Sonnet 4.6, 2k token response) | <10s |
 | Weekly review generation | <500ms |
 | HealthKit historical pull (90-day RHR + HRV + sleep) | <2s |
-| CloudKit initial sync after fresh install | <30s |
+| Watch catch-up after install or update (first snapshot after session activation) | No user action needed; measure on device |
 | JSON export of full database | <5s |
 | JSON import of full database | <10s |
 
@@ -71,7 +71,7 @@ Measure with Energy Log (Settings → Battery → Battery Health).
 | App total network usage in offline mode | 0 bytes |
 | Anthropic API request size (PDF parse) | <2 MB upload |
 | Anthropic API request size (analysis call) | <50 KB upload |
-| CloudKit sync chunk size | OS-managed |
+| iPhone snapshot sent as application context | <=48 KB (`SyncProtocol.snapshotByteBudget`, compressed); larger goes as a file |
 
 App must be fully functional with airplane mode on, except for Anthropic API features.
 
@@ -96,13 +96,14 @@ Measure with Instruments (Animation Hitches template).
 | SwiftData fetch (1000 records) | <100ms |
 | Asset Catalog image load (mascot PNG) | <10ms (decoded), cached after first load |
 
-## CloudKit
+## iPhone and Watch sync (WatchConnectivity)
 
 | Target | Threshold |
 |--------|-----------|
-| Sync latency phone-to-watch on local network | <30s |
-| Sync latency phone-to-watch on cellular | <120s |
-| Conflict rate per 100 modifications | <1 |
+| iPhone change reaching the Watch, Watch change reaching the iPhone | OS-scheduled (application context, files and queued userInfo); live message when reachable. No target set yet: measure on a paired device |
+| History file push | First push, then at most every 6 hours |
+| Snapshot and history sends with no paired Watch app | 0 (nothing sent) |
+| Busy week snapshot | Under the 48 KB budget (checked in `SyncCoreTests`) |
 
 ## Concurrency Safety
 

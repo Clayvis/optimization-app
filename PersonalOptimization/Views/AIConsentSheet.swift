@@ -11,7 +11,7 @@ struct AIConsentSheet: View {
 
     static let sentItems: [String] = [
         "Health readings: sleep, resting heart rate, HRV, heart rate recovery, respiratory rate, steps, "
-            + "exercise and mindful minutes, body fat percentage.",
+            + "exercise, mindful and daylight minutes, body fat percentage.",
         "Your training, fasting, hydration, calorie and caffeine logs, and your streaks.",
         "Your goals, injuries and restrictions, equipment, schedule preferences, and anything you type "
             + "into the coach or the schedule builder.",
