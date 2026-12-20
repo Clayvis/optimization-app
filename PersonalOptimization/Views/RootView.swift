@@ -256,7 +256,7 @@ private struct DojoHubView: View {
                     VStack(spacing: Theme.Space.s) { statChips }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Workout streak \(workoutStreak) days, longest \(longestStreak) days, \(achievements.count) achievements earned")
+                .accessibilityLabel("Workout streak \(workoutStreak) days, longest \(longestStreak) days, \(AchievementRegistry.earnedCount(achievements)) achievements earned")
             }
             .frame(maxWidth: .infinity)
         }
@@ -271,7 +271,7 @@ private struct DojoHubView: View {
             StatChip(systemImage: "crown.fill", text: "best \(longestStreak)d", tint: Theme.textSecondary)
         }
         StatChip(systemImage: "trophy.fill",
-                 text: "\(achievements.count) earned",
+                 text: "\(AchievementRegistry.earnedCount(achievements)) earned",
                  tint: achievements.isEmpty ? Theme.textSecondary : Theme.kin)
     }
 

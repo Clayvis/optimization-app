@@ -46,9 +46,11 @@ final class ScreenWalkTests: XCTestCase {
              until: app.navigationBars["InBody Coach"], in: app)
         goBack(to: training, in: app)
         // The suggestion's preview inserts nothing until Start, which is not tapped.
+        // The marker is the preview's Start button, not an exercise name: the
+        // app may replace the seeded suggestion with a locally planned one
+        // (such as "Leg Day") after Today loads, and either preview is fine here.
         open(app.buttons["Review"], named: "Train > suggested workout",
-             until: app.staticTexts["Goblet squat"], in: app)
-        XCTAssertTrue(app.buttons["lift.startWorkout"].waitForExistence(timeout: 10), "The preview offers Start")
+             until: app.buttons["lift.startWorkout"], in: app)
         goBack(to: training, in: app)
         // Each tile's ready screen; a session row is inserted only by its Start button.
         for (tile, title) in [("New workout", "New workout"), ("Basketball", "Basketball"), ("Swim", "Swim")] {
