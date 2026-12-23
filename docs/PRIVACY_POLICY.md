@@ -72,4 +72,4 @@ If this policy changes, the new version will be posted here with a new date. If 
 
 ## Contact
 
-Questions about privacy: [support email]
+Questions about privacy: clayvis27@gmail.com
