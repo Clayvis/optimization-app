@@ -24,6 +24,10 @@ struct VoyageMapView: View {
                     .padding(.vertical, Theme.Space.s)
                 }
                 .onAppear { reader.scrollTo(progress.islandIndex, anchor: .center) }
+                // History loads after the first draw, so follow the ship when it moves.
+                .onChange(of: progress.islandIndex) { _, index in
+                    reader.scrollTo(index, anchor: .center)
+                }
             }
             .frame(height: 150)
             Text(caption)

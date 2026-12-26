@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct GrandLineSettingsSection: View {
     @State private var skin = GrandLineSkin.shared
     @State private var importing = false
+    @State private var working = false
     @State private var confirmingRemove = false
     @State private var feedback: String?
 
@@ -30,6 +31,16 @@ struct GrandLineSettingsSection: View {
                 } label: {
                     Label("Import from Files", systemImage: "square.and.arrow.down")
                 }
+                .disabled(working)
+
+                if working {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Importing")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 if hasImportedFiles {
                     Button(role: .destructive) {
@@ -37,6 +48,7 @@ struct GrandLineSettingsSection: View {
                     } label: {
                         Label("Remove imported files", systemImage: "trash")
                     }
+                    .disabled(working)
                 }
 
                 if let feedback {
@@ -81,14 +93,44 @@ struct GrandLineSettingsSection: View {
             feedback = GrandLineImporter.ImportError.noDestination.localizedDescription
             return
         }
+        let folder: URL
         do {
-            let folder = try result.get()
-            let summary = try GrandLineImporter.importFolder(folder, into: root)
-            GrandLineAssets.shared.reload()
-            feedback = String(localized: "Imported \(summary.sprites) sprite frames and \(summary.media) pictures or clips.")
+            folder = try result.get()
         } catch {
             feedback = error.localizedDescription
+            return
         }
+        working = true
+        feedback = nil
+        Task {
+            // Off the main thread: a file still in iCloud downloads while it is read.
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Result { try GrandLineImporter.importFolder(folder, into: root) }
+            }.value
+            GrandLineAssets.shared.reload()
+            working = false
+            switch outcome {
+            case .success(let summary): feedback = Self.message(for: summary)
+            case .failure(let error): feedback = error.localizedDescription
+            }
+        }
+    }
+
+    /// What the import did, with the names of files that need attention.
+    static func message(for summary: GrandLineImporter.Summary) -> String {
+        var lines = [String(localized: "Imported \(summary.sprites) sprite frames and \(summary.media) pictures or clips.")]
+        if !summary.unrecognized.isEmpty {
+            lines.append(String(localized: "\(summary.unrecognized.count) PNG files fit no slot name and were left out: \(shortList(summary.unrecognized))."))
+        }
+        if !summary.failed.isEmpty {
+            lines.append(String(localized: "\(summary.failed.count) files couldn't be copied (they may still be in iCloud): \(shortList(summary.failed)). Download the folder in Files and import again."))
+        }
+        return lines.joined(separator: " ")
+    }
+
+    private static func shortList(_ names: [String], limit: Int = 4) -> String {
+        let shown = names.prefix(limit).joined(separator: ", ")
+        return names.count > limit ? String(localized: "\(shown) and \(names.count - limit) more") : shown
     }
 
     private func removeImported() {

@@ -240,10 +240,14 @@ final class GrandLineSkinTests: XCTestCase {
 
     // MARK: - Sprite folder
 
-    private func touch(_ relative: String, in root: URL) throws {
+    private func touch(_ relative: String, in root: URL, bytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47]) throws {
         let url = root.appendingPathComponent(relative)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        try Data(bytes).write(to: url)
+    }
+
+    private func fileNames(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
     }
 
     func test_assets_playFramesInOrderAndStopAtTheFirstGap() throws {
@@ -296,5 +300,129 @@ final class GrandLineSkinTests: XCTestCase {
 
         try GrandLineImporter.removeImported(at: root)
         XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+
+    func test_slot_readsItsNameFromAFileName() {
+        XCTAssertEqual(SpriteSlot.slotBaseName(forFileName: "captain_idle_01.png"), "captain_idle")
+        XCTAssertEqual(SpriteSlot.slotBaseName(forFileName: "crew_cook_idle_04.png"), "crew_cook_idle")
+        XCTAssertEqual(SpriteSlot.slotBaseName(forFileName: "captain_idle.png"), "captain_idle")
+        XCTAssertEqual(SpriteSlot.slotBaseName(forFileName: "Haki_Armament_02.PNG"), "haki_armament")
+        for stranger in ["captain_idle_00.png", "captain_idle_1.png", "captain_idle_100.png", "foo_01.png",
+                         "captain_idle_01.jpg", "preview_1_captain.png", "captain_idle_0a.png"] {
+            XCTAssertNil(SpriteSlot.slotBaseName(forFileName: stranger), "\(stranger) fits no slot")
+        }
+    }
+
+    func test_assets_neverMixImportedFramesWithPlaceholders() throws {
+        let imported = tempRoot.appendingPathComponent("imported")
+        let bundled = tempRoot.appendingPathComponent("bundled")
+        for frame in 1...6 { try touch("Sprites/captain_training_0\(frame).png", in: bundled) }
+        for frame in 1...4 { try touch("Sprites/captain_training_0\(frame).png", in: imported) }
+        for frame in 1...4 { try touch("Sprites/captain_idle_0\(frame).png", in: bundled) }
+        try touch("Sprites/captain_idle.png", in: imported)
+        for frame in 1...4 { try touch("Sprites/captain_rest_0\(frame).png", in: bundled) }
+        let assets = GrandLineAssets(roots: [imported, bundled], animates: false)
+
+        let training = assets.frameURLs(for: .captainTraining)
+        XCTAssertEqual(training.count, 4, "Four imported frames play alone, not followed by placeholders 05 and 06")
+        XCTAssertTrue(training.allSatisfy { $0.path.contains("/imported/") })
+        XCTAssertEqual(assets.frameFileNames(for: .captainIdle), ["captain_idle.png"],
+                       "An imported still wins over numbered placeholders")
+        XCTAssertEqual(assets.frameURLs(for: .captainRest).count, 4, "A slot that was not imported keeps its placeholders")
+    }
+
+    func test_assets_reloadTellsTheViewsToRedraw() {
+        let assets = GrandLineAssets(roots: [tempRoot], animates: false)
+        let before = assets.generation
+        assets.reload()
+        XCTAssertEqual(assets.generation, before + 1)
+    }
+
+    func test_importer_replacesASlotWhole() throws {
+        let first = tempRoot.appendingPathComponent("first")
+        let second = tempRoot.appendingPathComponent("second")
+        let root = tempRoot.appendingPathComponent("Imported")
+        for frame in 1...6 { try touch("Sprites/captain_wave_0\(frame).png", in: first, bytes: [1]) }
+        try touch("Sprites/captain_idle_01.png", in: first, bytes: [1])
+        for frame in 1...4 { try touch("Sprites/captain_wave_0\(frame).png", in: second, bytes: [2]) }
+
+        _ = try GrandLineImporter.importFolder(first, into: root)
+        let summary = try GrandLineImporter.importFolder(second, into: root)
+        let assets = GrandLineAssets(roots: [root], animates: false)
+        XCTAssertEqual(summary.sprites, 4)
+        XCTAssertEqual(assets.frameFileNames(for: .captainWave).count, 4, "Frames 05 and 06 of the first import are gone")
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Sprites/captain_wave_01.png")), Data([2]))
+        XCTAssertEqual(assets.frameFileNames(for: .captainIdle).count, 1, "A slot the second folder lacks stays")
+
+        let third = tempRoot.appendingPathComponent("third")
+        try touch("captain_wave.png", in: third)
+        _ = try GrandLineImporter.importFolder(third, into: root)
+        XCTAssertEqual(try fileNames(in: root.appendingPathComponent("Sprites")), ["captain_idle_01.png", "captain_wave.png"],
+                       "A still replaces the numbered frames")
+    }
+
+    func test_importer_storesLowerCaseNamesAndReportsStrangers() throws {
+        let source = tempRoot.appendingPathComponent("Pack")
+        let root = tempRoot.appendingPathComponent("Imported")
+        try touch("Sprites/Captain_Idle_01.PNG", in: source)
+        try touch("Sprites/CAPTAIN_IDLE_02.png", in: source)
+        try touch("Media/Banner.PNG", in: source)
+        try touch("preview_1_captain.png", in: source)
+        try touch("pack.png", in: source)
+        try touch("Sprites/._captain_rest_01.png", in: source)
+        try touch(".hidden/captain_rest_01.png", in: source)
+        try touch("mapping.csv", in: source)
+
+        let summary = try GrandLineImporter.importFolder(source, into: root)
+        XCTAssertEqual(summary, GrandLineImporter.Summary(sprites: 2, media: 1,
+                                                          unrecognized: ["pack.png", "preview_1_captain.png"]))
+        XCTAssertEqual(try fileNames(in: root.appendingPathComponent("Sprites")), ["captain_idle_01.png", "captain_idle_02.png"],
+                       "The iPhone's disk tells upper from lower case, and the app looks names up in lower case")
+        XCTAssertEqual(try fileNames(in: root.appendingPathComponent("Media")), ["banner.png"])
+        XCTAssertEqual(GrandLineAssets(roots: [root], animates: false).frameFileNames(for: .captainIdle).count, 2)
+        let message = GrandLineSettingsSection.message(for: summary)
+        XCTAssertTrue(message.contains("pack.png, preview_1_captain.png"), message)
+    }
+
+    func test_importer_replacesAPictureInAnotherFormat() throws {
+        let first = tempRoot.appendingPathComponent("first")
+        let second = tempRoot.appendingPathComponent("second")
+        let root = tempRoot.appendingPathComponent("Imported")
+        try touch("Media/banner.png", in: first)
+        try touch("Media/background.png", in: first)
+        try touch("Media/banner.jpg", in: second)
+        _ = try GrandLineImporter.importFolder(first, into: root)
+        _ = try GrandLineImporter.importFolder(second, into: root)
+        XCTAssertEqual(try fileNames(in: root.appendingPathComponent("Media")), ["background.png", "banner.jpg"])
+        XCTAssertEqual(GrandLineAssets(roots: [root], animates: false).mediaURL(.banner)?.lastPathComponent, "banner.jpg")
+    }
+
+    func test_importer_keepsTheEarlierSlotWhenAFileCannotBeCopied() throws {
+        let first = tempRoot.appendingPathComponent("first")
+        let second = tempRoot.appendingPathComponent("second")
+        let root = tempRoot.appendingPathComponent("Imported")
+        for frame in 1...4 { try touch("captain_rest_0\(frame).png", in: first, bytes: [1]) }
+        try touch("captain_rest_01.png", in: second, bytes: [2])
+        // An iCloud stand-in whose real file never arrives.
+        try touch(".captain_rest_02.png.icloud", in: second)
+        try touch("captain_alert_01.png", in: second, bytes: [2])
+        _ = try GrandLineImporter.importFolder(first, into: root)
+
+        let summary = try GrandLineImporter.importFolder(second, into: root)
+        XCTAssertEqual(summary.failed, ["captain_rest_02.png"])
+        XCTAssertEqual(summary.sprites, 1, "Only the slot that copied whole is imported")
+        XCTAssertEqual(GrandLineAssets(roots: [root], animates: false).frameFileNames(for: .captainRest).count, 4)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Sprites/captain_rest_01.png")), Data([1]),
+                       "The earlier import of that slot stays")
+        XCTAssertEqual(try fileNames(in: root).filter { $0.hasPrefix(".incoming") }, [], "The staging folder is removed")
+    }
+
+    func test_importer_throwsForAFolderItCannotOpen() throws {
+        let root = tempRoot.appendingPathComponent("Imported")
+        XCTAssertThrowsError(try GrandLineImporter.importFolder(tempRoot.appendingPathComponent("missing"), into: root))
+        let empty = tempRoot.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        XCTAssertEqual(try GrandLineImporter.importFolder(empty, into: root), GrandLineImporter.Summary())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "An empty import creates nothing")
     }
 }

@@ -15,6 +15,12 @@ name. A slot with no file at all shows a dashed symbol instead.
    AirDrop it to Files), then in the app open Settings > One Piece skin >
    Import from Files and pick the folder. The files are copied into the app
    on that iPhone only. Imported files win over the ones in this folder.
+   An import replaces each sprite slot it holds as a whole, so a shorter
+   animation never keeps frames from an earlier import. Names are stored in
+   lower case. A PNG whose name fits no slot is left out and listed under the
+   button, and so is a file that could not be copied (for example one still
+   in iCloud with no network). A new picture replaces the same slot in
+   another format (`banner.jpg` replaces `banner.png`).
 
 The Settings switch only appears after you unlock it: Dojo tab > Settings >
 About, hold the Version row for 2 seconds. Hold it again to

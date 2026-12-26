@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import os
 #if canImport(UIKit)
 import UIKit
@@ -6,7 +7,9 @@ import UIKit
 
 /// Finds the owner's sprites, pictures and clips for the Grand Line skin.
 ///
-/// Two places are searched, first match wins:
+/// Two places are searched, first match wins. A sprite slot is taken whole
+/// from the first place that has any frame of it, so imported frames never
+/// mix with the bundled placeholders:
 /// 1. `Application Support/GrandLineAssets/` inside the app, filled by
 ///    Settings > One Piece skin > Import from Files. This is how files reach a
 ///    TestFlight build, which never carries the folder below.
@@ -17,6 +20,7 @@ import UIKit
 /// Each place has `Sprites/` (PNG frames named by `SpriteSlot`) and `Media/`
 /// (pictures and video clips named by `GrandLineMedia`).
 @MainActor
+@Observable
 final class GrandLineAssets {
     static let shared = GrandLineAssets()
 
@@ -28,9 +32,13 @@ final class GrandLineAssets {
     /// going idle, and every XCUITest query waits for idle.
     let animates: Bool
 
+    /// Goes up on every `reload()`. Views that draw a sprite or a picture
+    /// read it, so they redraw after an import or a clear.
+    private(set) var generation = 0
+
     private let roots: [URL]
     #if canImport(UIKit)
-    private var frameCache: [String: [UIImage]] = [:]
+    @ObservationIgnored private var frameCache: [String: [UIImage]] = [:]
     #endif
 
     init(roots: [URL]? = nil, animates: Bool? = nil) {
@@ -52,11 +60,13 @@ final class GrandLineAssets {
         [importedRoot, bundledRoot].compactMap { $0 }
     }
 
-    /// Forget cached frames, after an import or a clear.
+    /// Forget cached frames, after an import or a clear, and redraw the
+    /// sprites already on screen.
     func reload() {
         #if canImport(UIKit)
         frameCache.removeAll()
         #endif
+        generation += 1
     }
 
     /// The first file that exists for `fileName` under `subfolder`.
@@ -70,26 +80,39 @@ final class GrandLineAssets {
 
     /// File names of the frames that exist for a slot, in play order.
     func frameFileNames(for slot: SpriteSlot) -> [String] {
-        var names: [String] = []
-        var frame = 1
-        while frame < 100, fileURL(slot.fileName(frame: frame), in: Self.spritesFolder) != nil {
-            names.append(slot.fileName(frame: frame))
-            frame += 1
+        frameURLs(for: slot).map(\.lastPathComponent)
+    }
+
+    /// The slot's frames in play order, all from the first place that has
+    /// any: numbered frames from 01 up to the first gap, or else the single
+    /// still. Never part imported and part placeholder.
+    func frameURLs(for slot: SpriteSlot) -> [URL] {
+        _ = generation
+        let manager = FileManager.default
+        for root in roots {
+            let folder = root.appendingPathComponent(Self.spritesFolder, isDirectory: true)
+            var urls: [URL] = []
+            for frame in 1...SpriteSlot.maxFrames {
+                let url = folder.appendingPathComponent(slot.fileName(frame: frame))
+                guard manager.fileExists(atPath: url.path) else { break }
+                urls.append(url)
+            }
+            if urls.isEmpty {
+                let still = folder.appendingPathComponent(slot.stillFileName)
+                if manager.fileExists(atPath: still.path) { urls = [still] }
+            }
+            if !urls.isEmpty { return urls }
         }
-        if names.isEmpty, fileURL("\(slot.baseName).png", in: Self.spritesFolder) != nil {
-            names.append("\(slot.baseName).png")
-        }
-        return names
+        return []
     }
 
     #if canImport(UIKit)
     /// Decoded frames for a slot (empty when the slot has no file yet).
     func frames(for slot: SpriteSlot) -> [UIImage] {
+        // Reading `generation` ties the calling view to `reload()`.
+        _ = generation
         if let cached = frameCache[slot.baseName] { return cached }
-        let images = frameFileNames(for: slot).compactMap { name -> UIImage? in
-            guard let url = fileURL(name, in: Self.spritesFolder) else { return nil }
-            return UIImage(contentsOfFile: url.path)
-        }
+        let images = frameURLs(for: slot).compactMap { UIImage(contentsOfFile: $0.path) }
         frameCache[slot.baseName] = images
         return images
     }
@@ -102,6 +125,7 @@ final class GrandLineAssets {
     #endif
 
     func mediaURL(_ media: GrandLineMedia) -> URL? {
+        _ = generation
         for ext in media.kind.extensions {
             if let url = fileURL("\(media.rawValue).\(ext)", in: Self.mediaFolder) { return url }
         }

@@ -24,6 +24,29 @@ struct SpriteSlot: Hashable, Sendable, Identifiable {
     func fileName(frame: Int) -> String {
         "\(baseName)_\(frame < 10 ? "0" : "")\(frame).png"
     }
+
+    /// The name of a slot's single still image.
+    var stillFileName: String { "\(baseName).png" }
+
+    /// Frame numbers run from 01 to this (two digits).
+    static let maxFrames = 99
+
+    /// The slot base name a sprite file belongs to (`captain_idle` for
+    /// `captain_idle_03.png` and for `captain_idle.png`), or nil when the
+    /// name fits no slot. Case is ignored.
+    static func slotBaseName(forFileName fileName: String) -> String? {
+        let lower = fileName.lowercased()
+        guard lower.hasSuffix(".png") else { return nil }
+        let stem = String(lower.dropLast(4))
+        if slotBaseNames.contains(stem) { return stem }
+        let parts = stem.split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count >= 3, let digits = parts.last, digits.count == 2,
+              let number = Int(digits), (1...maxFrames).contains(number) else { return nil }
+        let base = parts.dropLast().joined(separator: "_")
+        return slotBaseNames.contains(base) ? base : nil
+    }
+
+    private static let slotBaseNames = Set(all.map(\.baseName))
 }
 
 extension SpriteSlot {
