@@ -6,7 +6,7 @@ material lives here.
 
 ## Stays at root (read by CLAUDE.md bootstrap)
 
-`README.md`, `CLAUDE.md`, `PROJECT_BRIEF.md`, `ARCHITECTURE.md`,
+`AGENTS.md` (start here), `README.md`, `CLAUDE.md`, `PROJECT_BRIEF.md`, `ARCHITECTURE.md`,
 `DATA_MODELS.md`, `MILESTONES.md`, `PERFORMANCE.md`, `TESTING.md`,
 `SECURITY.md`, `PIVOT_SPEC.md`, `BOOTSTRAP.md`.
 
