@@ -95,8 +95,15 @@ struct NutritionTodayCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("today.nutritionCard")
             Button { quickAdd = true } label: {
-                Label("Quick add meal", systemImage: "plus.circle.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                HStack {
+                    if GrandLineSkin.isActive {
+                        SpriteAnimationView(slot: .crew(.cook))
+                            .frame(width: 36, height: 36)
+                            .accessibilityHidden(true)
+                    }
+                    Label("Quick add meal", systemImage: "plus.circle.fill")
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
             .tint(Theme.matcha)

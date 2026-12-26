@@ -66,7 +66,7 @@ struct FastingView: View {
                     }
                 }
 
-                planCard(plan: plan)
+                planCard(plan: plan, fasting: snap.state == .fasting)
 
                 if plan.enabled || window != nil {
                     VStack(alignment: .leading, spacing: 8) {
@@ -210,9 +210,14 @@ struct FastingView: View {
 
     /// The plan in plain words, the eating window, the fasted-training
     /// answer, and the way to change them.
-    private func planCard(plan: FastingPlan) -> some View {
+    private func planCard(plan: FastingPlan, fasting: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
+                if GrandLineSkin.isActive && (plan.enabled || fasting) {
+                    SpriteAnimationView(slot: fasting ? .captainHungry : .crew(.cook))
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
+                }
                 Text("Your plan")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)

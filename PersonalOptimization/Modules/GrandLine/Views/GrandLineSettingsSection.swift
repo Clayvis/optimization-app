@@ -122,6 +122,9 @@ struct GrandLineSettingsSection: View {
         if !summary.unrecognized.isEmpty {
             lines.append(String(localized: "\(summary.unrecognized.count) PNG files fit no slot name and were left out: \(shortList(summary.unrecognized))."))
         }
+        if !summary.invalidSlots.isEmpty {
+            lines.append(String(localized: "Kept previous sprites for \(shortList(summary.invalidSlots)). Use one still or frames numbered from 01 with no gaps or duplicate names."))
+        }
         if !summary.failed.isEmpty {
             lines.append(String(localized: "\(summary.failed.count) files couldn't be copied (they may still be in iCloud): \(shortList(summary.failed)). Download the folder in Files and import again."))
         }
@@ -187,16 +190,25 @@ struct GrandLineAssetChecklistView: View {
     }
 
     private func row(_ slot: SpriteSlot) -> some View {
-        let found = assets.frameFileNames(for: slot).count
+        let found = assets.frameURLs(for: slot).count
+        let decoded = assets.frames(for: slot).count
         return HStack(spacing: 12) {
             SpriteAnimationView(slot: slot)
                 .frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(slot.baseName).font(.subheadline.monospaced())
-                Text(found == 0 ? String(localized: "No frames yet")
-                                : String(localized: "\(found) of \(slot.expectedFrames) frames"))
-                    .font(.caption)
-                    .foregroundStyle(found == 0 ? .orange : .secondary)
+                Group {
+                    if found == 0 {
+                        Text("No frames yet").foregroundStyle(.orange)
+                    } else if decoded != found {
+                        Text("\(found - decoded) unreadable frames").foregroundStyle(.orange)
+                    } else if found == 1 {
+                        Text("Still image").foregroundStyle(.secondary)
+                    } else {
+                        Text("\(found) frames · \(Int(slot.fps)) fps").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption)
             }
         }
         .accessibilityElement(children: .combine)

@@ -7,6 +7,7 @@ struct WantedPosterView: View {
     let bounty: Int
     let rank: String
     var compact: Bool = false
+    var captain: SpriteSlot = .captainIdle
     var assets: GrandLineAssets = .shared
 
     var body: some View {
@@ -67,7 +68,7 @@ struct WantedPosterView: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
         } else {
-            SpriteAnimationView(slot: .captainIdle, assets: assets)
+            SpriteAnimationView(slot: captain, assets: assets)
                 .padding(compact ? 8 : 18)
         }
     }

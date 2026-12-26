@@ -4,7 +4,8 @@ import SwiftData
 /// Reads `GrandLineInputs` from the store. Read only.
 enum GrandLineSnapshot {
     @MainActor
-    static func inputs(modelContext: ModelContext, calendar: Calendar = .current) -> GrandLineInputs {
+    static func inputs(modelContext: ModelContext, calendar suppliedCalendar: Calendar? = nil) -> GrandLineInputs {
+        let calendar = suppliedCalendar ?? UserCalendar.current(modelContext: modelContext)
         let logs = modelContext.fetchOrEmpty(
             FetchDescriptor<DailyLog>(predicate: #Predicate { $0.supersededAt == nil })
         )

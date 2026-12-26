@@ -44,6 +44,7 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Grand Line"].waitForExistence(timeout: 15),
                       "The Grand Line screen opens. Screen now:\n\(app.debugDescription)")
         XCTAssertTrue(app.descendants(matching: .any)["grandLine.haki.armament"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["grandLine.today"].waitForExistence(timeout: 5))
         snapshot("05-grand-line-poster", app)
         let crew = app.descendants(matching: .any)["grandLine.crew.swordsman"]
         for _ in 0..<6 where !crew.exists || !crew.isHittableOnScreen(in: app) { app.swipeUp() }

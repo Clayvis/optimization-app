@@ -98,7 +98,16 @@ private struct InProgressBanner: View {
         if hasAny {
             DojoCard(accent: Theme.kurenai, padding: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    SectionEyebrow(title: "In progress")
+                    if GrandLineSkin.isActive {
+                        HStack {
+                            SpriteAnimationView(slot: .captainTraining)
+                                .frame(width: 52, height: 52)
+                                .accessibilityHidden(true)
+                            SectionEyebrow(title: "In progress")
+                        }
+                    } else {
+                        SectionEyebrow(title: "In progress")
+                    }
                     ForEach(activeLifts, id: \.persistentModelID) { session in
                         NavigationLink(destination: LiftSessionView(templateName: session.template, autoStart: true, resumeSession: session)) {
                             resumeRow(icon: "figure.strengthtraining.traditional",
@@ -254,7 +263,16 @@ private struct WeekAtAGlanceCard: View {
         })
 
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            SectionEyebrow(title: "This week", tint: Theme.matcha)
+            if GrandLineSkin.isActive {
+                HStack {
+                    SpriteAnimationView(slot: .crew(.swordsman))
+                        .frame(width: 44, height: 44)
+                        .accessibilityHidden(true)
+                    SectionEyebrow(title: "This week", tint: Theme.matcha)
+                }
+            } else {
+                SectionEyebrow(title: "This week", tint: Theme.matcha)
+            }
 
             HStack(alignment: .lastTextBaseline, spacing: Theme.Space.s) {
                 Text("\(sessionCount)")

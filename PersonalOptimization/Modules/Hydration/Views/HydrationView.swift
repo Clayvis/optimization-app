@@ -231,13 +231,33 @@ private struct HydrationDayView: View {
     @ViewBuilder
     private func paceCard(intake: Double, target: ClosedRange<Double>, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Pace")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-
             let hourFraction = currentDayFraction(now: now)
             let idealAtNow = target.lowerBound * hourFraction
             let delta = intake - idealAtNow
+
+            if GrandLineSkin.isActive {
+                HStack(spacing: 12) {
+                    SpriteAnimationView(slot: GrandLineCaptain.waterSlot(
+                        intake: intake, goal: target.lowerBound, expected: idealAtNow
+                    ))
+                    .frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Water pace").font(.caption.bold()).foregroundStyle(.secondary)
+                        if intake >= target.lowerBound {
+                            Text("Daily goal reached").font(.headline)
+                        } else {
+                            Text("\(WaterUnits.text(target.lowerBound - intake, metric: metric)) to goal")
+                                .font(.headline).monospacedDigit()
+                        }
+                    }
+                }
+                .accessibilityIdentifier("grandLine.water")
+            } else {
+                Text("Pace")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
 
             HStack {
                 Text(delta >= 0 ? "Ahead by \(WaterUnits.text(abs(delta), metric: metric))"

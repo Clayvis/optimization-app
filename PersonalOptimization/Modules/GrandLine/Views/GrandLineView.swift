@@ -6,6 +6,9 @@ import SwiftUI
 /// clips. Everything is read from history; nothing here writes data.
 struct GrandLineView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mascotReducedMotion) private var appReduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Query private var profiles: [UserProfile]
     @State private var progress = GrandLineProgress(inputs: GrandLineInputs())
     @State private var today = ProtocolGoalSnapshot(streak: 0, completedDomains: 0, totalDomains: 0)
@@ -38,6 +41,12 @@ struct GrandLineView: View {
                     .accessibilityHint("Plays your bounty clip")
                 } else {
                     poster
+                }
+
+                if today.totalDomains > 0 {
+                    section(String(localized: "Today")) {
+                        dailyOrders
+                    }
                 }
 
                 section(String(localized: "Haki training")) {
@@ -79,10 +88,14 @@ struct GrandLineView: View {
         .navigationTitle("Grand Line")
         .accessibilityIdentifier("grandLine.screen")
         .task { load() }
+        .refreshable { await MainActor.run { load() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { load() }
+        }
         .onAppear {
             // The intro clip plays once, the first time this screen opens
             // with a clip in place.
-            if !introShown, assets.mediaURL(.intro) != nil {
+            if !reduceMotion, !appReduceMotion, assets.animates, !introShown, assets.mediaURL(.intro) != nil {
                 introShown = true
                 play(.intro)
             }
@@ -92,8 +105,34 @@ struct GrandLineView: View {
         }
     }
 
+    private var dailyOrders: some View {
+        let complete = today.completedDomains == today.totalDomains
+        return HStack(spacing: Theme.Space.m) {
+            SpriteAnimationView(slot: complete ? .chestOpen : .flagWave)
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Goals covered · \(today.completedDomains) of \(today.totalDomains)")
+                    .font(.subheadline.bold()).monospacedDigit()
+                ProgressView(value: today.progress)
+                    .tint(complete ? Theme.matcha : Theme.kin)
+                    .accessibilityHidden(true)
+                if complete {
+                    Text("All goals covered").foregroundStyle(Theme.matcha)
+                } else {
+                    Text("Remaining · \(today.openTracks.joined(separator: ", "))")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("grandLine.today")
+    }
+
     private var poster: some View {
-        WantedPosterView(name: profiles.first?.name ?? "Captain", bounty: progress.bounty, rank: progress.rank)
+        WantedPosterView(name: profiles.first?.name ?? "Captain", bounty: progress.bounty, rank: progress.rank,
+                         captain: today.totalDomains > 0 && today.completedDomains == today.totalDomains
+                            ? .captainVictory : .captainIdle)
             .frame(maxWidth: 320)
             .frame(maxWidth: .infinity)
     }

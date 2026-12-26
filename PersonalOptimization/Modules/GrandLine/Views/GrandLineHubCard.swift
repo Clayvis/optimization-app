@@ -9,19 +9,34 @@ struct GrandLineHubCard: View {
     /// The caller's clock; the card re-reads history when it changes.
     var now: Date = Date()
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mascotReducedMotion) private var appReduceMotion
+    @State private var daily = ProtocolGoalSnapshot(streak: 0, completedDomains: 0, totalDomains: 0)
     @Query private var profiles: [UserProfile]
     @State private var progress = GrandLineProgress(inputs: GrandLineInputs())
     @State private var victory: GrandLineClip?
     @AppStorage("grandLine.lastVictoryDay") private var lastVictoryDay = ""
     private let assets = GrandLineAssets.shared
 
+    private var complete: Bool {
+        daily.totalDomains > 0 && daily.completedDomains == daily.totalDomains
+    }
+
+    private var layout: AnyLayout {
+        if typeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+        }
+        return AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.m))
+    }
+
     var body: some View {
         NavigationLink {
             GrandLineView()
         } label: {
-            HStack(alignment: .top, spacing: Theme.Space.m) {
+            layout {
                 WantedPosterView(name: profiles.first?.name ?? "Captain", bounty: progress.bounty,
-                                 rank: progress.rank, compact: true)
+                                 rank: progress.rank, compact: true, captain: complete ? .captainVictory : .captainIdle)
                     .frame(width: 128)
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     SectionEyebrow(title: String(localized: "Grand Line"), tint: Theme.kin)
@@ -38,7 +53,7 @@ struct GrandLineHubCard: View {
                             Text(level.kind.title)
                                 .font(.caption2)
                                 .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
                             Text("Lv \(level.level)")
                                 .font(.caption2.weight(.bold))
@@ -46,7 +61,18 @@ struct GrandLineHubCard: View {
                                 .monospacedDigit()
                         }
                     }
-                    Spacer(minLength: 0)
+                    if daily.totalDomains > 0 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Today · \(daily.completedDomains) of \(daily.totalDomains)")
+                                .font(.caption.bold()).monospacedDigit()
+                                .foregroundStyle(Theme.textPrimary)
+                            ProgressView(value: daily.progress)
+                                .tint(complete ? Theme.matcha : Theme.kin)
+                                .accessibilityHidden(true)
+                                .animation(reduceMotion || appReduceMotion || !assets.animates
+                                           ? nil : .easeOut(duration: 0.3), value: daily.progress)
+                        }
+                    }
                     Label(String(localized: "Open the Grand Line"), systemImage: "arrow.up.right")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Theme.kurenai)
@@ -68,9 +94,10 @@ struct GrandLineHubCard: View {
     private func load() {
         progress = GrandLineProgress(inputs: GrandLineSnapshot.inputs(modelContext: modelContext))
         let today = ProtocolGoalSnapshot.make(modelContext: modelContext, asOf: now)
+        daily = today
         let parts = UserCalendar.current(modelContext: modelContext).dateComponents([.year, .month, .day], from: now)
         let dayKey = "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
-        guard today.totalDomains > 0, today.completedDomains == today.totalDomains,
+        guard !reduceMotion, !appReduceMotion, assets.animates, complete,
               lastVictoryDay != dayKey, let url = assets.mediaURL(.victory) else { return }
         lastVictoryDay = dayKey
         victory = GrandLineClip(media: .victory, url: url)

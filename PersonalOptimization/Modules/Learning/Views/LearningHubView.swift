@@ -162,14 +162,20 @@ private struct ModuleCard: View {
         let streak = streaks.first { $0.module == module.rawValue }?.currentStreak ?? 0
 
         HStack(spacing: Theme.Space.m) {
-            Image(systemName: module.iconName)
-                .font(.title2)
-                .foregroundStyle(met ? Theme.matcha : Theme.murasaki)
-                .frame(width: 44, height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
-                        .fill((met ? Theme.matcha : Theme.murasaki).opacity(0.14))
-                )
+            if GrandLineSkin.isActive {
+                SpriteAnimationView(slot: met ? .coinSpin : .crew(module == .japanese ? .navigator : .musician))
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: module.iconName)
+                    .font(.title2)
+                    .foregroundStyle(met ? Theme.matcha : Theme.murasaki)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
+                            .fill((met ? Theme.matcha : Theme.murasaki).opacity(0.14))
+                    )
+            }
 
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 HStack {
