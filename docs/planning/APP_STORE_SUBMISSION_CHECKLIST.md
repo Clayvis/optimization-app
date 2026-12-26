@@ -23,9 +23,9 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 
 ## 2. App Store Connect
 
-- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host), replace `[support email]` with a real address, then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > About shows the bundled copy. If a copy was already hosted, update it to the 2026-12-18 text (local-only storage, the old iCloud copy and how to delete it).
+- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host; its contact is clayvis27@gmail.com, the owner's choice on 2026-12-23), then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > About shows the bundled copy. If a copy was already hosted, update it to the 2026-12-18 text (local-only storage, the old iCloud copy and how to delete it).
 - **Support URL**: required. A simple page with the support email works.
-- **Support email**: `AppLinks.supportEmail` still holds the owner's personal Gmail (used by Settings > Send feedback). Change it there before release if support should go elsewhere.
+- **Support email**: clayvis27@gmail.com, the owner's choice. `AppLinks.supportEmail` (Settings > Send feedback) and the privacy policy both use it.
 - **App Privacy label** ("Data Used to Track You": none):
   - Health & Fitness > Health: collected, not linked to identity, purpose App Functionality, no tracking.
   - Health & Fitness > Fitness: same answers.
