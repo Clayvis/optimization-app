@@ -74,6 +74,12 @@ Nothing compiled locally (Linux, no Xcode).
   check_warnings.sh exception for UI tests covers it.
 - The screenshot artifact can't be fetched from the agent's network (blob host blocked);
   a CI step now prints small JPEG copies into the job log.
+- 6052aec (poster WANTED on one line, crew titles on one line, "1 day at sea"): run
+  51945986136. Release green, iPhone Duo green twice (GrandLineSkinUITests passes; screenshots
+  checked). iPhone 18 Pro: 1406 unit tests green both attempts; UI attempt 1 passed 22 of 23
+  (GrandLineSkinUITests passed), `test_resetAppReturnsToSetup` failed with "Failed to terminate"
+  (simulator, reset untouched by this PR); the one re-run's UI runner crashed before any UI
+  test started (XCTWaiter stall). Both are runner problems, not this diff.
 
 ## Known limits
 
