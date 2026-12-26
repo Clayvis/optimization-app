@@ -40,7 +40,7 @@ struct AchievementsView: View {
                 }
             }
         }
-        .navigationTitle("Achievements")
+        .navigationTitle(SkinWord.screenAchievements.text)
         .task {
             // Re-evaluate on appear so any deltas surface immediately.
             _ = try? AchievementService(modelContext: modelContext).evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.

@@ -42,7 +42,7 @@ struct TrainingHubView: View {
             .padding()
         }
         .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
-        .navigationTitle("Training")
+        .navigationTitle(SkinWord.screenTraining.text)
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
     }

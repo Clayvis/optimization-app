@@ -20,6 +20,8 @@ struct IdleHomeWatchView: View {
     private var streaks: [StreakCounter]
 
     @State private var mascotState: CharacterState = .neutral
+    /// The One Piece skin, mirrored from the iPhone.
+    @State private var skin = GrandLineSkin.shared
     @State private var mascotReason: String = ""
     @State private var hydrationService: HydrationService?
     @State private var fastingService: FastingService?
@@ -100,11 +102,14 @@ struct IdleHomeWatchView: View {
             .accessibilityHint("Double tap to hear the alternate daily status")
 
             if showingTallyCaption {
-                Text("\(tally.completed) of \(tally.scheduled) goals today")
+                // Reading `skin.isActive` here re-renders when the iPhone flips the skin.
+                Text(skin.isActive
+                     ? String(localized: "\(tally.completed) of \(tally.scheduled) \(SkinWord.watchGoalsToday.text)")
+                     : String(localized: "\(tally.completed) of \(tally.scheduled) goals today"))
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()
             } else if !isInternalReason(mascotReason) {
-                Text(mascotState.displayName)
+                Text(GrandLineCaptain.displayName(for: mascotState))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

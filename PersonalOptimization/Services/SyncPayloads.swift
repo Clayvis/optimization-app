@@ -50,6 +50,9 @@ struct PhoneSnapshot: Codable, Sendable {
     var workoutEvents: [WorkoutEventDTO]
     var effortRecords: [WorkoutEffortRecordDTO]
     var completions: [CompletionHistoryDTO]
+    /// Whether the iPhone shows the One Piece skin, so the Watch matches it.
+    /// Optional so snapshots from builds without the skin still decode.
+    var grandLineSkin: Bool? = nil
 }
 
 /// Older training history for the Watch's workout screens, sent as a file.

@@ -134,13 +134,13 @@ struct DailyProgressBars: View {
             HStack(spacing: 6) {
                 Image(systemName: "chart.bar.xaxis")
                     .foregroundStyle(.tint)
-                Text("TODAY'S PROGRESS")
+                Text(SkinWord.progressTitle.text)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
             }
 
             progressRow(
-                label: "Move",
+                label: SkinWord.progressMove.text,
                 detail: "\(Int(caloriesBurned)) / \(Int(calorieGoal)) kcal",
                 progress: caloriesProgress,
                 tint: Theme.kurenai,
@@ -148,7 +148,7 @@ struct DailyProgressBars: View {
             )
 
             progressRow(
-                label: "Hydration",
+                label: SkinWord.progressHydration.text,
                 detail: "\(Int(hydrationOz)) / \(Int(hydrationTargetMin)) oz",
                 progress: hydrationProgress,
                 tint: Theme.ai,
@@ -156,7 +156,7 @@ struct DailyProgressBars: View {
             )
 
             progressRow(
-                label: "Learning",
+                label: SkinWord.progressLearning.text,
                 detail: "\(learningMinutes) / 30 min",
                 progress: learningProgress,
                 tint: Theme.matcha,

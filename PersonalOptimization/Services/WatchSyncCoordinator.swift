@@ -182,14 +182,22 @@ final class WatchSyncCoordinator {
         SyncHooks.isApplyingRemote = true
         defer { SyncHooks.isApplyingRemote = false }
         let result: WatchSnapshotApplier.Result
+        let skinShown: Bool?
         do {
             let snapshot = try SyncCodec.decode(PhoneSnapshot.self, from: data)
             result = try WatchSnapshotApplier.apply(snapshot, outbox: outbox, context: context, calendar: calendar)
+            skinShown = snapshot.grandLineSkin
         } catch {
             Logger.sync.error("iPhone snapshot not applied: \(error.localizedDescription, privacy: .public)")
             return
         }
         guard result == .applied else { return }
+        #if os(watchOS)
+        // The Watch shows the One Piece skin when the iPhone does.
+        GrandLineSkin.shared.applyFromPhone(skinShown)
+        #else
+        _ = skinShown
+        #endif
         NotificationCenter.default.post(name: .dailyLogsRecomputed, object: nil)
         NotificationCenter.default.post(name: .userStateChanged, object: nil)
         onSnapshotApplied?()

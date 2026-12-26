@@ -11,13 +11,18 @@ import SwiftUI
 /// reads as texture, not decoration. Apply once at the root of a screen.
 struct DojoBackground: View {
     var body: some View {
-        ZStack {
-            Theme.groundGradient.ignoresSafeArea()
-            AsanohaPattern()
-                .stroke(Theme.hairline, lineWidth: 0.6)
-                .opacity(0.5)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
+        if GrandLineSkin.isActive {
+            // One Piece skin: sky and rolling sea in place of the ink ground.
+            SeaBackground()
+        } else {
+            ZStack {
+                Theme.groundGradient.ignoresSafeArea()
+                AsanohaPattern()
+                    .stroke(Theme.hairline, lineWidth: 0.6)
+                    .opacity(0.5)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

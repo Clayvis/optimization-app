@@ -112,6 +112,11 @@ struct TodayView: View {
             // sheet or a card's state survives).
             ScrollView {
                 AdaptiveColumns(spacing: Theme.Space.l, columnSpacing: Theme.Space.l, leadingFraction: 0.52) {
+                    // One Piece skin (owner's install only): bounty, island and Haki first.
+                    if GrandLineSkin.isActive {
+                        GrandLineHubCard(now: now)
+                            .adaptiveColumn(.leading, order: -1)
+                    }
                     // Nutrition targets are the opt-in for meal tracking: once
                     // set, protein and calories left lead the stack.
                     NutritionTodayCard(now: now)
