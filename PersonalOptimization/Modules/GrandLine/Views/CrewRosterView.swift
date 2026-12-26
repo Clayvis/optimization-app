@@ -27,6 +27,8 @@ struct CrewRosterView: View {
                 Text(role.title)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(role.duty)
                     .font(.caption2)
                     .foregroundStyle(Theme.textSecondary)

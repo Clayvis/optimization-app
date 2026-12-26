@@ -88,11 +88,13 @@ struct VoyageMapView: View {
 
     private var caption: String {
         let days = progress.inputs.daysAtSea
+        let atSea = days == 1 ? String(localized: "1 day at sea") : String(localized: "\(days) days at sea")
         guard let next = progress.nextIsland else {
-            return String(localized: "\(days) days at sea. You reached \(progress.currentIsland.name).")
+            return String(localized: "\(atSea). You reached \(progress.currentIsland.name).")
         }
         let left = next.daysNeeded - days
-        return String(localized: "\(days) days at sea, docked at \(progress.currentIsland.name). \(left) more to \(next.name).")
+        let more = left == 1 ? String(localized: "1 more day") : String(localized: "\(left) more days")
+        return String(localized: "\(atSea), docked at \(progress.currentIsland.name). \(more) to \(next.name).")
     }
 }
 

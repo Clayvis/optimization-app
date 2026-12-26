@@ -14,6 +14,8 @@ struct WantedPosterView: View {
             Text("WANTED")
                 .font(.system(size: compact ? 22 : 40, weight: .black, design: .serif))
                 .tracking(compact ? 2 : 4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
             photo
                 .frame(maxWidth: .infinity)
                 .frame(height: compact ? 96 : 190)
