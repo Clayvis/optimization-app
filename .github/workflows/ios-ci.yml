@@ -395,6 +395,22 @@ jobs:
                   print(name)
           PY
 
+      # Small JPEG copies printed into the log as base64, for readers that can
+      # get the job log but not the artifact (the artifact keeps full size).
+      - name: Print One Piece skin screenshots (small copies)
+        if: always()
+        run: |
+          OUT="$RUNNER_TEMP/grand-line-screenshots"
+          test -d "$OUT" || exit 0
+          for f in "$OUT"/*.png; do
+            test -f "$f" || continue
+            small="$RUNNER_TEMP/$(basename "$f" .png).jpg"
+            sips -s format jpeg -s formatOptions 55 --resampleHeight 900 "$f" --out "$small" > /dev/null 2>&1 || continue
+            echo "=== BEGIN SCREENSHOT $(basename "$small") ==="
+            base64 -i "$small" -b 76
+            echo "=== END SCREENSHOT ==="
+          done
+
       - name: Upload One Piece skin screenshots
         if: always()
         uses: actions/upload-artifact@v6

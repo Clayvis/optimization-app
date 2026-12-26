@@ -64,7 +64,16 @@ Achievements, Labs, InBody), `SettingsView.swift`, `AboutView.swift`, `ProtocolG
 
 ## Verified
 
-Nothing compiled locally (Linux, no Xcode). CI is the first build. Results go here.
+Nothing compiled locally (Linux, no Xcode).
+
+- PR run 51934294741 on 490cbc8, all green: Release build of the checked-in project
+  (zero warnings; no GrandLineAssets in the Release products), iPhone 18 Pro (1406 unit
+  tests incl. the 19 in GrandLineSkinTests, 23 UI tests), iPhone Duo (23 UI tests incl.
+  GrandLineSkinUITests, 84 s). The Watch app compiles in both builds.
+- XCTest logs "Invalid frame dimension" once in GrandLineSkinUITests; the existing
+  check_warnings.sh exception for UI tests covers it.
+- The screenshot artifact can't be fetched from the agent's network (blob host blocked);
+  a CI step now prints small JPEG copies into the job log.
 
 ## Known limits
 
