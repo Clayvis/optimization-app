@@ -63,7 +63,8 @@ enum SnapshotBuilder {
             hydrationEntries: drinks,
             workoutEvents: events,
             effortRecords: efforts,
-            completions: completions
+            completions: completions,
+            grandLineSkin: GrandLineSkin.isActive
         )
     }
 

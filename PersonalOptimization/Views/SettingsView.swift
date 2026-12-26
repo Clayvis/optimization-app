@@ -117,6 +117,8 @@ struct SettingsView: View {
             aiSection(profile: profile)
             linksSection(profile: profile)
             mascotSection(profile: profile)
+            // Owner's install only: appears after the About unlock.
+            GrandLineSettingsSection()
             coachingSection(profile: profile)
             trainingSection(profile: profile)
             graceModeSection(profile: profile)

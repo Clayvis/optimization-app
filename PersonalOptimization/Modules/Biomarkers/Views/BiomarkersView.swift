@@ -65,7 +65,7 @@ struct BiomarkersView: View {
                 .padding(.bottom, Theme.Space.xxl)
         }
         .dojoBackground()
-        .navigationTitle("Labs")
+        .navigationTitle(SkinWord.screenLabs.text)
         .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {

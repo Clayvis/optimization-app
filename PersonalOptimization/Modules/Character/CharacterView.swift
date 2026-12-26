@@ -26,13 +26,13 @@ struct CharacterView: View {
                                    size: size, interactionCount: interactionCount)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(service.currentState.displayName)
+            .accessibilityLabel(GrandLineCaptain.displayName(for: service.currentState))
             .accessibilityValue(displayReason)
             .accessibilityHint("Tap to greet your companion")
             .accessibilityIdentifier("mascot.companion")
 
             if showsReason {
-                Text(service.currentState.displayName)
+                Text(GrandLineCaptain.displayName(for: service.currentState))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("mascot.state")
                 Text(displayReason)
@@ -47,8 +47,8 @@ struct CharacterView: View {
 
     private var displayReason: String {
         let reason = service.triggerReason.trimmingCharacters(in: .whitespacesAndNewlines)
-        if reason.isEmpty || reason == "default" { return "One small win at a time. I'm here with you." }
-        if reason == "travel mode" { return "Away from your routine. Your progress stays with you." }
+        if reason.isEmpty || reason == "default" { return SkinWord.companionDefaultReason.text }
+        if reason == "travel mode" { return SkinWord.companionTravelReason.text }
         return reason
     }
 }

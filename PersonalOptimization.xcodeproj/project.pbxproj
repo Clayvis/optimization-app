@@ -734,6 +734,34 @@
 		2DC61788C84BAF046C8492F8 /* AIConsentGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01656BFA87794300FCEE371F /* AIConsentGateTests.swift */; };
 		2259003ED0ADCE44A10942BA /* PrivacyPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388D76E17F314C52B15B7B3A /* PrivacyPolicyTests.swift */; };
 		39DE892B2B99FF32200E5E53 /* BuildConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E7C9764A9D195C10496DDE /* BuildConfig.swift */; };
+		37C06E0516286C1DF36DD7FC /* GrandLineAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C2DD51BDED554E2B32BA0C2 /* GrandLineAssets.swift */; };
+		0B3E4FEC6569C7BACD6E34DC /* GrandLineAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C2DD51BDED554E2B32BA0C2 /* GrandLineAssets.swift */; };
+		B3A2B6AEF4474E0BD9F2ECD2 /* GrandLineCaptain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F098500C390AB4B7D23CBD /* GrandLineCaptain.swift */; };
+		1B2E346090A5670C51E792EF /* GrandLineCaptain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F098500C390AB4B7D23CBD /* GrandLineCaptain.swift */; };
+		719A2CB753A550A7567FDDDF /* GrandLineSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3384120B14CE306999772975 /* GrandLineSkin.swift */; };
+		159F7AEE8906300A2EF3991B /* GrandLineSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3384120B14CE306999772975 /* GrandLineSkin.swift */; };
+		5AE61A0EDDBFF4E75050C3F2 /* SkinWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CF337778BE3362F341C8BEF /* SkinWord.swift */; };
+		F8ABE10AD852466850FDCD75 /* SkinWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CF337778BE3362F341C8BEF /* SkinWord.swift */; };
+		538CF1D08BF566D050DF9555 /* SpriteAnimationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBAAB35D6F216A223510D39C /* SpriteAnimationView.swift */; };
+		A6067EB8D478675181CCEFFB /* SpriteAnimationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBAAB35D6F216A223510D39C /* SpriteAnimationView.swift */; };
+		C7B52739DF691A2F6590BEEC /* SpriteSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F401445E2B27D1717002E9F /* SpriteSlot.swift */; };
+		D9B1ED062F62E75786092891 /* SpriteSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F401445E2B27D1717002E9F /* SpriteSlot.swift */; };
+		1588BB86ECA9B3CE2953D19B /* GrandLineImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B045C878C999B73351074C01 /* GrandLineImporter.swift */; };
+		E5B8B01C71CE50A68AAE8B59 /* GrandLineProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E975B78AD590481FD7617FA /* GrandLineProgress.swift */; };
+		96F059D33CE897B5BFDA5E79 /* GrandLineSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */; };
+		53F2D6E422F9C63E408EC9E8 /* SeaBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211392534D43E00BEE2BED40 /* SeaBackground.swift */; };
+		958A41E1471F278D21D19275 /* SeaPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED296887B04595515260B577 /* SeaPalette.swift */; };
+		4986434CFAE2BE91DE70675A /* CrewRosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57BA680B77357B52C0CDEF06 /* CrewRosterView.swift */; };
+		66A606AA72600267AE1D8466 /* GrandLineClipPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69F034A9DE5AE47FC4C020FF /* GrandLineClipPlayer.swift */; };
+		4A8145B7B2A2EEA81CC5AD91 /* GrandLineHubCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4D573A7AACF7539EFFCEC3 /* GrandLineHubCard.swift */; };
+		66E97C483B7C178B11D9698C /* GrandLineSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80CED9D9D787DD8647D15D73 /* GrandLineSettingsSection.swift */; };
+		DE26395003379BDC12EDFD12 /* GrandLineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0B33E33E95280E81D86D89 /* GrandLineView.swift */; };
+		804F696393EBDCEA8DE84FFE /* HakiTrainingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E8D0C786B14F466A4A2832 /* HakiTrainingView.swift */; };
+		E4B71CA11AA0CB9D020A034C /* VoyageMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0109AA31169A3240D439147 /* VoyageMapView.swift */; };
+		F5581B4FD18C8B07B85ED78D /* WantedPosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1A09C579BE7DEA233192D /* WantedPosterView.swift */; };
+		3A49BA2D36E40B9EC8C7C500 /* GrandLineAssets in Resources */ = {isa = PBXBuildFile; fileRef = AAE5BFAE7508891D90171DA7 /* GrandLineAssets */; };
+		6BE1F6F43AB4326627042212 /* GrandLineSkinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB8956BE4B3DBF1C871251B /* GrandLineSkinTests.swift */; };
+		621E508C34D2E6C2A684778B /* GrandLineSkinUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DBA81C49529B2554F53E8D4 /* GrandLineSkinUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1308,6 +1336,28 @@
 		CCE477F0F34838711850EC9B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		01656BFA87794300FCEE371F /* AIConsentGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentGateTests.swift; sourceTree = "<group>"; };
 		388D76E17F314C52B15B7B3A /* PrivacyPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyPolicyTests.swift; sourceTree = "<group>"; };
+		3C2DD51BDED554E2B32BA0C2 /* GrandLineAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineAssets.swift; sourceTree = "<group>"; };
+		88F098500C390AB4B7D23CBD /* GrandLineCaptain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineCaptain.swift; sourceTree = "<group>"; };
+		3384120B14CE306999772975 /* GrandLineSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSkin.swift; sourceTree = "<group>"; };
+		5CF337778BE3362F341C8BEF /* SkinWord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinWord.swift; sourceTree = "<group>"; };
+		DBAAB35D6F216A223510D39C /* SpriteAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpriteAnimationView.swift; sourceTree = "<group>"; };
+		2F401445E2B27D1717002E9F /* SpriteSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpriteSlot.swift; sourceTree = "<group>"; };
+		B045C878C999B73351074C01 /* GrandLineImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineImporter.swift; sourceTree = "<group>"; };
+		4E975B78AD590481FD7617FA /* GrandLineProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineProgress.swift; sourceTree = "<group>"; };
+		21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSnapshot.swift; sourceTree = "<group>"; };
+		211392534D43E00BEE2BED40 /* SeaBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeaBackground.swift; sourceTree = "<group>"; };
+		ED296887B04595515260B577 /* SeaPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeaPalette.swift; sourceTree = "<group>"; };
+		57BA680B77357B52C0CDEF06 /* CrewRosterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewRosterView.swift; sourceTree = "<group>"; };
+		69F034A9DE5AE47FC4C020FF /* GrandLineClipPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineClipPlayer.swift; sourceTree = "<group>"; };
+		5D4D573A7AACF7539EFFCEC3 /* GrandLineHubCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineHubCard.swift; sourceTree = "<group>"; };
+		80CED9D9D787DD8647D15D73 /* GrandLineSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSettingsSection.swift; sourceTree = "<group>"; };
+		1E0B33E33E95280E81D86D89 /* GrandLineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineView.swift; sourceTree = "<group>"; };
+		09E8D0C786B14F466A4A2832 /* HakiTrainingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HakiTrainingView.swift; sourceTree = "<group>"; };
+		A0109AA31169A3240D439147 /* VoyageMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoyageMapView.swift; sourceTree = "<group>"; };
+		C0A1A09C579BE7DEA233192D /* WantedPosterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WantedPosterView.swift; sourceTree = "<group>"; };
+		AAE5BFAE7508891D90171DA7 /* GrandLineAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = GrandLineAssets; sourceTree = "<group>"; };
+		5EB8956BE4B3DBF1C871251B /* GrandLineSkinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSkinTests.swift; sourceTree = "<group>"; };
+		8DBA81C49529B2554F53E8D4 /* GrandLineSkinUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSkinUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -1385,6 +1435,7 @@
 			children = (
 				642D3287B9E22DD33B9C4006 /* PersonalOptimizationSmokeTests.swift */,
 				3BD92F891AA344294AD478AD /* ScreenWalkTests.swift */,
+				8DBA81C49529B2554F53E8D4 /* GrandLineSkinUITests.swift */,
 			);
 			path = PersonalOptimizationUITests;
 			sourceTree = "<group>";
@@ -1542,6 +1593,7 @@
 				7EED45B57CCAB5F73CE1FB3E /* WorkoutLiveActivityControllerTests.swift */,
 				D1303FB1D59EFCC3189A4E26 /* WorkoutMetricsTests.swift */,
 				81D9B1BCC5668AE94CF38953 /* SessionElapsedTests.swift */,
+				5EB8956BE4B3DBF1C871251B /* GrandLineSkinTests.swift */,
 			);
 			path = Modules;
 			sourceTree = "<group>";
@@ -1671,6 +1723,7 @@
 				CE72D23122106E4417D7BBCC /* SharedNutrition */,
 				C527C200760387C835A618A1 /* SharedSchedule */,
 				177FE01CC3ACE87BB1E6703D /* SharedTraining */,
+				D428637E4375AD366975D0FA /* GrandLine */,
 			);
 			path = Modules;
 			sourceTree = "<group>";
@@ -1708,6 +1761,7 @@
 				D1B2C04F97651585073980FF /* PersonalOptimization.entitlements */,
 				0C555C5B5591BB50DFF12CF3 /* PersonalOptimizationApp.swift */,
 				F8AB7BC817F9F230AE992431 /* PrivacyInfo.xcprivacy */,
+				AAE5BFAE7508891D90171DA7 /* GrandLineAssets */,
 			);
 			path = PersonalOptimization;
 			sourceTree = "<group>";
@@ -2302,6 +2356,48 @@
 			path = Learning;
 			sourceTree = "<group>";
 		};
+		D428637E4375AD366975D0FA /* GrandLine */ = {
+			isa = PBXGroup;
+			children = (
+				622308F71313EE509C7CE4B2 /* Shared */,
+				F1102A53D6CE79FC7C530767 /* Views */,
+				B045C878C999B73351074C01 /* GrandLineImporter.swift */,
+				4E975B78AD590481FD7617FA /* GrandLineProgress.swift */,
+				21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */,
+				211392534D43E00BEE2BED40 /* SeaBackground.swift */,
+				ED296887B04595515260B577 /* SeaPalette.swift */,
+			);
+			path = GrandLine;
+			sourceTree = "<group>";
+		};
+		622308F71313EE509C7CE4B2 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				3C2DD51BDED554E2B32BA0C2 /* GrandLineAssets.swift */,
+				88F098500C390AB4B7D23CBD /* GrandLineCaptain.swift */,
+				3384120B14CE306999772975 /* GrandLineSkin.swift */,
+				5CF337778BE3362F341C8BEF /* SkinWord.swift */,
+				DBAAB35D6F216A223510D39C /* SpriteAnimationView.swift */,
+				2F401445E2B27D1717002E9F /* SpriteSlot.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		F1102A53D6CE79FC7C530767 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				57BA680B77357B52C0CDEF06 /* CrewRosterView.swift */,
+				69F034A9DE5AE47FC4C020FF /* GrandLineClipPlayer.swift */,
+				5D4D573A7AACF7539EFFCEC3 /* GrandLineHubCard.swift */,
+				80CED9D9D787DD8647D15D73 /* GrandLineSettingsSection.swift */,
+				1E0B33E33E95280E81D86D89 /* GrandLineView.swift */,
+				09E8D0C786B14F466A4A2832 /* HakiTrainingView.swift */,
+				A0109AA31169A3240D439147 /* VoyageMapView.swift */,
+				C0A1A09C579BE7DEA233192D /* WantedPosterView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -2497,6 +2593,7 @@
 				E484B18016F87E8A19F9B470 /* schedule_fasting_focused.json in Resources */,
 				BEEC7FFC6F25C14B520857F4 /* schedule_gym_focused.json in Resources */,
 				1B97C7BA4610C79732912E58 /* schedule_language_focused.json in Resources */,
+				3A49BA2D36E40B9EC8C7C500 /* GrandLineAssets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2657,6 +2754,7 @@
 				3789DE6F24A128CD9DB92FC6 /* WorkoutMetricsTests.swift in Sources */,
 				2DE6A9D348A72F9B38CF84CC /* SessionElapsedTests.swift in Sources */,
 				BEEB9AEDE683CE5B75387D8B /* WorkoutPresenceServiceTests.swift in Sources */,
+				6BE1F6F43AB4326627042212 /* GrandLineSkinTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2666,6 +2764,7 @@
 			files = (
 				BF60A6F09A34735508937456 /* PersonalOptimizationSmokeTests.swift in Sources */,
 				3ED95CB256E6E27CAF006A3C /* ScreenWalkTests.swift in Sources */,
+				621E508C34D2E6C2A684778B /* GrandLineSkinUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2984,6 +3083,25 @@
 				DEB4A332B297FA7EB8F15202 /* WorkoutPresenceService.swift in Sources */,
 				811933A354DCC252D1A67F8E /* WorkoutStatsViews.swift in Sources */,
 				D8630575328A274C5ADDE092 /* WorkoutSyncPayload.swift in Sources */,
+				37C06E0516286C1DF36DD7FC /* GrandLineAssets.swift in Sources */,
+				B3A2B6AEF4474E0BD9F2ECD2 /* GrandLineCaptain.swift in Sources */,
+				719A2CB753A550A7567FDDDF /* GrandLineSkin.swift in Sources */,
+				5AE61A0EDDBFF4E75050C3F2 /* SkinWord.swift in Sources */,
+				538CF1D08BF566D050DF9555 /* SpriteAnimationView.swift in Sources */,
+				C7B52739DF691A2F6590BEEC /* SpriteSlot.swift in Sources */,
+				1588BB86ECA9B3CE2953D19B /* GrandLineImporter.swift in Sources */,
+				E5B8B01C71CE50A68AAE8B59 /* GrandLineProgress.swift in Sources */,
+				96F059D33CE897B5BFDA5E79 /* GrandLineSnapshot.swift in Sources */,
+				53F2D6E422F9C63E408EC9E8 /* SeaBackground.swift in Sources */,
+				958A41E1471F278D21D19275 /* SeaPalette.swift in Sources */,
+				4986434CFAE2BE91DE70675A /* CrewRosterView.swift in Sources */,
+				66A606AA72600267AE1D8466 /* GrandLineClipPlayer.swift in Sources */,
+				4A8145B7B2A2EEA81CC5AD91 /* GrandLineHubCard.swift in Sources */,
+				66E97C483B7C178B11D9698C /* GrandLineSettingsSection.swift in Sources */,
+				DE26395003379BDC12EDFD12 /* GrandLineView.swift in Sources */,
+				804F696393EBDCEA8DE84FFE /* HakiTrainingView.swift in Sources */,
+				E4B71CA11AA0CB9D020A034C /* VoyageMapView.swift in Sources */,
+				F5581B4FD18C8B07B85ED78D /* WantedPosterView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3265,6 +3383,12 @@
 				6EC342BFB167D0BE05F79464 /* WorkoutPlan.swift in Sources */,
 				A0386605F8210E765541B419 /* WorkoutPlanSummary.swift in Sources */,
 				26F977AC0C9C3E5AA744E678 /* WorkoutSyncPayload.swift in Sources */,
+				0B3E4FEC6569C7BACD6E34DC /* GrandLineAssets.swift in Sources */,
+				1B2E346090A5670C51E792EF /* GrandLineCaptain.swift in Sources */,
+				159F7AEE8906300A2EF3991B /* GrandLineSkin.swift in Sources */,
+				F8ABE10AD852466850FDCD75 /* SkinWord.swift in Sources */,
+				A6067EB8D478675181CCEFFB /* SpriteAnimationView.swift in Sources */,
+				D9B1ED062F62E75786092891 /* SpriteSlot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3637,7 +3761,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_PREVIEWS = YES;
-				EXCLUDED_SOURCE_FILE_NAMES = anthropic_key.txt;
+				EXCLUDED_SOURCE_FILE_NAMES = "anthropic_key.txt GrandLineAssets";
 				INFOPLIST_FILE = PersonalOptimization/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (

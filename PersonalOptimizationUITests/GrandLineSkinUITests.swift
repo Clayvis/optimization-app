@@ -1,0 +1,143 @@
+import XCTest
+
+/// The One Piece skin end to end: launched with the skin on, it shows on the
+/// tabs, Today, the Ship hub and its own Grand Line screen; the Settings
+/// switch turns it off and the standard tabs come back. Attaches screenshots
+/// of each screen (CI uploads them as the grand-line-screenshots artifact).
+/// Nothing is logged, saved or deleted.
+@MainActor
+final class GrandLineSkinUITests: XCTestCase {
+
+    func test_skinShowsThroughoutAndTurnsOff() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-grand-line", "--ui-testing-mascot",
+                               "--ui-testing-seeded-schedule"]
+        app.launch()
+
+        // Voyage (Today) with the Grand Line card.
+        XCTAssertTrue(waitForTab("Voyage", symbol: "map.fill", in: app, timeout: 20),
+                      "The skin renames Today. Screen now:\n\(app.debugDescription)")
+        let card = app.descendants(matching: .any).matching(identifier: "grandLine.card").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "Today leads with the Grand Line card")
+        snapshot("01-voyage-today", app)
+
+        tapTab("Haki", symbol: "figure.martial.arts", in: app)
+        XCTAssertTrue(app.navigationBars["Haki Training"].waitForExistence(timeout: 15), "Train is Haki Training")
+        snapshot("02-haki-training", app)
+
+        tapTab("Rations", symbol: "hourglass", in: app)
+        XCTAssertTrue(app.navigationBars["Rations"].waitForExistence(timeout: 15), "Fasting is Rations")
+        snapshot("03-rations", app)
+
+        tapTab("Ship", symbol: "sailboat.fill", in: app)
+        let ship = app.navigationBars["The Ship"]
+        XCTAssertTrue(ship.waitForExistence(timeout: 15), "The Dojo is The Ship")
+        snapshot("04-ship", app)
+
+        // The Grand Line screen from the hub's card.
+        let hubCard = app.descendants(matching: .any).matching(identifier: "grandLine.card").firstMatch
+        _ = hubCard.waitForExistence(timeout: 5)
+        for _ in 0..<4 where !hubCard.isHittableOnScreen(in: app) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(hubCard), "The Ship shows the Grand Line card")
+        hubCard.tap()
+        XCTAssertTrue(app.navigationBars["Grand Line"].waitForExistence(timeout: 15),
+                      "The Grand Line screen opens. Screen now:\n\(app.debugDescription)")
+        XCTAssertTrue(app.descendants(matching: .any)["grandLine.haki.armament"].waitForExistence(timeout: 5))
+        snapshot("05-grand-line-poster", app)
+        let crew = app.descendants(matching: .any)["grandLine.crew.swordsman"]
+        for _ in 0..<6 where !crew.exists || !crew.isHittableOnScreen(in: app) { app.swipeUp() }
+        XCTAssertTrue(crew.exists, "The crew shows")
+        snapshot("06-grand-line-voyage-crew", app)
+        goBack(to: ship, in: app)
+
+        // Settings: the switch is there on this (unlocked) launch; turning it off restores the app.
+        let settingsTile = app.buttons["dojo.tile.settings"]
+        for _ in 0..<6 where !settingsTile.isHittableOnScreen(in: app) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(settingsTile), "The Captain's Quarters tile shows")
+        settingsTile.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 15), "Settings opens")
+        let toggle = app.switches["settings.grandLine.toggle"]
+        for _ in 0..<14 where !toggle.isHittableOnScreen(in: app) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(toggle), "Settings shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
+        snapshot("07-settings-switch", app)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+
+        XCTAssertTrue(waitForTab("Today", symbol: "sun.max.fill", in: app, timeout: 20),
+                      "The standard Today tab is back. Screen now:\n\(app.debugDescription)")
+        XCTAssertTrue(waitForTab("Dojo", symbol: nil, in: app, timeout: 5), "The standard Dojo tab is back")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Voyage")).firstMatch.exists)
+        snapshot("08-skin-off", app)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    // MARK: - Helpers
+
+    private func snapshot(_ name: String, _ app: XCUIApplication) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "grand-line-\(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// A tab button by its label, preferring the one that carries its symbol
+    /// (regular width draws the tabs as top buttons with the symbol as id).
+    private func tab(_ name: String, symbol: String?, in app: XCUIApplication) -> XCUIElement {
+        let named = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        guard let symbol else { return named.firstMatch }
+        let own = named.matching(identifier: symbol).firstMatch
+        if own.exists { return own }
+        let withImage = named.containing(.image, identifier: symbol).firstMatch
+        return withImage.exists ? withImage : named.firstMatch
+    }
+
+    private func waitForTab(_ name: String, symbol: String?, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if tab(name, symbol: symbol, in: app).exists { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        return false
+    }
+
+    private func tapTab(_ name: String, symbol: String?, in app: XCUIApplication) {
+        XCTAssertTrue(waitForTab(name, symbol: symbol, in: app, timeout: 20),
+                      "The \(name) tab is showing. Screen now:\n\(app.debugDescription)")
+        let button = tab(name, symbol: symbol, in: app)
+        XCTAssertTrue(waitUntilHittable(button, timeout: 20), "The \(name) tab can take a tap")
+        button.tap()
+    }
+
+    private func goBack(to parent: XCUIElement, in app: XCUIApplication) {
+        let inBar = app.navigationBars.buttons["BackButton"]
+        let back = inBar.exists ? inBar : app.buttons["BackButton"].firstMatch
+        XCTAssertTrue(waitUntilHittable(back), "A back button is showing. Screen now:\n\(app.debugDescription)")
+        back.tap()
+        if !parent.waitForExistence(timeout: 8), back.isHittableOnScreen(in: app) { back.tap() }
+        XCTAssertTrue(parent.waitForExistence(timeout: 10), "Back returns. Screen now:\n\(app.debugDescription)")
+    }
+
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        guard element.waitForExistence(timeout: timeout) else { return false }
+        let app = XCUIApplication()
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.isHittableOnScreen(in: app) { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        return false
+    }
+}
+
+private extension XCUIElement {
+    /// `isHittable` asked only once the element has a real, on-screen frame,
+    /// since a lazy row with no frame records a failure instead of false.
+    func isHittableOnScreen(in app: XCUIApplication) -> Bool {
+        guard exists else { return false }
+        let frame = self.frame
+        guard frame.width > 0, frame.height > 0, frame.minX.isFinite, frame.minY.isFinite else { return false }
+        let screen = app.windows.firstMatch.frame
+        guard screen.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+        return isHittable
+    }
+}

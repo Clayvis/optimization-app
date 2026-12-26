@@ -108,7 +108,7 @@ private struct HydrationDayView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Hydration")
+                .navigationTitle(SkinWord.screenHydration.text)
                 .scrollContentBackground(.hidden)
                 .background(DojoBackground())
         }

@@ -10,6 +10,8 @@ struct PersonalOptimizationWatchApp: App {
     let persistenceMode: PersistenceMode
 
     init() {
+        // The One Piece skin as last mirrored from the iPhone.
+        _ = GrandLineSkin.shared
         // Open the shared App Group store behind the same non-destructive
         // recovery ladder the phone uses. Replaces the previous `fatalError`:
         // the watch launches independently and can hit a mid-migration or

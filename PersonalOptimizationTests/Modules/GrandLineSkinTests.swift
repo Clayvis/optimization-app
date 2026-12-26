@@ -1,0 +1,300 @@
+import XCTest
+import SwiftData
+@testable import PersonalOptimization
+
+/// The One Piece skin: its hidden switch, the wording map, the bounty and
+/// Haki math, the sprite folder and the importer.
+@MainActor
+final class GrandLineSkinTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private var tempRoot: URL!
+
+    override func setUp() async throws {
+        suiteName = "GrandLineSkinTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: tempRoot) // MARK: try? justified - temp cleanup only.
+    }
+
+    // MARK: - Switch
+
+    func test_skin_startsLockedAndOff() {
+        let skin = GrandLineSkin(defaults: defaults)
+        XCTAssertFalse(skin.isUnlocked)
+        XCTAssertFalse(skin.isEnabled)
+        XCTAssertFalse(skin.isActive)
+    }
+
+    func test_skin_cannotTurnOnUntilUnlocked() {
+        let skin = GrandLineSkin(defaults: defaults)
+        skin.setEnabled(true)
+        XCTAssertFalse(skin.isActive, "The switch does nothing on an install that never unlocked it")
+        skin.setUnlocked(true)
+        skin.setEnabled(true)
+        XCTAssertTrue(skin.isActive)
+    }
+
+    func test_skin_persistsAndLockingTurnsItOff() {
+        let skin = GrandLineSkin(defaults: defaults)
+        skin.setUnlocked(true)
+        skin.setEnabled(true)
+        XCTAssertTrue(GrandLineSkin(defaults: defaults).isActive, "A new launch keeps the skin on")
+        skin.setUnlocked(false)
+        let relaunched = GrandLineSkin(defaults: defaults)
+        XCTAssertFalse(relaunched.isUnlocked)
+        XCTAssertFalse(relaunched.isEnabled, "Hiding the switch also turns the skin off")
+    }
+
+    func test_skin_testInstancesNeverChangeTheAppWideFlag() {
+        let skin = GrandLineSkin(defaults: defaults)
+        skin.setUnlocked(true)
+        skin.setEnabled(true)
+        XCTAssertFalse(GrandLineSkin.isActive, "Unit tests run with the standard look")
+        XCTAssertFalse(GrandLineSkin.shared.isActive)
+    }
+
+    func test_skin_watchMirrorsThePhone() {
+        let skin = GrandLineSkin(defaults: defaults)
+        skin.applyFromPhone(nil)
+        XCTAssertFalse(skin.isActive, "An older iPhone build that sends nothing changes nothing")
+        skin.applyFromPhone(true)
+        XCTAssertTrue(skin.isActive)
+        skin.applyFromPhone(false)
+        XCTAssertFalse(skin.isActive)
+    }
+
+    func test_snapshot_decodesWithoutTheSkinField() throws {
+        // A snapshot from a build before the skin has no grandLineSkin key.
+        let epoch = UUID()
+        let snapshot = PhoneSnapshot(epoch: epoch, generation: 1, generatedAt: Date(timeIntervalSince1970: 0),
+                                     ackedWatchSeq: [:], dayWindowStart: Date(timeIntervalSince1970: 0),
+                                     hydrationWindowStart: Date(timeIntervalSince1970: 0), profile: nil,
+                                     scheduleBlocks: [], customTemplates: [], streakCounters: [],
+                                     learningStreaks: [], prescribedWorkouts: [], dailyLogs: [],
+                                     hydrationEntries: [], workoutEvents: [], effortRecords: [], completions: [])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any])
+        json.removeValue(forKey: "grandLineSkin")
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(PhoneSnapshot.self, from: data)
+        XCTAssertNil(decoded.grandLineSkin)
+        XCTAssertEqual(decoded.epoch, epoch)
+    }
+
+    // MARK: - Wording
+
+    /// The standard column must equal the app's wording before the skin, so
+    /// turning the skin off restores it word for word.
+    func test_wording_standardMatchesTheOriginalApp() {
+        let original: [SkinWord: String] = [
+            .tabToday: "Today", .tabFast: "Fast", .tabWater: "Water", .tabTrain: "Train", .tabHub: "Dojo",
+            .hubTitle: "The Dojo", .hubTagline: "Sharpen the whole system", .hubSectionTitle: "Practice halls",
+            .tileLearning: "Learning", .tileLearningSubtitle: "Language, guitar, music",
+            .tileBody: "InBody Coach", .tileBodySubtitle: "Muscle, hydration, training focus",
+            .tileNutrition: "Nutrition", .tileNutritionSubtitle: "Meals, macros, targets",
+            .tileJourney: "Journey", .tileJourneySubtitle: "Trends, streaks, progress",
+            .tileBiomarkers: "Biomarkers", .tileBiomarkersSubtitle: "Labs and health signals",
+            .tileAchievements: "Achievements", .tileAchievementsSubtitle: "Earned wins and milestones",
+            .tileSettings: "Settings", .tileSettingsSubtitle: "Profile, body, devices",
+            .todayProtocol: "Today's Protocol", .oneMoreToClose: "One more to close:",
+            .protocolStreakCaption: "day protocol streak", .protectToday: "Protect today",
+            .progressTitle: "TODAY'S PROGRESS", .progressMove: "Move", .progressHydration: "Hydration",
+            .progressLearning: "Learning",
+            .screenFasting: "Fasting", .screenHydration: "Hydration", .screenTraining: "Training",
+            .screenLearning: "Learning", .screenJourney: "Journey", .screenAchievements: "Achievements",
+            .screenLabs: "Labs", .screenBody: "InBody Coach",
+            .companionDefaultReason: "One small win at a time. I'm here with you.",
+            .companionTravelReason: "Away from your routine. Your progress stays with you.",
+            .watchGoalsToday: "goals today"
+        ]
+        XCTAssertEqual(Set(original.keys), Set(SkinWord.allCases), "Every word has its original listed here")
+        for word in SkinWord.allCases {
+            XCTAssertEqual(word.standard, original[word], "\(word)")
+            XCTAssertEqual(word.text, word.standard, "With the skin off, \(word) shows the standard text")
+            XCTAssertFalse(word.pirate.isEmpty, "\(word) has One Piece wording")
+        }
+    }
+
+    func test_captain_hasASlotAndNameForEveryState() {
+        for state in CharacterState.allCases {
+            XCTAssertTrue(SpriteSlot.captainSlots.contains(GrandLineCaptain.slot(for: state)), "\(state)")
+            XCTAssertFalse(GrandLineCaptain.name(for: state).isEmpty)
+            XCTAssertEqual(GrandLineCaptain.displayName(for: state), state.displayName,
+                           "With the skin off the companion keeps its standard names")
+        }
+    }
+
+    func test_theme_keepsDojoColorsWhileTheSkinIsOff() {
+        XCTAssertEqual(Theme.skin(.red, .blue), .red, "Theme hands out the dojo color while the skin is off")
+    }
+
+    // MARK: - Bounty, Haki, voyage
+
+    func test_progress_emptyHistoryStartsAtDawnIsland() {
+        let progress = GrandLineProgress(inputs: GrandLineInputs())
+        XCTAssertEqual(progress.bounty, 0)
+        XCTAssertEqual(progress.currentIsland.name, "Dawn Island")
+        XCTAssertEqual(progress.nextIsland?.name, "Shells Town")
+        XCTAssertEqual(progress.rank, "Cabin Boy")
+        XCTAssertNil(progress.devilFruit)
+        for level in progress.allHaki {
+            XCTAssertEqual(level.level, 1)
+            XCTAssertEqual(level.progressToNext, 0)
+        }
+    }
+
+    func test_progress_bountyAddsUpEverySource() {
+        let inputs = GrandLineInputs(daysAtSea: 10, currentStreak: 3, longestStreak: 4, workoutsCompleted: 6,
+                                     learningMinutes: 150, fastsCompleted: 2, achievementsEarned: 1)
+        let progress = GrandLineProgress(inputs: inputs)
+        // 10 days 10M + 6 workouts 15M + 2 learning hours 2M + 2 fasts 3M + 1 achievement 10M + streak 4 x 5M.
+        XCTAssertEqual(progress.bounty, 60_000_000)
+        XCTAssertEqual(progress.rank, "Pirate Captain")
+        XCTAssertEqual(GrandLineProgress.formatBounty(60_000_000).first, "\u{0E3F}")
+    }
+
+    func test_progress_hakiLevelsFollowThresholds() {
+        var inputs = GrandLineInputs(workoutsCompleted: 5)
+        var armament = GrandLineProgress(inputs: inputs).haki(.armament)
+        XCTAssertEqual(armament.level, 2)
+        XCTAssertEqual(armament.toNext, 10)
+        XCTAssertEqual(armament.progressToNext, 0, accuracy: 0.0001)
+
+        inputs.workoutsCompleted = 10
+        armament = GrandLineProgress(inputs: inputs).haki(.armament)
+        XCTAssertEqual(armament.progressToNext, 0.5, accuracy: 0.0001)
+
+        inputs.workoutsCompleted = 999
+        armament = GrandLineProgress(inputs: inputs).haki(.armament)
+        XCTAssertEqual(armament.level, 10)
+        XCTAssertEqual(armament.toNext, 0)
+        XCTAssertEqual(armament.tier, "Grandmaster")
+
+        let conqueror = GrandLineProgress(inputs: GrandLineInputs(longestStreak: 150)).haki(.conqueror)
+        XCTAssertEqual(conqueror.level, 10)
+        XCTAssertEqual(conqueror.tier, "Emperor")
+    }
+
+    func test_progress_voyageAdvancesByDaysAtSea() {
+        let islands = GrandLineProgress.islands
+        XCTAssertEqual(islands.first?.daysNeeded, 0)
+        for (a, b) in zip(islands, islands.dropFirst()) {
+            XCTAssertLessThan(a.daysNeeded, b.daysNeeded, "\(b.name) comes after \(a.name)")
+        }
+        let progress = GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 16))
+        XCTAssertEqual(progress.currentIsland.name, "Reverse Mountain")
+        XCTAssertEqual(progress.legProgress, 0.5, accuracy: 0.0001)
+        let end = GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 400))
+        XCTAssertEqual(end.currentIsland.name, "Laugh Tale")
+        XCTAssertNil(end.nextIsland)
+        XCTAssertEqual(end.legProgress, 1)
+    }
+
+    func test_progress_devilFruitFollowsTheStrongestHaki() {
+        let scholar = GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 40, learningMinutes: 60 * 60,
+                                                                achievementsEarned: 3))
+        XCTAssertGreaterThanOrEqual(scholar.bounty, GrandLineProgress.devilFruitBounty)
+        XCTAssertEqual(scholar.devilFruit?.name, "Chishiki Chishiki no Mi")
+    }
+
+    // MARK: - History reading
+
+    func test_snapshot_readsDaysWorkoutsFastsAndLearning() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let day1 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 1)))
+        let day2 = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: day1))
+        let day3 = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: day1))
+
+        let watered = DailyLog(date: day1, calendar: calendar)
+        watered.waterOz = 40
+        watered.japaneseMinutes = 90
+        context.insert(watered)
+        let fasted = DailyLog(date: day2, calendar: calendar)
+        fasted.fastEnd = day2
+        context.insert(fasted)
+        context.insert(DailyLog(date: day3, calendar: calendar)) // nothing logged
+        context.insert(WorkoutEvent(date: day3, completed: true, source: .lift))
+        context.insert(WorkoutEvent(date: day3, completed: false, source: .lift))
+        let streak = StreakCounter(domain: .protocolAdherence)
+        streak.currentStreak = 2
+        streak.longestStreak = 5
+        context.insert(streak)
+        try context.save()
+
+        let inputs = GrandLineSnapshot.inputs(modelContext: context, calendar: calendar)
+        XCTAssertEqual(inputs.daysAtSea, 3, "Water day, fast day and the workout day")
+        XCTAssertEqual(inputs.workoutsCompleted, 1)
+        XCTAssertEqual(inputs.fastsCompleted, 1)
+        XCTAssertEqual(inputs.learningMinutes, 90)
+        XCTAssertEqual(inputs.longestStreak, 5)
+        XCTAssertEqual(inputs.currentStreak, 2)
+    }
+
+    // MARK: - Sprite folder
+
+    private func touch(_ relative: String, in root: URL) throws {
+        let url = root.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+    }
+
+    func test_assets_playFramesInOrderAndStopAtTheFirstGap() throws {
+        try touch("Sprites/captain_idle_01.png", in: tempRoot)
+        try touch("Sprites/captain_idle_02.png", in: tempRoot)
+        try touch("Sprites/captain_idle_04.png", in: tempRoot)
+        let assets = GrandLineAssets(roots: [tempRoot], animates: false)
+        XCTAssertEqual(assets.frameFileNames(for: .captainIdle), ["captain_idle_01.png", "captain_idle_02.png"])
+        XCTAssertTrue(assets.frameFileNames(for: .captainRest).isEmpty)
+    }
+
+    func test_assets_acceptASingleStillAndPreferTheFirstRoot() throws {
+        let imported = tempRoot.appendingPathComponent("imported")
+        let bundled = tempRoot.appendingPathComponent("bundled")
+        try touch("Sprites/devilfruit_glow.png", in: bundled)
+        try touch("Media/intro.mov", in: bundled)
+        try touch("Media/intro.mp4", in: imported)
+        let assets = GrandLineAssets(roots: [imported, bundled], animates: false)
+        XCTAssertEqual(assets.frameFileNames(for: .devilFruit), ["devilfruit_glow.png"])
+        XCTAssertEqual(assets.mediaURL(.intro)?.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent,
+                       "imported", "An imported clip wins over the bundled one")
+        XCTAssertNil(assets.mediaURL(.victory))
+    }
+
+    func test_bundledFolder_hasAPlaceholderInEverySlot() {
+        let assets = GrandLineAssets(roots: [GrandLineAssets.bundledRoot].compactMap { $0 }, animates: false)
+        for slot in SpriteSlot.all {
+            XCTAssertEqual(assets.frameFileNames(for: slot).count, slot.expectedFrames,
+                           "\(slot.baseName) ships its placeholder frames in Debug builds")
+        }
+    }
+
+    func test_importer_sortsSpritesAndMedia() throws {
+        let source = tempRoot.appendingPathComponent("FromFiles")
+        try touch("captain_idle_01.png", in: source)
+        try touch("crew/crew_cook_idle_01.png", in: source)
+        try touch("Media/my_clip.mp4", in: source)
+        try touch("poster_photo.jpg", in: source)
+        try touch("notes.txt", in: source)
+        try touch("victory.gif", in: source)
+        let root = tempRoot.appendingPathComponent("Imported")
+
+        let summary = try GrandLineImporter.importFolder(source, into: root)
+        XCTAssertEqual(summary, GrandLineImporter.Summary(sprites: 2, media: 2))
+        let fm = FileManager.default
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Sprites/crew_cook_idle_01.png").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Media/poster_photo.jpg").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Media/my_clip.mp4").path))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Sprites/notes.txt").path))
+
+        try GrandLineImporter.removeImported(at: root)
+        XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+}
