@@ -2,9 +2,11 @@
 
 Project context. Claude Code reads this every session before responding. Treat as authoritative.
 
+**Agents: read `AGENTS.md` first.** It is the current map of the code, CI, test quirks, owner decisions and open work. The rules below stand; sections it marks as stale (bootstrap, milestone loop, planned file layout) are history.
+
 ## Project
 
-Native iOS 18+ and watchOS 11+ app for daily protocol tracking. Single user (Clay, 31, Okinawa JST). Zero servers, zero accounts, ZERO third-party Swift packages.
+Native iOS 18+ and watchOS 11+ app for daily protocol tracking. Built for Clay (31, Okinawa JST); since 2026-12-18 any user can set it up and tailor it. Zero servers, zero accounts, ZERO third-party Swift packages.
 
 ## Required task handoffs
 
@@ -199,6 +201,8 @@ optimization-app/
 
 ## Bundle ID Configuration
 
+Resolved prefix: `com.rawlins` (see `project.yml` and `AGENTS.md`).
+
 - iOS bundle ID: `com.<YOUR-TEAM>.PersonalOptimization`
 - Watch bundle ID: `com.<YOUR-TEAM>.PersonalOptimization.watchkitapp`
 - Widget extension: `com.<YOUR-TEAM>.PersonalOptimization.widgets`
@@ -220,8 +224,8 @@ The agent prompts user for `<YOUR-TEAM>` value at bootstrap and replaces all occ
 - No force unwraps in production code. `// swiftlint:disable force_unwrapping` permitted only in tests and `#Preview`.
 - Localization: en-US baseline. All user-facing strings in `Localizable.xcstrings` from day one. Use `String(localized:)`.
 - Accessibility: `.accessibilityLabel()` on every custom control. `@ScaledMetric` for sizing. `@Environment(\.accessibilityReduceMotion)` for animations.
-- Date math: always use `Calendar.current` with explicit timezone, never raw `Date` arithmetic.
-- All times stored as UTC, converted to user timezone (`UserProfile.timezone`) only at display.
+- Date math: always use `UserCalendar.current(modelContext:)` (Gregorian, device timezone), never `Calendar.current` and never raw `Date` arithmetic.
+- All times stored as UTC, converted to the device timezone (through `UserCalendar`) only at display.
 
 ## Bootstrap Sequence (every session)
 
