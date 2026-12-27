@@ -35,21 +35,18 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
     /// Saving time anchors over a seeded week asks whether to re-apply it.
     /// "Save anchors only" is a real choice, not the dialog's cancel button,
     /// which a popover presentation (unfolded iPhone Duo, newer iPhones) hides.
-    /// Settings > Data > Reset erases the profile and returns to setup. The
-    /// erase button stays disabled until RESET is typed.
+    /// Settings > Data and about > Reset erases the profile and returns to
+    /// setup. The erase button stays disabled until RESET is typed.
     func test_resetAppReturnsToSetup() {
         continueAfterFailure = false
         let app = launchApp()
         XCTAssertTrue(waitForTab("Dojo", in: app, timeout: 15))
         tapTab("Dojo", in: app)
-        let settings = app.buttons["dojo.tile.settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 15))
-        for _ in 0..<5 where !canTap(settings, in: app) { app.swipeUp() }
-        settings.tap()
+        openSettingsGroup("settings.group.data", titled: "Data and about", in: app)
         let reset = app.buttons["settings.reset"]
         _ = reset.waitForExistence(timeout: 10)
         for _ in 0..<10 where !canTap(reset, in: app) { app.swipeUp() }
-        XCTAssertTrue(waitUntilHittable(reset), "Reset is in Settings > Data")
+        XCTAssertTrue(waitUntilHittable(reset), "Reset is in Settings > Data and about")
         reset.tap()
         let confirm = app.buttons["reset.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
@@ -672,18 +669,40 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
 
     private let tabSymbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
 
-    /// Dojo > Settings > the Schedule section's row named `title`, which opens
-    /// a screen with the same title. The Dojo's own Advanced Setup copy of
-    /// these rows went in the Dec 2026 cleanup.
+    /// Dojo > Settings > the group row with `identifier`, which opens a
+    /// screen titled `title`. A tap that lands while a list is still
+    /// settling is lost (seen on the iPhone Duo), so while the way in can
+    /// still take a tap and nothing opened, it is sent again.
+    private func openSettingsGroup(_ identifier: String, titled title: String, in app: XCUIApplication) {
+        let tile = app.buttons["dojo.tile.settings"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !canTap(tile, in: app) { app.swipeUp() }
+        tile.tap()
+        let settings = app.navigationBars["Settings"]
+        for _ in 0..<2 where !settings.waitForExistence(timeout: 8) && canTap(tile, in: app) {
+            tile.tap()
+        }
+        let group = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        XCTAssertTrue(waitUntilHittable(group, timeout: 15),
+                      "Settings lists \(title). Screen now:\n\(app.debugDescription)")
+        group.tap()
+        let screen = app.navigationBars[title]
+        for _ in 0..<2 where !screen.waitForExistence(timeout: 8) && canTap(group, in: app) {
+            group.tap()
+        }
+        XCTAssertTrue(screen.waitForExistence(timeout: 10),
+                      "Settings > \(title) opens. Screen now:\n\(app.debugDescription)")
+    }
+
+    /// Dojo > Settings > Daily plan > the Schedule section's row named
+    /// `title`, which opens a screen with the same title. The Dojo's own
+    /// Advanced Setup copy of these rows went in the Dec 2026 cleanup.
     private func openScheduleRow(_ title: String, in app: XCUIApplication) {
-        let settings = app.buttons["dojo.tile.settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 15))
-        for _ in 0..<5 where !canTap(settings, in: app) { app.swipeUp() }
-        settings.tap()
+        openSettingsGroup("settings.group.plan", titled: "Daily plan", in: app)
         let row = app.staticTexts[title]
         _ = row.waitForExistence(timeout: 10)
         for _ in 0..<10 where !canTap(row, in: app) { app.swipeUp() }
-        XCTAssertTrue(waitUntilHittable(row), "\(title) is in Settings > Schedule")
+        XCTAssertTrue(waitUntilHittable(row), "\(title) is in Settings > Daily plan")
         row.tap()
         // The Settings list can jump as the tap lands (seen on the iPhone
         // Duo), so the tap is lost and the row stays on screen. While the row

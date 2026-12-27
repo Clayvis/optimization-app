@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The privacy policy as bundled with the app (docs/PRIVACY_POLICY.md, copied
-/// into the app bundle as a resource). Settings > About opens it when
+/// into the app bundle as a resource). Settings > Data and about > About opens it when
 /// `AppLinks.privacyPolicy` is empty, so the policy is always reachable
 /// in the app, even offline.
 struct PrivacyPolicyView: View {

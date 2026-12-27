@@ -8,7 +8,7 @@ import os
 /// called from:
 ///   - App launch (after onboarding-gate check)
 ///   - TodayView `.refreshable {}` (pull-to-refresh)
-///   - Settings → Data → "Refresh from HealthKit"
+///   - Settings > Data and about > "Refresh from HealthKit"
 ///   - HealthKitObserverService when a background sample lands
 ///
 /// Failure mode: a single fetch failure logs a warning but does NOT abort the
@@ -17,7 +17,7 @@ import os
 /// Observable state (`isSyncing`, `lastSyncedAt`, `lastSyncDurationMs`,
 /// `lastSyncError`) lets the UI show a "catching up..." spinner and surfaces
 /// failures in Diagnostics.
-/// The moment the user last reset the app (Settings > Data > Reset). Health
+/// The moment the user last reset the app (Settings > Data and about > Reset). Health
 /// sync skips days before it so a fresh start does not refill the past week
 /// from Apple Health. Nil when the app was never reset.
 enum FreshStart {

@@ -12,7 +12,7 @@ name. A slot with no file at all shows a dashed symbol instead.
    whole folder into the app, no project edits needed. Release builds
    (TestFlight, App Store) leave this folder out, so nobody else ever gets it.
 2. **TestFlight build on the iPhone:** copy this folder to iCloud Drive (or
-   AirDrop it to Files), then in the app open Settings > One Piece skin >
+   AirDrop it to Files), then in the app open Settings > Look > One Piece skin >
    Import from Files and pick the folder. The files are copied into the app
    on that iPhone only. Imported files win over the ones in this folder.
    An import replaces each sprite slot it holds as a whole, so a shorter
@@ -26,7 +26,7 @@ The Settings switch only appears after you unlock it: Dojo tab > Settings >
 About, hold the Version row for 2 seconds. Hold it again to
 hide the switch and turn the skin off.
 
-Settings > One Piece skin > Sprites and clips shows which slots have files.
+Settings > Look > One Piece skin > Sprites and clips shows which slots have files.
 
 ## Sprite rules
 

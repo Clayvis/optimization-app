@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Profile, body, time zone, quiet hours, fasting, hydration and goals.
+/// Profile, body, Lock Screen status, fasting, hydration and goals.
 extension SettingsView {
 
     @ViewBuilder
@@ -69,21 +69,10 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
-    func timeZoneSection(profile: UserProfile) -> some View {
-        @Bindable var profile = profile
-        Section("Time zone") {
-            LabeledContent("Time zone", value: TimeZone.current.identifier)
-            Text("Days, streaks and reminders follow your iPhone's time zone, so they stay in step with the clock when you travel.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     /// The Lock Screen live status. Wake time lives in Time anchors and is
     /// shown with the reminders that use it.
     @ViewBuilder
-    func quietHoursSection(profile: UserProfile) -> some View {
+    func lockScreenSection(profile: UserProfile) -> some View {
         Section("Lock Screen status") {
             Button("Show live status on Lock Screen") {
                 Task {
@@ -128,15 +117,6 @@ extension SettingsView {
             HydrationGoalRow(profile: profile, fieldFocus: $waterGoalFocused)
                 // A restore swaps in a new profile; a fresh row reads its goal.
                 .id(profile.persistentModelID)
-            LabeledContent(profile.usesMetric ? "Bottle size (mL)" : "Bottle size (oz)") {
-                TextField(profile.usesMetric ? "750" : "32", value: Binding(
-                    get: { Double(WaterUnits.value(profile.bottleSizeOz, metric: profile.usesMetric)) },
-                    set: { profile.bottleSizeOz = WaterUnits.ounces(fromDisplay: $0, metric: profile.usesMetric) }
-                ), format: .number)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focusedField, equals: .bottleSize)
-            }
             if !profile.usesMetric {
                 LabeledContent("Quick-pick presets (oz)") {
                     TextField("4,8,12,16,20,24,32", text: $profile.hydrationQuickPicksOzCSV)
@@ -157,7 +137,7 @@ extension SettingsView {
     @ViewBuilder
     func goalsSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
-        Section("Goals & equipment") {
+        Section("Goals and equipment") {
             LabeledContent("Primary goal") {
                 TextField("e.g., build muscle, stay sharp", text: Binding(
                     get: { profile.primaryGoal ?? "" },
@@ -172,29 +152,14 @@ extension SettingsView {
                     .autocapitalization(.none)
                     .focused($focusedField, equals: .secondaryGoals)
             }
-            Picker("Equipment access", selection: $profile.equipmentAccess) {
-                Text("Full gym").tag("gym")
-                Text("Home (full)").tag("home_full")
-                Text("Home (minimal)").tag("home_minimal")
+            // The names first-time setup uses for the same choices.
+            Picker("Equipment", selection: $profile.equipmentAccess) {
                 Text("Bodyweight").tag("bodyweight")
-                Text("Outdoor").tag("outdoor")
+                Text("Full gym").tag("gym")
+                Text("Home equipment").tag("home_full")
+                Text("A few basics").tag("home_minimal")
+                Text("Outdoors").tag("outdoor")
             }
-            // The same goal as Today's Weekly goal picker, written to every
-            // store that holds it.
-            let weeklyGoal = WeeklyWorkoutGoal.current(profile: profile)
-            let weeklyGoalTitle: String = weeklyGoal == 1
-                ? "Weekly goal: 1 workout day"
-                : "Weekly goal: \(weeklyGoal) workout days"
-            Stepper(weeklyGoalTitle,
-                    value: Binding(
-                        get: { WeeklyWorkoutGoal.current(profile: profile) },
-                        set: {
-                            WeeklyWorkoutGoal.set($0, on: profile)
-                            modelContext.saveOrLog()
-                        }
-                    ),
-                    in: WeeklyWorkoutGoal.range)
-                .accessibilityIdentifier("settings.weeklyGoal")
             LabeledContent("Restrictions") {
                 TextField("injuries, dietary, time", text: $profile.restrictionsCSV)
                     .multilineTextAlignment(.trailing)

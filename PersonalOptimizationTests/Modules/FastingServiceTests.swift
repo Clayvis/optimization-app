@@ -16,7 +16,7 @@ final class FastingServiceTests: XCTestCase {
         container = try InMemoryContainer.make()
         context = container.mainContext
         profile = UserProfile(name: "Test", dob: Date(timeIntervalSince1970: 764985600), sex: "male")
-        // 21:00 to 09:00 the next morning, set in Settings > Fasting window.
+        // 21:00 to 09:00 the next morning, set in Settings > Daily plan > Fasting.
         profile.fastWindowStartHour = 21
         profile.fastWindowEndHour = 9
         context.insert(profile)

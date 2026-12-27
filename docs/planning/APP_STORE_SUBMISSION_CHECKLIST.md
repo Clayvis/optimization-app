@@ -12,7 +12,7 @@ Guideline 5.1.3(ii): apps "may not store personal health information in iCloud".
 
 - The store opens with `cloudKitDatabase: .none`; the iCloud entitlements and the `remote-notification` background mode are gone.
 - The iPhone and the Watch sync directly over WatchConnectivity (`PhoneSyncCoordinator`, `WatchSyncCoordinator`).
-- `docs/PRIVACY_POLICY.md`, the Settings > Data footer and `AboutView` say the data stays on the iPhone and Watch, and the policy tells users how to delete the copy earlier versions left in iCloud.
+- `docs/PRIVACY_POLICY.md`, the Settings > Data and about footer and `AboutView` say the data stays on the iPhone and Watch, and the policy tells users how to delete the copy earlier versions left in iCloud.
 - Still to do by the owner: build and test on a paired iPhone and Watch (device checks in the switch handoff), and turn the iCloud capability off in the developer portal (section 3).
 
 The options considered were: 1. keep iCloud sync and accept the review risk; 2. split the store into a synced non-health configuration and a local health configuration; 3. turn iCloud sync off entirely (chosen).
@@ -23,9 +23,9 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 
 ## 2. App Store Connect
 
-- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host; its contact is clayvis27@gmail.com, the owner's choice on 2026-12-23), then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > About shows the bundled copy. If a copy was already hosted, update it to the 2026-12-18 text (local-only storage, the old iCloud copy and how to delete it).
+- **Privacy policy URL**: host `docs/PRIVACY_POLICY.md` (GitHub Pages or any static host; its contact is clayvis27@gmail.com, the owner's choice on 2026-12-23), then put the URL in App Store Connect and in `AppLinks.privacyPolicy` (`PersonalOptimization/Services/AppLinks.swift`). While that constant is empty, Settings > Data and about > About shows the bundled copy. If a copy was already hosted, update it to the 2026-12-18 text (local-only storage, the old iCloud copy and how to delete it).
 - **Support URL**: required. A simple page with the support email works.
-- **Support email**: clayvis27@gmail.com, the owner's choice. `AppLinks.supportEmail` (Settings > Send feedback) and the privacy policy both use it.
+- **Support email**: clayvis27@gmail.com, the owner's choice. `AppLinks.supportEmail` (Settings > Data and about > Send feedback) and the privacy policy both use it.
 - **App Privacy label** ("Data Used to Track You": none):
   - Health & Fitness > Health: collected, not linked to identity, purpose App Functionality, no tracking.
   - Health & Fitness > Fitness: same answers.
@@ -38,8 +38,8 @@ Guideline 5.1.2(i) allows sharing with third-party AI only with clear disclosure
 - **Description (2.5.1)**: name Apple Health / HealthKit plainly in the description (what is read, what is written, why), and say the AI coach is optional and uses the user's own Anthropic key.
 - **Screenshots**: 6.9-inch iPhone set at minimum; Apple Watch set because the Watch app ships. No real personal health data in them.
 - **Review notes**:
-  - The AI coach is optional and needs the user's own Anthropic API key (Settings > AI). Without it the app works fully on local rules. Offer a test key in the notes if the reviewer should see the coach, or say it is optional.
-  - Before any AI request the app shows a consent sheet naming Anthropic and the data sent; it can be withdrawn in Settings > AI.
+  - The AI coach is optional and needs the user's own Anthropic API key (Settings > Coach and AI). Without it the app works fully on local rules. Offer a test key in the notes if the reviewer should see the coach, or say it is optional.
+  - Before any AI request the app shows a consent sheet naming Anthropic and the data sent; it can be withdrawn in Settings > Coach and AI.
   - The Apple Watch app is optional.
   - HealthKit purpose: daily targets, trends, workout planning and logging workouts, water and meals back to Health.
   - Lab interpretation and PhenoAge are labelled as estimates, with a reminder to check with a doctor.

@@ -112,9 +112,9 @@ final class ScreenWalkTests: XCTestCase {
         goBack(to: dojo, in: app)
     }
 
-    /// Dojo > Settings and every row that opens a screen or a sheet. Reset,
-    /// Restore's confirm, Remove API key, Refresh from HealthKit, Allow
-    /// sharing and Share export are never tapped.
+    /// Dojo > Settings, each of its groups, and every row in them that opens
+    /// a screen or a sheet. Reset, Restore's confirm, Remove API key, Refresh
+    /// from HealthKit, Allow sharing and Share export are never tapped.
     func test_settingsScreensOpenWithoutErrors() {
         continueAfterFailure = false
         let app = launchSeededApp()
@@ -123,9 +123,11 @@ final class ScreenWalkTests: XCTestCase {
         let settings = app.navigationBars["Settings"]
         open(app.buttons["dojo.tile.settings"], named: "Dojo > Settings", until: settings, in: app)
 
-        // Data: the export is built in memory only; its share button is not tapped.
+        // Data and about. The export is built in memory only; its share
+        // button is not tapped.
+        let data = openGroup("data", titled: "Data and about", in: app)
         let prepare = app.buttons["Prepare export"]
-        XCTAssertTrue(reveal(prepare, in: app), "Settings > Data offers an export")
+        XCTAssertTrue(reveal(prepare, in: app), "Settings > Data and about offers an export")
         prepare.tap()
         XCTAssertTrue(button(beginningWith: "Share export", in: app).waitForExistence(timeout: 15),
                       "The export is ready to share. Screen now:\n\(app.debugDescription)")
@@ -134,23 +136,42 @@ final class ScreenWalkTests: XCTestCase {
         open(app.buttons["settings.restoreData"], named: "Settings > Restore from export",
              until: app.navigationBars["Restore from export"], in: app)
         cancelSheet(titled: "Restore from export", in: app)
+        // About, and the privacy policy bundled with the app.
+        let about = app.navigationBars["About"]
+        open(app.staticTexts["About"], named: "Settings > About", until: about, in: app)
+        // A hosted policy (AppLinks.privacyPolicy set) is a web link that opens
+        // Safari, outside the app, so only the bundled copy is walked.
+        if !app.links["about.privacyPolicy"].exists {
+            open(app.buttons["about.privacyPolicy"], named: "About > Privacy policy",
+                 until: app.navigationBars["Privacy policy"], in: app)
+            goBack(to: about, in: app)
+        }
+        goBack(to: data, in: app)
+        goBack(to: settings, in: app)
 
+        // Daily plan: the fasting plan sheet, then the Schedule rows. The AI
+        // builder only generates on its Generate button.
+        let plan = openGroup("plan", titled: "Daily plan", in: app)
         open(app.buttons["settings.fastingPlan"], named: "Settings > Fasting plan",
              until: app.navigationBars["Fasting plan"], in: app)
         cancelSheet(titled: "Fasting plan", in: app)
-
-        // Schedule rows. The AI builder only generates on its Generate button.
         for (row, title) in [("Generate with AI", "Build my schedule"),
                              ("Edit schedule", "Schedule"),
                              ("Start fresh from template", "Schedule templates"),
                              ("Time anchors", "Time anchors"),
                              ("Implementation intentions", "Implementation Intentions")] {
             open(app.staticTexts[row], named: "Settings > \(row)", until: app.navigationBars[title], in: app)
-            goBack(to: settings, in: app)
+            goBack(to: plan, in: app)
         }
+        goBack(to: settings, in: app)
 
-        // AI: what is sent (closed with Not now, never Allow), then the key sheet
-        // (closed with Cancel; Remove API key is never tapped).
+        // Coach and AI: the persona questions, what is sent (closed with Not
+        // now, never Allow), then the key sheet (closed with Cancel; Remove
+        // API key is never tapped).
+        let coach = openGroup("coach", titled: "Coach and AI", in: app)
+        open(app.staticTexts["Coach learns about you"], named: "Settings > Coach learns about you",
+             until: app.navigationBars["Persona"], in: app)
+        goBack(to: coach, in: app)
         let consentTitle = "Share data with Anthropic?"
         open(app.buttons["What is sent"], named: "Settings > What is sent",
              until: app.navigationBars[consentTitle], in: app)
@@ -162,25 +183,31 @@ final class ScreenWalkTests: XCTestCase {
         let keyButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["Set API key", "Update API key"])).firstMatch
         open(keyButton, named: "Settings > API key", until: app.navigationBars["API key"], in: app)
         cancelSheet(titled: "API key", in: app)
-
-        // About, and the privacy policy bundled with the app.
-        let about = app.navigationBars["About"]
-        open(app.staticTexts["About"], named: "Settings > About", until: about, in: app)
-        // A hosted policy (AppLinks.privacyPolicy set) is a web link that opens
-        // Safari, outside the app, so only the bundled copy is walked.
-        if !app.links["about.privacyPolicy"].exists {
-            open(app.buttons["about.privacyPolicy"], named: "About > Privacy policy",
-                 until: app.navigationBars["Privacy policy"], in: app)
-            goBack(to: about, in: app)
-        }
         goBack(to: settings, in: app)
 
+        let look = openGroup("look", titled: "Look", in: app)
         open(app.staticTexts["Variant"], named: "Settings > Mascot variant",
              until: app.navigationBars["Mascot variant"], in: app)
+        goBack(to: look, in: app)
         goBack(to: settings, in: app)
-        open(app.staticTexts["Coach learns about you"], named: "Settings > Coach learns about you",
-             until: app.navigationBars["Persona"], in: app)
-        goBack(to: settings, in: app)
+
+        // The two groups with no row of their own to open here (the wake
+        // time row leads to Time anchors, walked above).
+        for (name, title) in [("you", "You"), ("reminders", "Reminders and Lock Screen")] {
+            openGroup(name, titled: title, in: app)
+            goBack(to: settings, in: app)
+        }
+    }
+
+    /// Settings > the group row `name`, which opens a screen titled `title`.
+    /// Returns that screen's navigation bar, the marker to come back to.
+    @discardableResult
+    private func openGroup(_ name: String, titled title: String, in app: XCUIApplication,
+                           file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let bar = app.navigationBars[title]
+        let row = app.descendants(matching: .any).matching(identifier: "settings.group.\(name)").firstMatch
+        open(row, named: "Settings > \(title)", until: bar, in: app, file: file, line: line)
+        return bar
     }
 
     // MARK: - Screen checks

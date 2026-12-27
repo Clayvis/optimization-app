@@ -79,7 +79,7 @@ struct WelcomeBackCard: View {
         case .hard:
             return "Today's bar is small: one log, one drink, one block. That's the whole ask."
         case .crisis:
-            return "Want me to simplify the schedule for the next two weeks while you reset? Open Settings → Schedule any time."
+            return "Want me to simplify the schedule for the next two weeks while you reset? Open Settings > Daily plan any time."
         }
     }
 

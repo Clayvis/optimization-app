@@ -59,7 +59,7 @@ struct BodyInfoSheet: View {
     }
 
     /// Closing without saving hides the Today prompt for good; the same
-    /// fields stay in Settings > Body.
+    /// fields stay in Settings > You.
     private func notNow() {
         if let profile = profiles.first {
             profile.setMetadata(Self.promptDismissedKey, value: true)

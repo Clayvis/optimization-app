@@ -10,7 +10,7 @@ Optimization is a personal health and habit tracker for iPhone and Apple Watch. 
 - Your iPhone and Apple Watch pass this data directly to each other over Apple's encrypted Watch connection. The app does not store your data on a server or in iCloud.
 - Deleting the app deletes the data you logged. To keep a copy, for example to move to a new iPhone, use the export described below.
 - If you back up your iPhone with iCloud Backup or to a computer, iOS includes the app's data in that backup, as it does for most apps. You control backups in iOS Settings.
-- Your Anthropic API key, if you add one, is kept in the iOS Keychain. You choose in Settings > AI whether iCloud Keychain syncs it to your other Apple devices.
+- Your Anthropic API key, if you add one, is kept in the iOS Keychain. You choose in Settings > Coach and AI whether iCloud Keychain syncs it to your other Apple devices.
 - Photos of InBody result sheets are read on your iPhone and not saved.
 
 ## Earlier versions and iCloud
@@ -27,7 +27,7 @@ Data from Apple Health is never used for advertising or sold, and never shared w
 
 ## The AI coach (optional)
 
-The AI features (daily coach insight, weekly program, workout plans, schedule builder, lab read and AI quotes) are off until you turn them on. They need your own Anthropic API key, and the app asks your permission before anything is sent. You can turn sharing off at any time in Settings > AI, and nothing more is sent after that.
+The AI features (daily coach insight, weekly program, workout plans, schedule builder, lab read and AI quotes) are off until you turn them on. They need your own Anthropic API key, and the app asks your permission before anything is sent. You can turn sharing off at any time in Settings > Coach and AI, and nothing more is sent after that.
 
 When they are on, the app sends these to Anthropic, the company that makes Claude, to write each reply:
 
@@ -53,13 +53,13 @@ When you scan a food barcode, the app sends only the barcode number to Open Food
 
 ## Export your data
 
-Settings > Data > Prepare export creates a JSON file of everything the app stores. You can share it to Files or anywhere you choose, and restore it later with Restore from export.
+Settings > Data and about > Prepare export creates a JSON file of everything the app stores. You can share it to Files or anywhere you choose, and restore it later with Restore from export.
 
 ## Delete your data
 
-- Settings > Data > Reset app and start fresh erases all app data on this iPhone. The next time your Apple Watch connects, it replaces its copy with the iPhone's fresh start. Before erasing, the iPhone saves one backup file in the app's folder in the Files app (On My iPhone), under Backups, which you can delete there.
-- Reset keeps what is in Apple Health and your API key. Remove the key in Settings > AI > Remove API key, and manage Health data in the Health app.
-- Deleting the app from your iPhone and your Apple Watch removes its data from both, except your API key, which iOS keeps in the Keychain. Remove the key in Settings > AI first if you want it gone, and export first if you want to keep a copy of your data.
+- Settings > Data and about > Reset app and start fresh erases all app data on this iPhone. The next time your Apple Watch connects, it replaces its copy with the iPhone's fresh start. Before erasing, the iPhone saves one backup file in the app's folder in the Files app (On My iPhone), under Backups, which you can delete there.
+- Reset keeps what is in Apple Health and your API key. Remove the key in Settings > Coach and AI > Remove API key, and manage Health data in the Health app.
+- Deleting the app from your iPhone and your Apple Watch removes its data from both, except your API key, which iOS keeps in the Keychain. Remove the key in Settings > Coach and AI first if you want it gone, and export first if you want to keep a copy of your data.
 - Reset does not touch the copy that earlier versions kept in iCloud. See "Earlier versions and iCloud" above to delete it.
 
 ## Children

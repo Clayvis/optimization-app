@@ -1,7 +1,7 @@
 import XCTest
 @testable import PersonalOptimization
 
-/// The in-app privacy policy (Settings > About) and the links it depends on.
+/// The in-app privacy policy (Settings > Data and about > About) and the links it depends on.
 final class PrivacyPolicyTests: XCTestCase {
 
     func test_policyIsBundledWithTheApp() throws {

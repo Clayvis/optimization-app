@@ -6,7 +6,7 @@ import os
 
 /// Erases everything the app has stored so the user can set up a new profile
 /// and track data from today on. Runs only from the Reset button in
-/// Settings > Data, behind a typed confirmation; nothing calls it on its own.
+/// Settings > Data and about, behind a typed confirmation; nothing calls it on its own.
 ///
 /// Clears every SwiftData row and this app's settings in UserDefaults and
 /// the shared App Group, then starts a new sync epoch so the watch drops its

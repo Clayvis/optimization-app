@@ -1,14 +1,14 @@
 import Foundation
 
 /// Public links and contact addresses, kept in one place so they change once
-/// for the App Store listing, Settings > About and the feedback email.
+/// for the App Store listing, Settings > Data and about > About and the feedback email.
 enum AppLinks {
     /// Hosted privacy policy, the same URL entered in App Store Connect.
     /// Empty until the policy is hosted: About then shows the copy bundled
     /// with the app (docs/PRIVACY_POLICY.md) instead of a web link.
     static let privacyPolicy = ""
 
-    /// Where Settings > Send feedback mails to. Still the owner's personal
+    /// Where Settings > Data and about > Send feedback mails to. Still the owner's personal
     /// address; change it here before release if support moves elsewhere.
     static let supportEmail = "clayvis27@gmail.com"
 

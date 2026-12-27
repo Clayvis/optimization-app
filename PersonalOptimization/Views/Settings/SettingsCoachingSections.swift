@@ -76,17 +76,63 @@ extension SettingsView {
         }
     }
 
+    /// Workout goals and the activities on offer. The weekly goal and the
+    /// session time are the values Today's workout card edits, written to
+    /// the same stores.
     @ViewBuilder
     func trainingSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
-        Section("Training") {
-            Toggle("Achilles check-in after basketball", isOn: $profile.achillesCheckInEnabled)
+        Section {
+            let weeklyGoal = WeeklyWorkoutGoal.current(profile: profile)
+            let weeklyGoalTitle: String = weeklyGoal == 1
+                ? "Weekly goal: 1 workout day"
+                : "Weekly goal: \(weeklyGoal) workout days"
+            Stepper(weeklyGoalTitle,
+                    value: Binding(
+                        get: { WeeklyWorkoutGoal.current(profile: profile) },
+                        set: {
+                            WeeklyWorkoutGoal.set($0, on: profile)
+                            modelContext.saveOrLog()
+                        }
+                    ),
+                    in: WeeklyWorkoutGoal.range)
+                .accessibilityIdentifier("settings.weeklyGoal")
+            Picker("Time for a session", selection: Binding(
+                get: { sessionMinutes(profile: profile) },
+                set: {
+                    profile.setMetadata(WorkoutPlanningContext.timeBudgetKey, value: $0)
+                    modelContext.saveOrLog()
+                    localSessionMinutes = $0
+                }
+            )) {
+                ForEach(sessionMinuteOptions(profile: profile), id: \.self) { minutes in
+                    Text("\(minutes) min").tag(minutes)
+                }
+            }
+            .accessibilityIdentifier("settings.sessionMinutes")
             NavigationLink {
                 CustomActivitiesSettingsView()
             } label: {
                 Label("Activities (running, HIIT, yoga…)", systemImage: "figure.run")
             }
+            Toggle("Achilles check-in after basketball", isOn: $profile.achillesCheckInEnabled)
+        } header: {
+            Text("Training")
+        } footer: {
+            Text("Today's workout is built to fit the session time. Today's workout card changes the same two values.")
         }
+    }
+
+    /// The session time on the profile, or this iPhone's older stored value.
+    private func sessionMinutes(profile: UserProfile) -> Int {
+        max(1, profile.metadata(WorkoutPlanningContext.timeBudgetKey, as: Int.self) ?? localSessionMinutes)
+    }
+
+    /// The standard choices, plus an older choice until the person picks again.
+    private func sessionMinuteOptions(profile: UserProfile) -> [Int] {
+        let options = WorkoutPlanningContext.timeBudgetOptions
+        let current = sessionMinutes(profile: profile)
+        return options.contains(current) ? options : (options + [current]).sorted()
     }
 
     @ViewBuilder

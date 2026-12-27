@@ -5,7 +5,7 @@ import SwiftData
 /// log activities the hardcoded Lift/Basketball/Swim flows don't cover —
 /// running, walking, HIIT, yoga, hiking, classes, anything the user wants.
 ///
-/// Templates are first-class persisted rows. The Settings → Training →
+/// Templates are first-class persisted rows. The Settings > Daily plan > Training >
 /// Activities surface lets users add/edit/delete. TrainingHubView surfaces
 /// active templates as tap-to-start session entry points.
 @Model

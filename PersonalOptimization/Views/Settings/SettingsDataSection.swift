@@ -66,13 +66,6 @@ extension SettingsView {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            Button(role: .destructive) {
-                showingResetSheet = true
-            } label: {
-                Label("Reset app and start fresh", systemImage: "arrow.counterclockwise")
-            }
-            .accessibilityIdentifier("settings.reset")
         } header: {
             Text("Data")
         } footer: {
@@ -80,6 +73,21 @@ extension SettingsView {
         }
         .task {
             await loadDataSectionState()
+        }
+    }
+
+    /// Erasing everything sits alone at the end of the screen, away from the
+    /// export and restore rows.
+    var resetSection: some View {
+        Section {
+            Button(role: .destructive) {
+                showingResetSheet = true
+            } label: {
+                Label("Reset app and start fresh", systemImage: "arrow.counterclockwise")
+            }
+            .accessibilityIdentifier("settings.reset")
+        } footer: {
+            Text("Erases this app's data and returns to setup. The next screen asks you to confirm.")
         }
     }
 

@@ -59,7 +59,7 @@ targets:
       - path: PersonalOptimization/GrandLineAssets
         type: folder
         buildPhase: resources
-      # Shown in Settings > About when AppLinks.privacyPolicy is empty.
+      # Shown in Settings > Data and about > About when AppLinks.privacyPolicy is empty.
       # XcodeGen gives Markdown no build phase by default, so say it.
       - path: docs/PRIVACY_POLICY.md
         buildPhase: resources

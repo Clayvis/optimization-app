@@ -296,7 +296,7 @@ final class ScheduleAIService {
         return new
     }
 
-    /// Rough cost estimate per model. Used for the Settings → Diagnostics
+    /// Rough cost estimate per model. Used for the Settings > Coach and AI > Diagnostics
     /// "AI calls this month" surface. Not exact; intentionally rounded.
     private func estimateCostCents(model: String, tokens: Int) -> Int {
         // Conservative average of in/out price per million tokens, in USD cents.

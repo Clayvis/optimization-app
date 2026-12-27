@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Confirmation for Settings > Data > Reset. Typing RESET is required because
+/// Confirmation for Settings > Data and about > Reset. Typing RESET is required because
 /// the erase cannot be undone from inside the app.
 struct ResetAppSheet: View {
     @Environment(\.modelContext) private var modelContext

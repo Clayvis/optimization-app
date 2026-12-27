@@ -3,7 +3,7 @@ import SwiftData
 
 /// Audit trail for AI-driven schedule generations. One row per call to
 /// `ScheduleAIService.generate`. Persisted so the user can revisit a discarded
-/// proposal ("oh wait, that one was fine") and so Settings → Diagnostics can
+/// proposal ("oh wait, that one was fine") and so Settings > Coach and AI > Diagnostics can
 /// surface "AI calls this month" with token + cost rollup. Retained
 /// permanently (no auto-purge) per the CLAUDE.md retention rule.
 @Model

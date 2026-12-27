@@ -3,7 +3,7 @@ import SwiftUI
 /// The one-time permission sheet shown before any data goes to Anthropic
 /// (App Review Guideline 5.1.2(i)). Names the recipient, lists the kinds of
 /// data each AI feature sends, and records consent only on the Allow button.
-/// Shown from Settings > AI and from each AI feature the first time it runs.
+/// Shown from Settings > Coach and AI and from each AI feature the first time it runs.
 struct AIConsentSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// Runs after the user taps Allow, once consent is recorded.
@@ -40,7 +40,7 @@ struct AIConsentSheet: View {
                         .font(.subheadline)
                     Text("AI replies are general wellness information, not medical advice. Check with your doctor before making medical decisions.")
                         .font(.subheadline)
-                    Text("Nothing is sent until you tap Allow. You can turn this off any time in Settings > AI.")
+                    Text("Nothing is sent until you tap Allow. You can turn this off any time in Settings > Coach and AI.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -68,7 +68,7 @@ struct AIConsentSheet: View {
     }
 }
 
-/// Settings > AI switch for the consent above. Turning it on shows the
+/// Settings > Coach and AI switch for the consent above. Turning it on shows the
 /// consent sheet (consent is never granted by the switch alone); turning it
 /// off withdraws consent at once, so the next AI request is blocked.
 struct AIConsentSettingsRow: View {

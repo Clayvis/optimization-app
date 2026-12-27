@@ -11,7 +11,7 @@ import UIKit
 /// from the first place that has any frame of it, so imported frames never
 /// mix with the bundled placeholders:
 /// 1. `Application Support/GrandLineAssets/` inside the app, filled by
-///    Settings > One Piece skin > Import from Files. This is how files reach a
+///    Settings > Look > One Piece skin > Import from Files. This is how files reach a
 ///    TestFlight build, which never carries the folder below.
 /// 2. `GrandLineAssets/` in the app bundle: the repo folder
 ///    `PersonalOptimization/GrandLineAssets/`, copied into Debug builds only

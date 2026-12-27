@@ -5,7 +5,7 @@ import os
 /// The optional One Piece skin ("Grand Line"), for the owner's install only.
 ///
 /// Off and hidden by default. The Settings switch appears only after the
-/// skin is unlocked on this install (Settings > About, hold the Version row
+/// skin is unlocked on this install (Settings > Data and about > About, hold the Version row
 /// for two seconds), so nobody else who installs the app sees it. Turning the
 /// skin off restores the standard app exactly: the skin only changes colors,
 /// wording, the mascot art and adds its own screen. It never touches stored

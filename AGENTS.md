@@ -112,7 +112,7 @@ Open owner decisions from the UI sweep (listed in the sweep handoff): the 240-mi
 
 ## 10. Privacy and App Store prep
 
-- Privacy policy: `docs/PRIVACY_POLICY.md`, bundled and shown in Settings > About. Contact is clayvis27@gmail.com once PR 54 merges.
+- Privacy policy: `docs/PRIVACY_POLICY.md`, bundled and shown in Settings > Data and about > About. Contact is clayvis27@gmail.com once PR 54 merges.
 - `PersonalOptimization/Services/AppLinks.swift`: `privacyPolicy` (empty until the policy is hosted, so About shows the bundled copy) and `supportEmail` (clayvis27@gmail.com).
 - Privacy manifests: `PersonalOptimization/PrivacyInfo.xcprivacy` and `PersonalOptimizationWatch/PrivacyInfo.xcprivacy`. Update them when adding HealthKit types or network use.
 - Checklist and remaining steps: `docs/planning/APP_STORE_SUBMISSION_CHECKLIST.md` (hosting the policy, App Store Connect entries, screenshots). Clay does not plan to submit yet; keep the app at that standard.

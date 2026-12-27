@@ -13,7 +13,7 @@ import Foundation
 /// Stored per device in UserDefaults, like `HabitReminderSettings`: the
 /// client reads it from any thread without a ModelContext, the API key it
 /// guards also lives outside SwiftData (Keychain), and keeping it out of the
-/// synced store needs no schema change. Settings > Data > Reset clears it with
+/// synced store needs no schema change. Settings > Data and about > Reset clears it with
 /// the app's other UserDefaults keys, so a reset asks again.
 enum AIConsent {
     /// Version of the disclosure the user agreed to. Bump it when the consent

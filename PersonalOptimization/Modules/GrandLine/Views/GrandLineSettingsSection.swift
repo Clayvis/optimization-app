@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > One Piece skin. Shown only on an install where the skin was
-/// unlocked from Settings > About (hold the Version row for two seconds).
+/// Settings > Look > One Piece skin. Shown only on an install where the skin was
+/// unlocked from Settings > Data and about > About (hold the Version row for two seconds).
 struct GrandLineSettingsSection: View {
     @State private var skin = GrandLineSkin.shared
     @State private var importing = false

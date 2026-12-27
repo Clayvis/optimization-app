@@ -79,9 +79,21 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(settingsTile), "The Captain's Quarters tile shows")
         settingsTile.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 15), "Settings opens")
+        // The switch is in the Look group. A tap that lands while the list
+        // is still settling is lost, so it is sent again while the row can
+        // take it and Look has not opened.
+        let look = app.descendants(matching: .any).matching(identifier: "settings.group.look").firstMatch
+        XCTAssertTrue(waitUntilHittable(look), "Settings lists Look. Screen now:\n\(app.debugDescription)")
+        look.tap()
+        let lookScreen = app.navigationBars["Look"]
+        for _ in 0..<2 where !lookScreen.waitForExistence(timeout: 8) && look.isHittableOnScreen(in: app) {
+            look.tap()
+        }
+        XCTAssertTrue(lookScreen.waitForExistence(timeout: 10),
+                      "Settings > Look opens. Screen now:\n\(app.debugDescription)")
         let toggle = app.switches["settings.grandLine.toggle"]
         XCTAssertTrue(reveal(toggle, in: app),
-                      "Settings shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
+                      "Settings > Look shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
         snapshot("07-settings-switch", app)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
 

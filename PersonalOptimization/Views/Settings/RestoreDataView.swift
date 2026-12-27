@@ -3,7 +3,7 @@ import SwiftData
 import UniformTypeIdentifiers
 import os
 
-/// Settings > Data > Restore from export. The user picks a file that Share
+/// Settings > Data and about > Restore from export. The user picks a file that Share
 /// export wrote, sees what it holds, and confirms before
 /// JSONImportService.restore replaces the current data with it. A backup of
 /// the current data is saved first, the same way Reset saves one.

@@ -17,7 +17,7 @@ enum ClaudeAPIError: LocalizedError, Equatable {
         case .missingAPIKey:
             return "Anthropic API key is not set in Keychain"
         case .consentRequired:
-            return "AI features are off. Allow sharing with Anthropic in Settings > AI to use them."
+            return "AI features are off. Allow sharing with Anthropic in Settings > Coach and AI to use them."
         case .invalidResponse:
             return "Anthropic API returned an unexpected response"
         case .http(let code, let body):

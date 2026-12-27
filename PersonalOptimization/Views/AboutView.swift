@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Settings → About. Surfaces enough context for either user (Clay, wife) to
+/// Settings > Data and about > About. Surfaces enough context for either user (Clay, wife) to
 /// self-diagnose during the 30-day TestFlight test: app version + build,
 /// schema version, days since first launch, total session count across all
 /// activity types, and the privacy policy (hosted link when
@@ -93,7 +93,7 @@ struct AboutView: View {
         let unlock = !skin.isUnlocked
         skin.setUnlocked(unlock)
         skinNotice = unlock
-            ? String(localized: "One Piece skin unlocked on this iPhone. The switch is in Settings.")
+            ? String(localized: "One Piece skin unlocked on this iPhone. The switch is in Settings > Look.")
             : String(localized: "One Piece skin hidden on this iPhone.")
         if !unlock { PhoneSyncCoordinator.shared?.pushNow() }
     }

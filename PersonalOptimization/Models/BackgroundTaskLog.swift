@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Diagnostic log of background task runs. Surfaced in Settings > Diagnostics
+/// Diagnostic log of background task runs. Surfaced in Settings > Coach and AI > Diagnostics
 /// so silent BG failures stop being invisible. Each run writes one row when
 /// it finishes (or fails) so the user can see "Background sync: 3 failures
 /// in the last week" instead of finding out via stale Journey data.
