@@ -13,7 +13,7 @@ extension Notification.Name {
 /// Keeps the reminders the user turned on in Settings in step with the app:
 /// on launch, on foreground, after a log and when a switch changes. Each
 /// refresh rebuilds the next week from the user's own fasting schedule,
-/// water log, wake time and workouts, then replaces the pending
+/// water log, wake time, workouts and practice, then replaces the pending
 /// "reminder." requests. Nothing is scheduled while every switch is off or
 /// notifications are not allowed.
 @MainActor
@@ -83,6 +83,10 @@ enum HabitReminderInstaller {
         }
 
         let history = context.fetchOrEmpty(FetchDescriptor<CompletionHistory>())
+        let waterTargets = (0..<days).map { offset in
+            hydration.targetRange(for: cal.date(byAdding: .day, value: offset, to: now)
+                                  ?? now.addingTimeInterval(Double(offset) * 86_400)).lowerBound
+        }
         let plan = HabitReminderPlan.make(HabitReminderPlan.Inputs(
             now: now,
             timezone: timezone,
@@ -101,7 +105,12 @@ enum HabitReminderInstaller {
             waterCutoffHHMM: HydrationGoal.dailyOz(for: profile) != nil
                 ? (HydrationGoal.cutoffHHMM(bedtimeHHMM: profile.bedtimeHHMM) ?? config.hydrationCutoffTime)
                 : config.hydrationCutoffTime,
-            days: days
+            days: days,
+            waterTargetsOz: waterTargets,
+            practicedToday: AdaptiveNotificationTiming.shouldSuppressIfAlreadyLogged(
+                domain: .learning, history: history, asOf: now, timezone: timezone),
+            // The evening learning anchor from Time anchors.
+            practiceHHMM: profile.learningWindowStartHHMM
         ))
         await service.replaceHabitReminders(plan.reminders, timezone: timezone)
     }

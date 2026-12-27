@@ -11,6 +11,8 @@ enum HabitReminderSettings {
     static let defaultWorkoutReviewMinutes = 30
     /// Alerts when the Watch shows a workout under way, or a Health workout lands.
     static let workoutDetectionKey = "reminders.workoutDetection.enabled"
+    static let waterCheckKey = "reminders.waterCheck.enabled"
+    static let practiceKey = "reminders.practice.enabled"
 
     static func workoutDetectionEnabled(_ defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: workoutDetectionKey)
@@ -22,7 +24,9 @@ enum HabitReminderSettings {
             fastStart: defaults.bool(forKey: fastStartKey),
             fastEnd: defaults.bool(forKey: fastEndKey),
             workoutReview: defaults.bool(forKey: workoutReviewKey),
-            workoutReviewMinutesAfterWake: minutes
+            workoutReviewMinutesAfterWake: minutes,
+            waterCheck: defaults.bool(forKey: waterCheckKey),
+            practice: defaults.bool(forKey: practiceKey)
         )
     }
 }

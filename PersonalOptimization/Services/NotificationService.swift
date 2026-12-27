@@ -15,6 +15,8 @@ enum NotificationIdentifier {
     static let reminderFastStartCategory = "reminder.fast.start"
     static let reminderFastEndCategory = "reminder.fast.end"
     static let reminderWorkoutCategory = "reminder.workout"
+    static let reminderWaterCategory = "reminder.water"
+    static let reminderPracticeCategory = "reminder.practice"
     static let routeKey = "route"
 
     static let actionLog8oz = "log_8oz"
@@ -166,8 +168,23 @@ final class NotificationService {
             options: []
         )
 
+        // The water check asks for a log too.
+        let reminderWater = UNNotificationCategory(
+            identifier: NotificationIdentifier.reminderWaterCategory,
+            actions: [log8, log16, log24, log32, skip],
+            intentIdentifiers: [],
+            options: []
+        )
+        let reminderPractice = UNNotificationCategory(
+            identifier: NotificationIdentifier.reminderPracticeCategory,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+
         center.setNotificationCategories([hydration, fastStart, fastEnd, learning,
-                                          reminderFastStart, reminderFastEnd, reminderWorkout])
+                                          reminderFastStart, reminderFastEnd, reminderWorkout,
+                                          reminderWater, reminderPractice])
     }
 
     // MARK: - Request helpers
@@ -220,6 +237,8 @@ final class NotificationService {
         case .fastStart: return NotificationIdentifier.reminderFastStartCategory
         case .fastEnd: return NotificationIdentifier.reminderFastEndCategory
         case .workoutReview: return NotificationIdentifier.reminderWorkoutCategory
+        case .waterCheck: return NotificationIdentifier.reminderWaterCategory
+        case .practice: return NotificationIdentifier.reminderPracticeCategory
         }
     }
 

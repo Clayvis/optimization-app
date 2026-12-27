@@ -70,7 +70,8 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
 
         switch category {
         case NotificationIdentifier.hydrationCategory,
-             NotificationIdentifier.reminderFastEndCategory:
+             NotificationIdentifier.reminderFastEndCategory,
+             NotificationIdentifier.reminderWaterCategory:
             handleHydrationAction(actionId, context: context)
         case NotificationIdentifier.fastStartCategory,
              NotificationIdentifier.fastEndCategory,

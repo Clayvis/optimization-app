@@ -40,6 +40,8 @@ struct SettingsView: View {
     @AppStorage(HabitReminderSettings.fastEndKey) var fastEndReminder = false
     @AppStorage(HabitReminderSettings.workoutReviewKey) var workoutReviewReminder = false
     @AppStorage(HabitReminderSettings.workoutDetectionKey) var workoutDetection = false
+    @AppStorage(HabitReminderSettings.waterCheckKey) var waterCheckReminder = false
+    @AppStorage(HabitReminderSettings.practiceKey) var practiceReminder = false
     @AppStorage(HabitReminderSettings.workoutReviewMinutesKey)
     var workoutReviewMinutes = HabitReminderSettings.defaultWorkoutReviewMinutes
     /// Minutes for a session as this iPhone last stored them, for a profile

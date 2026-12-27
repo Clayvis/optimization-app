@@ -67,8 +67,36 @@ final class NotificationServiceTests: XCTestCase {
             NotificationIdentifier.learningCategory,
             NotificationIdentifier.reminderFastStartCategory,
             NotificationIdentifier.reminderFastEndCategory,
-            NotificationIdentifier.reminderWorkoutCategory
+            NotificationIdentifier.reminderWorkoutCategory,
+            NotificationIdentifier.reminderWaterCategory,
+            NotificationIdentifier.reminderPracticeCategory
         ])
+    }
+
+    func test_reminderWaterCarriesTheWaterButtons() async throws {
+        try await service.register()
+        let water = fake.registeredCategories.first { $0.identifier == NotificationIdentifier.reminderWaterCategory }
+        XCTAssertEqual(water?.actions.map(\.identifier), [
+            NotificationIdentifier.actionLog8oz, NotificationIdentifier.actionLog16oz,
+            NotificationIdentifier.actionLog24oz, NotificationIdentifier.actionLog32oz,
+            NotificationIdentifier.actionSkip
+        ])
+    }
+
+    // The new reminders use their own categories, so the cleanup of the old
+    // habit reminders (categories "hydration" and "learning") leaves them be.
+    func test_waterAndPracticeRemindersSurviveTheOldReminderCleanup() async throws {
+        let water = HabitReminderPlan.Reminder(kind: .waterCheck, fireDate: jstDate(2026, 5, 5, 14, 0),
+                                               title: "t", body: "b", route: "water")
+        let practice = HabitReminderPlan.Reminder(kind: .practice, fireDate: jstDate(2026, 5, 5, 19, 0),
+                                                  title: "t", body: "b", route: "dojo")
+        await service.replaceHabitReminders([water, practice], timezone: jst)
+        await service.cancelHabitReminders()
+        let pending = await fake.pendingNotificationRequests()
+        XCTAssertEqual(pending.map(\.identifier).sorted(),
+                       ["reminder.practice.2026-05-05", "reminder.water.2026-05-05"])
+        XCTAssertEqual(Set(pending.map(\.content.categoryIdentifier)),
+                       [NotificationIdentifier.reminderWaterCategory, NotificationIdentifier.reminderPracticeCategory])
     }
 
     func test_reminderFastEndCarriesTheWaterButtons() async throws {

@@ -279,6 +279,16 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<3 where !canTap(female, in: app) { app.swipeUp() }
         female.tap()
         next.tap()
+        // Your day step: wake time, bedtime and reminders. Someone who fasts
+        // is offered the fast reminders; nothing is turned on here.
+        XCTAssertTrue(app.navigationBars["Your day"].waitForExistence(timeout: 10))
+        let fastReminder = app.switches["onboarding.reminder.fastStart"]
+        for _ in 0..<2 where !fastReminder.waitForExistence(timeout: 4) { app.swipeUp() }
+        XCTAssertTrue(fastReminder.waitForExistence(timeout: 5), "Fasting is on, so setup offers the fast reminders")
+        XCTAssertFalse(app.switches["onboarding.reminder.water"].exists)
+        capture("Quick profile, your day", app: app)
+        XCTAssertTrue(next.isEnabled, "The default wake time and bedtime are fine")
+        next.tap()
         // Apple Health step: optional, skipped here.
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         next.tap()
@@ -320,6 +330,15 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(next.isEnabled, "Fasting is off and asks nothing")
         next.tap()
         XCTAssertTrue(app.segmentedControls["onboarding.minutes"].waitForExistence(timeout: 10))
+        next.tap()
+        // Your day step: fasting is off, so the water check is offered in
+        // place of the fast reminders. Left as it is.
+        XCTAssertTrue(app.navigationBars["Your day"].waitForExistence(timeout: 10))
+        let waterReminder = app.switches["onboarding.reminder.water"]
+        for _ in 0..<2 where !waterReminder.waitForExistence(timeout: 4) { app.swipeUp() }
+        XCTAssertTrue(waterReminder.waitForExistence(timeout: 5), "Fasting is off, so setup offers the water check")
+        XCTAssertFalse(app.switches["onboarding.reminder.fastStart"].exists)
+        capture("New user, your day", app: app)
         next.tap()
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         capture("New user, Apple Health step", app: app)

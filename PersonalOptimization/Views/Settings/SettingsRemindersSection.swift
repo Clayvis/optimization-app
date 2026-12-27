@@ -4,8 +4,8 @@ import UserNotifications
 extension SettingsView {
 
     /// Opt-in reminders. They follow the Fast tab's schedule, the water log
-    /// and the wake time set in Time anchors, and come alongside the Lock
-    /// Screen status.
+    /// and the times set in Time anchors, and come alongside the Lock
+    /// Screen status. First-time setup shows the same switches.
     @ViewBuilder
     func remindersSection(profile: UserProfile) -> some View {
         Section {
@@ -28,22 +28,43 @@ extension SettingsView {
                     Text("\(workoutReviewMinutes) min after you wake")
                 }
             }
+            Group {
+                Toggle("Water check", isOn: $waterCheckReminder)
+                    .accessibilityIdentifier("settings.reminder.water")
+                    .accessibilityHint(Text("Halfway through your day, reminds you to drink when you're behind on water"))
+                // One water nudge a day: with End of fast on, that one is it.
+                if waterCheckReminder && fastEndReminder && FastingPlan.read(from: profile).enabled {
+                    Text("While End of fast is on, that reminder is the day's water check.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Practice", isOn: $practiceReminder)
+                    .accessibilityIdentifier("settings.reminder.practice")
+                    .accessibilityHint(Text("Reminds you when your evening learning time starts, unless you already practiced"))
+                if practiceReminder {
+                    LabeledContent("Practice time", value: Self.clockText(profile.learningWindowStartHHMM))
+                }
+            }
             Toggle("Workout detection", isOn: $workoutDetection)
                 .accessibilityHint(Text("Alerts you when your Watch shows a workout and nothing is open in the app, and when a Watch workout is saved"))
             if let reminderFeedback { Text(reminderFeedback).font(.caption) }
         } header: {
             Text("Reminders")
         } footer: {
-            Text("Fast reminders follow the Fast tab's schedule. The workout reminder counts from your wake time, and the end-of-fast water pace starts at it. Workout detection reads your Watch's exercise minutes from Health, so it can come a few minutes late.")
+            Text("Each reminder comes once a day at most, and not at all once the thing is logged. Fast reminders follow the Fast tab's schedule. The workout reminder counts from your wake time, and the water pace starts at it. The water check comes halfway between your wake time and your water cutoff, only when you're behind. Practice follows the evening learning time in Time anchors. Workout detection reads your Watch's exercise minutes from Health, so it can come a few minutes late.")
         }
         .disabled(requestingNotifications)
         .onChange(of: fastStartReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: fastEndReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutReviewReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutDetection) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: waterCheckReminder) { _, on in remindersChanged(turnedOn: on) }
+        .onChange(of: practiceReminder) { _, on in remindersChanged(turnedOn: on) }
         .onChange(of: workoutReviewMinutes) { _, _ in remindersChanged(turnedOn: false) }
-        // A wake time saved in Time anchors moves the reminders at once.
+        // Times saved in Time anchors move the reminders at once.
         .onChange(of: profile.wakeHHMM) { _, _ in remindersChanged(turnedOn: false) }
+        .onChange(of: profile.bedtimeHHMM) { _, _ in remindersChanged(turnedOn: false) }
+        .onChange(of: profile.learningWindowStartHHMM) { _, _ in remindersChanged(turnedOn: false) }
     }
 
     /// A stored "HH:MM" as the person's clock shows it ("6:30 AM"), or "Not

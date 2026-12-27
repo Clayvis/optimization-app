@@ -113,7 +113,115 @@ final class HabitReminderPlanTests: XCTestCase {
         XCTAssertEqual(HabitReminderPlan.make(input).reminders.map(\.fireDate), [jstDate(4, 6, 15)])
     }
 
+    // MARK: - Water check and practice
+
+    // Wake 07:00 and cutoff 21:00 put the water check at 14:00, where the
+    // pace on a 100 oz day is 50 oz.
+
+    func test_waterCheckComesHalfwayThroughTheDayWhenBehind() {
+        let plan = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: waterOnly, loggedOz: 10))
+        XCTAssertEqual(plan.reminders.map(\.kind), [.waterCheck, .waterCheck])
+        XCTAssertEqual(plan.reminders.map(\.fireDate), [jstDate(4, 14, 0), jstDate(5, 14, 0)])
+        XCTAssertEqual(plan.reminders.map(\.route), ["water", "water"])
+        XCTAssertTrue(plan.reminders[0].body.contains("40 oz behind"), plan.reminders[0].body)
+        // A later day has no log yet, so it gives the pace instead.
+        XCTAssertTrue(plan.reminders[1].body.contains("50 oz"), plan.reminders[1].body)
+        XCTAssertFalse(plan.reminders[1].body.contains("behind"), plan.reminders[1].body)
+    }
+
+    func test_waterCheckStaysSilentTodayWhenOnPace() {
+        let plan = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: waterOnly, loggedOz: 45))
+        XCTAssertEqual(plan.reminders.map(\.fireDate), [jstDate(5, 14, 0)])
+    }
+
+    func test_waterCheckThatAlreadyPassedIsNotScheduled() {
+        let plan = HabitReminderPlan.make(extraInputs(now: jstDate(4, 15, 0), settings: waterOnly, loggedOz: 0))
+        XCTAssertEqual(plan.reminders.map(\.fireDate), [jstDate(5, 14, 0)])
+    }
+
+    // One water nudge a day: the end-of-fast reminder already is one.
+    func test_waterCheckYieldsToTheEndOfFastReminder() {
+        var settings = waterOnly
+        settings.fastEnd = true
+        let fasting = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: settings, windows: 2))
+        XCTAssertEqual(Set(fasting.reminders.map(\.kind)), [.fastEnd])
+        let notFasting = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: settings, windows: 0))
+        XCTAssertEqual(Set(notFasting.reminders.map(\.kind)), [.waterCheck])
+    }
+
+    func test_waterCheckNeedsATargetAndAReadableDay() {
+        var input = extraInputs(now: jstDate(4, 8, 0), settings: waterOnly)
+        input.waterTargetsOz = [0, 100]
+        XCTAssertEqual(HabitReminderPlan.make(input).reminders.map(\.fireDate), [jstDate(5, 14, 0)],
+                       "A day with no target gets no check")
+        input.waterTargetsOz = []
+        XCTAssertTrue(HabitReminderPlan.make(input).reminders.isEmpty)
+        XCTAssertEqual(HabitReminderPlan.waterCheckMinutes(wakeHHMM: "07:00", cutoffHHMM: "21:00"), 14 * 60)
+        XCTAssertEqual(HabitReminderPlan.waterCheckMinutes(wakeHHMM: "06:30", cutoffHHMM: "21:00"), 13 * 60 + 45)
+        XCTAssertNil(HabitReminderPlan.waterCheckMinutes(wakeHHMM: "21:00", cutoffHHMM: "07:00"))
+        XCTAssertNil(HabitReminderPlan.waterCheckMinutes(wakeHHMM: "", cutoffHHMM: "21:00"))
+    }
+
+    func test_practiceFollowsTheLearningTimeAndSkipsTodayOncePracticed() {
+        let notYet = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: practiceOnly))
+        XCTAssertEqual(notYet.reminders.map(\.kind), [.practice, .practice])
+        XCTAssertEqual(notYet.reminders.map(\.fireDate), [jstDate(4, 19, 30), jstDate(5, 19, 30)])
+        XCTAssertEqual(notYet.reminders.map(\.route), ["dojo", "dojo"])
+        let practiced = HabitReminderPlan.make(extraInputs(now: jstDate(4, 8, 0), settings: practiceOnly,
+                                                           practicedToday: true))
+        XCTAssertEqual(practiced.reminders.map(\.fireDate), [jstDate(5, 19, 30)])
+        let late = HabitReminderPlan.make(extraInputs(now: jstDate(4, 20, 0), settings: practiceOnly))
+        XCTAssertEqual(late.reminders.map(\.fireDate), [jstDate(5, 19, 30)])
+    }
+
+    func test_practiceWithAnUnreadableTimeSchedulesNothing() {
+        var input = extraInputs(now: jstDate(4, 8, 0), settings: practiceOnly)
+        input.practiceHHMM = ""
+        XCTAssertTrue(HabitReminderPlan.make(input).reminders.isEmpty)
+    }
+
+    func test_newKindsHaveTheirOwnIdentifiersAndCountAsEnabled() {
+        let water = HabitReminderPlan.Reminder(kind: .waterCheck, fireDate: jstDate(4, 14, 0),
+                                               title: "t", body: "b", route: "water")
+        let practice = HabitReminderPlan.Reminder(kind: .practice, fireDate: jstDate(4, 19, 30),
+                                                  title: "t", body: "b", route: "dojo")
+        XCTAssertEqual(water.identifier(timezone: jst), "reminder.water.2026-05-04")
+        XCTAssertEqual(practice.identifier(timezone: jst), "reminder.practice.2026-05-04")
+        XCTAssertTrue(waterOnly.anyEnabled)
+        XCTAssertTrue(practiceOnly.anyEnabled)
+        XCTAssertFalse(HabitReminderPlan.Settings(fastStart: false, fastEnd: false, workoutReview: false,
+                                                  workoutReviewMinutesAfterWake: 30).anyEnabled)
+    }
+
+    func test_settingsReadTheNewSwitches() throws {
+        let name = "HabitReminderPlanTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertFalse(HabitReminderSettings.current(defaults).waterCheck, "Off until turned on")
+        XCTAssertFalse(HabitReminderSettings.current(defaults).practice, "Off until turned on")
+        defaults.set(true, forKey: HabitReminderSettings.waterCheckKey)
+        defaults.set(true, forKey: HabitReminderSettings.practiceKey)
+        XCTAssertTrue(HabitReminderSettings.current(defaults).waterCheck)
+        XCTAssertTrue(HabitReminderSettings.current(defaults).practice)
+        XCTAssertFalse(HabitReminderSettings.current(defaults).fastStart)
+    }
+
     // MARK: - Helpers
+
+    private let waterOnly = HabitReminderPlan.Settings(fastStart: false, fastEnd: false, workoutReview: false,
+                                                       workoutReviewMinutesAfterWake: 30, waterCheck: true)
+    private let practiceOnly = HabitReminderPlan.Settings(fastStart: false, fastEnd: false, workoutReview: false,
+                                                          workoutReviewMinutesAfterWake: 30, practice: true)
+
+    /// Two days planned, 100 oz each, practice at 19:30.
+    private func extraInputs(now: Date, settings: HabitReminderPlan.Settings, loggedOz: Double = 0,
+                             practicedToday: Bool = false, windows: Int = 0) -> HabitReminderPlan.Inputs {
+        var input = inputs(now: now, settings: settings, loggedOz: loggedOz, windows: windows)
+        input.waterTargetsOz = [100, 100]
+        input.practicedToday = practicedToday
+        input.practiceHHMM = "19:30"
+        return input
+    }
 
     private let allOn = HabitReminderPlan.Settings(fastStart: true, fastEnd: true, workoutReview: true,
                                                    workoutReviewMinutesAfterWake: 30)

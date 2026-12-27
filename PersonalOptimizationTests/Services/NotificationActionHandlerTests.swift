@@ -29,6 +29,17 @@ final class NotificationActionHandlerTests: XCTestCase {
         XCTAssertEqual(entries.first?.amountOz, 8)
     }
 
+    func test_log16ozAction_onTheWaterCheckReminder_writesHydrationEntry() throws {
+        let container = try InMemoryContainer.make()
+        NotificationActionHandler.shared.attach(modelContainer: container)
+        NotificationActionHandler.shared.handle(
+            actionId: NotificationIdentifier.actionLog16oz,
+            category: NotificationIdentifier.reminderWaterCategory
+        )
+        let entries = try container.mainContext.fetch(FetchDescriptor<HydrationEntry>())
+        XCTAssertEqual(entries.map(\.amountOz), [16])
+    }
+
     func test_skipAction_doesNotWriteLog() throws {
         let container = try InMemoryContainer.make()
         NotificationActionHandler.shared.attach(modelContainer: container)

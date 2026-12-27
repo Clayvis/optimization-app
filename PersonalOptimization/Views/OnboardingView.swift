@@ -1,9 +1,11 @@
 import SwiftUI
 import SwiftData
 import HealthKit
+import UserNotifications
 
-/// Four short steps: about you, your fasting plan, your daily plan, and an
-/// optional Apple Health connection. Only explicit profile choices are saved;
+/// Five short steps: about you, your fasting plan, your daily plan, your
+/// day (wake time, bedtime and optional reminders), and an optional Apple
+/// Health connection. Only explicit profile choices are saved;
 /// nutrition targets and detailed schedules stay available in their surfaces.
 /// Each step checks only its own fields, and the body fields explain a
 /// problem inline under the fields instead of in a generic error banner.
@@ -17,10 +19,21 @@ struct OnboardingView: View {
     // Off by default: fasting is a choice, not an assumption.
     @State private var fastingPlan = FastingPlan(enabled: false, startMinute: 20 * 60, lengthMinutes: 16 * 60,
                                                  trainsFasted: nil)
-    private static let stepCount = 4
-    private static let healthStep = 3
+    private static let stepCount = 5
+    private static let dayStep = 3
     private static let bodyHintID = "onboarding.bodyHint"
-    private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Apple Health"]
+    private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Your day", "Apple Health"]
+    /// Wake time and bedtime. The other anchors keep the profile's values
+    /// and are edited later in Settings > Daily plan > Time anchors.
+    @State private var anchors = ScheduleAnchorDraft()
+    // The same switches as Settings > Reminders and Lock Screen. All start off.
+    @AppStorage(HabitReminderSettings.fastStartKey) private var fastStartReminder = false
+    @AppStorage(HabitReminderSettings.fastEndKey) private var fastEndReminder = false
+    @AppStorage(HabitReminderSettings.workoutReviewKey) private var workoutReviewReminder = false
+    @AppStorage(HabitReminderSettings.waterCheckKey) private var waterCheckReminder = false
+    @AppStorage(HabitReminderSettings.practiceKey) private var practiceReminder = false
+    /// Shown when iOS did not allow notifications after a switch went on.
+    @State private var reminderNote: String?
     /// Save failures (the store), shown in the banner.
     @State private var errorMessage: String?
     /// The body fields' problem, shown under the fields after Continue.
@@ -44,6 +57,7 @@ struct OnboardingView: View {
                         case 0: profileFields
                         case 1: FastingPlanEditor(plan: $fastingPlan)
                         case 2: goalFields
+                        case Self.dayStep: dayFields
                         default: healthFields
                         }
                     }
@@ -73,9 +87,12 @@ struct OnboardingView: View {
                     }
                         .buttonStyle(.borderedProminent)
                         .tint(Theme.matcha)
-                        // The fasting step waits for an answer on fasted training.
+                        // The fasting step waits for an answer on fasted
+                        // training, and the day step for a bedtime after the
+                        // wake time (the reason shows under the pickers).
                         .disabled(isSaving || !prepared || connectingHealth
-                                  || (step == 1 && fastingPlan.enabled && fastingPlan.trainsFasted == nil))
+                                  || (step == 1 && fastingPlan.enabled && fastingPlan.trainsFasted == nil)
+                                  || (step == Self.dayStep && !anchors.isValid))
                         .accessibilityIdentifier("onboarding.continue")
                 }
                 .padding(16)
@@ -220,6 +237,61 @@ struct OnboardingView: View {
         }
     }
 
+    /// Wake time and bedtime place the day's water pace, the reminders and
+    /// any schedule template. The reminders are optional and all start off;
+    /// iOS asks for notification access the first time one is turned on.
+    private var dayFields: some View {
+        Group {
+            Section {
+                DatePicker("Wake time", selection: $anchors.wakeDate, displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("onboarding.wake")
+                DatePicker("Bedtime", selection: $anchors.bedtimeDate, displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("onboarding.bedtime")
+                if let message = anchors.validationMessage {
+                    Label(message, systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("onboarding.dayHint")
+                }
+            } header: {
+                Text("Your usual day")
+            } footer: {
+                Text("Your water pace and reminders count from these times.")
+            }
+            Section {
+                if fastingPlan.enabled {
+                    Toggle("Start of fast", isOn: $fastStartReminder)
+                        .accessibilityIdentifier("onboarding.reminder.fastStart")
+                    Toggle("End of fast, water check", isOn: $fastEndReminder)
+                        .accessibilityIdentifier("onboarding.reminder.fastEnd")
+                } else {
+                    Toggle("Water check", isOn: $waterCheckReminder)
+                        .accessibilityIdentifier("onboarding.reminder.water")
+                }
+                Toggle("Workout of the day", isOn: $workoutReviewReminder)
+                    .accessibilityIdentifier("onboarding.reminder.workout")
+                Toggle("Practice", isOn: $practiceReminder)
+                    .accessibilityIdentifier("onboarding.reminder.practice")
+                if let reminderNote {
+                    Text(reminderNote)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("onboarding.reminderNote")
+                }
+            } header: {
+                Text("Reminders")
+            } footer: {
+                Text("All optional, and each comes once a day at most. You can change them later in Settings > Reminders and Lock Screen.")
+            }
+            .onChange(of: fastStartReminder) { _, on in reminderChanged(turnedOn: on) }
+            .onChange(of: fastEndReminder) { _, on in reminderChanged(turnedOn: on) }
+            .onChange(of: waterCheckReminder) { _, on in reminderChanged(turnedOn: on) }
+            .onChange(of: workoutReviewReminder) { _, on in reminderChanged(turnedOn: on) }
+            .onChange(of: practiceReminder) { _, on in reminderChanged(turnedOn: on) }
+        }
+    }
+
     /// Optional: the system permission sheet on tap, nothing on skip.
     private var healthFields: some View {
         Section {
@@ -277,8 +349,25 @@ struct OnboardingView: View {
 
     private func prepare() {
         guard !prepared else { return }
-        _ = ProfileService.currentOrCreate(modelContext: modelContext)
+        anchors = ScheduleAnchorDraft.from(profile: ProfileService.currentOrCreate(modelContext: modelContext))
         prepared = true
+    }
+
+    /// The first switch turned on asks iOS for notification access. The
+    /// reminders themselves are scheduled when setup finishes.
+    private func reminderChanged(turnedOn: Bool) {
+        guard turnedOn else { return }
+        Task {
+            do {
+                _ = try await NotificationService.shared.register()
+                let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                reminderNote = status == .authorized || status == .provisional
+                    ? nil
+                    : String(localized: "Notifications are off for this app. Allow them in iOS Settings and the reminders you chose will start.")
+            } catch {
+                reminderNote = String(localized: "Notifications could not be turned on: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Asks for Health access. Any answer, or an error, leaves setup free to
@@ -319,7 +408,11 @@ struct OnboardingView: View {
         defer { isSaving = false }
         do {
             fastingPlan.write(to: profile)
+            // Saved by completeQuickSetup, in the same save as the rest.
+            if anchors.isValid { anchors.writeTo(profile: profile) }
             try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: modelContext)
+            // Schedules the reminders chosen above; does nothing when none is on.
+            Task { await HabitReminderInstaller.refresh(context: modelContext) }
         } catch {
             errorMessage = error.localizedDescription
         }
