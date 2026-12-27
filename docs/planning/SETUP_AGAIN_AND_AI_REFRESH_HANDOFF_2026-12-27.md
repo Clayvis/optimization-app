@@ -200,6 +200,52 @@ Test-only change in the third commit:
 
 No assertion was removed or loosened.
 
+Commit `a90d4e5` (the third commit):
+
+4. Run 52146294146: Release build passed and iPhone Duo passed in full.
+   iPhone 18 Pro got no runner.
+5. Run 52152564939 (same commit on the temporary branch): Release build got
+   no runner. iPhone 18 Pro failed one test,
+   `test_unknownBarcodeBecomesAFoodTheNextScanFinds`: "Failed to determine
+   hittability of "nutrition.newFood.log" Button: Activation point invalid"
+   (on the known infrastructure list). iPhone Duo failed one test,
+   `testInBodyPhotoPrefillsValuesForReview`: "Failed to terminate" the app
+   (also on the list). This branch changes no nutrition, barcode or InBody
+   file.
+6. Run 52160411929 (the one re-run the rule allows): Release build passed.
+   iPhone 18 Pro got no runner. iPhone Duo failed one test,
+   `test_skinShowsThroughoutAndTurnsOff`: "Water opens from the Grand Line
+   screen".
+
+The nutrition card test was not reported as failing in any of the three.
+
+The Water failure is an assertion, so it was not run again as it stood. It has
+the shape of the nutrition card failure: a tap on a row, and the destination
+never appears. This branch does not change the Grand Line screen or Water. The
+Today rows on the Grand Line screen are plain buttons that set the
+destination, and the screen rebuilds them whenever the day refreshes
+(`refreshDay()`, on load and on two notifications), so Water can move after
+its frame is read. **The cause is not proven.** The failure list showed only
+"Screen now:", because the tree started on the message's second line.
+
+Test-only change in the fourth commit:
+
+- `waitUntilStill` and `screenSummary` are now extensions shared by the UI
+  test classes (same file, no new source file). The summary lists the bars
+  first, so the cut at 1,800 characters keeps them.
+- `GrandLineSkinUITests.reveal` waits for the element to hold still, and
+  reveals it once more if a glide carried it off. The Water retry taps wait
+  the same way.
+- Every "Screen now" message in that test now starts with the one-line
+  summary and then gives the full tree as before.
+
+No assertion was removed or loosened.
+
+Checked locally: the three UI test files typecheck together against the
+iPhone simulator SDK and XCTest in Xcode 27.2, with Swift 6 and warnings as
+errors (`swiftc -typecheck`; nothing was built or run), and the summary logic
+was run on a sample tree.
+
 ## Follow-ups not done here
 
 - Streaming the reply, which would remove the long silent wait on plans.

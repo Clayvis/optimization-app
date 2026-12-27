@@ -136,7 +136,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // the frame read just before it, so a late shift sends it to a
         // neighbour (Quick add meal sits right under the card). Tap only
         // once the card has stopped moving.
-        _ = waitUntilStill(card)
+        _ = card.waitUntilStill()
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
@@ -144,13 +144,14 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // the card can still take a tap, send it again, as openScheduleRow
         // does.
         for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && canTap(card, in: app) {
-            _ = waitUntilStill(card, timeout: 5)
+            _ = card.waitUntilStill(timeout: 5)
             card.tap()
         }
         // This step has failed on the Duo with the card no longer tappable
         // and no day view. The message names what was on screen instead.
+        let watched = ["nutrition.", "today.nutritionCard", "today.quickAddMeal"]
         XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10),
-                      "The nutrition card opens the day view. On screen: \(screenSummary(app))")
+                      "The nutrition card opens the day view. On screen: \(app.screenSummary(watching: watched))")
         addBreakfast.tap()
 
         let name = app.textFields["nutrition.newFood.name"]
@@ -925,45 +926,6 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         return false
     }
 
-    /// True once `element`'s frame reads the same twice, `quiet` apart: the
-    /// screen around it has stopped laying out or scrolling. False if it
-    /// never settles in `timeout`; the caller's own checks then decide.
-    private func waitUntilStill(_ element: XCUIElement, quiet: TimeInterval = 0.75,
-                                timeout: TimeInterval = 10) -> Bool {
-        guard element.waitForExistence(timeout: timeout) else { return false }
-        let deadline = Date().addingTimeInterval(timeout)
-        var last = element.frame
-        repeat {
-            Thread.sleep(forTimeInterval: quiet)
-            guard element.exists else { return false }
-            let frame = element.frame
-            if frame == last, !frame.isEmpty { return true }
-            last = frame
-        } while Date() < deadline
-        return false
-    }
-
-    /// What is on screen, on one line, for a failure message: the navigation
-    /// bars, alerts, sheets and popovers, the selected tab, and the
-    /// nutrition controls. CI's failure list shows only a message's first
-    /// line, so the full `debugDescription` (many lines) never reaches it.
-    /// Built only when an assertion fails.
-    private func screenSummary(_ app: XCUIApplication) -> String {
-        let wanted = ["NavigationBar,", "Alert,", "Sheet,", "Popover,", "Selected",
-                      "identifier: 'nutrition.", "identifier: 'today.nutritionCard'",
-                      "identifier: 'today.quickAddMeal'"]
-        let lines = app.debugDescription.split(separator: "\n").compactMap { line -> String? in
-            guard wanted.contains(where: { line.contains($0) }) else { return nil }
-            // Drop the element's address ("0x105f0a2c0, "); it says nothing.
-            return line.split(separator: ",")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.hasPrefix("0x") }
-                .joined(separator: ", ")
-        }
-        let summary = lines.isEmpty ? "nothing recognised" : lines.joined(separator: " | ")
-        return String(summary.prefix(1_800))
-    }
-
     /// `isHittable` without the trap. A lazy list or form can list a row that
     /// exists but has no laid-out frame yet (empty, not finite, or off the
     /// window). Asking `isHittable` then records "Failed to determine
@@ -1067,6 +1029,67 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
                    thenDragTo: origin.withOffset(CGVector(dx: x, dy: window.height * to)),
                    withVelocity: .slow,
                    thenHoldForDuration: 0.4)
+    }
+}
+
+// MARK: - Shared by the UI test classes
+
+extension XCUIElement {
+    /// True once the element's frame reads the same twice, `quiet` apart: the
+    /// screen around it has stopped laying out or scrolling, so a tap aimed
+    /// at that frame lands on it. False if it never settles in `timeout`;
+    /// the caller's own checks then decide.
+    func waitUntilStill(quiet: TimeInterval = 0.75, timeout: TimeInterval = 10) -> Bool {
+        guard waitForExistence(timeout: timeout) else { return false }
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = frame
+        repeat {
+            Thread.sleep(forTimeInterval: quiet)
+            guard exists else { return false }
+            let now = frame
+            if now == last, !now.isEmpty { return true }
+            last = now
+        } while Date() < deadline
+        return false
+    }
+}
+
+extension XCUIApplication {
+    /// What is on screen, on one line, for a failure message: the navigation
+    /// bars, alerts, sheets and popovers, the selected tab, and the elements
+    /// whose identifier starts with one of `watching`. CI's failure list
+    /// shows only a message's first line, so the full `debugDescription`
+    /// (many lines) never reaches it. Built only when an assertion fails.
+    func screenSummary(watching identifiers: [String] = []) -> String {
+        Self.summary(of: debugDescription, watching: identifiers)
+    }
+
+    /// `screenSummary` on the first line, then the full tree for the log.
+    func screenReport(watching identifiers: [String] = []) -> String {
+        let tree = debugDescription
+        return Self.summary(of: tree, watching: identifiers) + "\n" + tree
+    }
+
+    private static func summary(of tree: String, watching identifiers: [String]) -> String {
+        let chrome = ["NavigationBar,", "Alert,", "Sheet,", "Popover,", "Selected"]
+        let watched = identifiers.map { "identifier: '\($0)" }
+        // The bars and overlays go first: the line is cut at a fixed length,
+        // and they say which screen this is.
+        var first: [String] = []
+        var rest: [String] = []
+        for line in tree.split(separator: "\n") {
+            let isChrome = chrome.contains { line.contains($0) }
+            guard isChrome || watched.contains(where: { line.contains($0) }) else { continue }
+            // Drop the element's address ("0x105f0a2c0, "); it says nothing.
+            let short = line.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.hasPrefix("0x") }
+                .joined(separator: ", ")
+            if isChrome { first.append(short) } else { rest.append(short) }
+        }
+        let lines = first + rest
+        let summary = lines.isEmpty ? "nothing recognized" : lines.joined(separator: " | ")
+        return String(summary.prefix(1_800))
     }
 }
 
