@@ -96,6 +96,17 @@ final class GrandLineSkinUITests: XCTestCase {
                       "Settings > Look shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
         snapshot("07-settings-switch", app)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        // A tap that lands while the list is still gliding only stops the
+        // scroll, and the skin stays on (the standard tabs never came back
+        // on the iPhone 18 Pro in CI on 2026-12-27). While the switch is
+        // still there and still reads on, tap it again; a switch that
+        // already reads off is never tapped a second time.
+        for attempt in 1...2 where !waitForTab("Today", symbol: "sun.max.fill", in: app, timeout: 8)
+            && toggle.exists && (toggle.value as? String) == "1" {
+            snapshot("07a-switch-tap-\(attempt)-did-not-land", app)
+            _ = reveal(toggle, in: app)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
 
         XCTAssertTrue(waitForTab("Today", symbol: "sun.max.fill", in: app, timeout: 20),
                       "The standard Today tab is back. Screen now:\n\(app.debugDescription)")
