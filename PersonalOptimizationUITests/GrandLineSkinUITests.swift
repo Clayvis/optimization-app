@@ -53,7 +53,17 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(reveal(water, in: app),
                       "The Grand Line screen lists Water as an open goal. Screen now:\n\(app.debugDescription)")
         water.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["hydration.dayType"].waitForExistence(timeout: 15))
+        // The tap can be lost: one sent while the list still glides after a
+        // swipe only stops the scroll (on the iPhone Duo the Water screen
+        // never opened). While Water can still take a tap, record the screen
+        // and tap again.
+        let hydration = app.descendants(matching: .any)["hydration.dayType"]
+        for attempt in 1...2 where !hydration.waitForExistence(timeout: 8) && water.isHittableOnScreen(in: app) {
+            snapshot("05a-water-tap-\(attempt)-did-not-open", app)
+            water.tap()
+        }
+        XCTAssertTrue(hydration.waitForExistence(timeout: 15),
+                      "Water opens from the Grand Line screen. Screen now:\n\(app.debugDescription)")
         snapshot("05b-water-from-grand-line", app)
         goBack(to: app.navigationBars["Grand Line"], in: app)
 

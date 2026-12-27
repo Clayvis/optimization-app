@@ -152,6 +152,30 @@ both. Two UI test steps were made sturdier, with no assertion removed:
 Neither edit could be compiled or run on the Mac they were written on (no
 Xcode build there). CI on the push is the first build and run.
 
+## After PR 57 was merged (2026-12-27)
+
+- PR 57's branch at `85051c4` (run 52058096854) passed all three jobs on the
+  first attempt and was merged into `main` as `0f46a69` on the owner's word.
+- The run on `main` for the same tree (52064244044) passed Release and
+  iPhone 18 Pro and failed the iPhone Duo at
+  `GrandLineSkinUITests.swift:56`: after the tap on Water in the Grand Line
+  screen's Today section, the Water screen did not show within 15 seconds.
+  The step is new in PR 57. It passed on the Duo an hour earlier and on the
+  Pro in both runs.
+- Cause not confirmed. The CI log and the screenshots need a GitHub sign-in
+  that this session did not have. The working guess is a lost tap, the same
+  kind `PersonalOptimizationSmokeTests` describes for a list that is still
+  gliding after a swipe.
+- Change: the step now waits for the Water screen and, while the Water row
+  can still take a tap, saves a screenshot (`05a-water-tap-N-did-not-open`)
+  and taps again, up to twice. The final check is unchanged and now prints
+  the screen when it fails. If a run needed the second tap, the screenshot is
+  in the grand-line-screenshots artifact. A product fault that keeps the
+  first tap from opening Water would also show up there, so look at it once.
+- Pushed to `claude/grand-line-skin` on top of `main`, which also lets GitHub
+  mark PR 57 as merged (its base was that branch). It needs the owner's yes
+  before it goes to `main`.
+
 ## Next steps
 
 1. Device checks: import the folder from Files (once from On My iPhone, once
@@ -159,3 +183,5 @@ Xcode build there). CI on the push is the first build and run.
    and open the Grand Line screen with more than 14 days logged to see the map
    centered on the ship.
 2. Watch the first run after the CI change for the single-run behavior.
+3. On the phone, tap an open goal in the Grand Line screen's Today section a
+   few times and confirm it opens every time.
