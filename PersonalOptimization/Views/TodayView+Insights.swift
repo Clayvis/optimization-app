@@ -186,8 +186,10 @@ extension TodayView {
         dailyQuote = await quoteService.dailyQuote(
             style: profile.motivationStyle,
             customStylePrompt: profile.customStylePrompt,
-            // The AI quote also goes through Anthropic, so it needs consent too.
-            aiEnabled: profile.aiQuotesEnabled && AIConsent.isGranted()
+            // The AI quote also goes through Anthropic, so it needs consent
+            // too, and Daily AI use set to Off stops it like every AI call.
+            aiEnabled: profile.aiQuotesEnabled && AIConsent.isGranted() && profile.dailyTokenBudget > 0,
+            budget: TokenBudgetService.forUser(modelContext: modelContext)
         )
     }
 }

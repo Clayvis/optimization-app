@@ -49,10 +49,13 @@ struct LabInterpretationService {
                 systemPrompt: Self.systemPrompt,
                 userPrompt: context,
                 maxTokens: 700,
+                // A read across many markers: the current models' own default,
+                // above what a 700-token answer would get.
+                effort: .medium,
                 allowFallback: true,
                 budget: budget
             )
-            budget.record(inputTokens: response.inputTokens, outputTokens: response.outputTokens)
+            // The client counts the call against the budget it was given.
             logger.info("Lab interpretation generated tokens=\(response.totalTokens, privacy: .public)")
             return response.text
         } catch ClaudeAPIError.missingAPIKey {

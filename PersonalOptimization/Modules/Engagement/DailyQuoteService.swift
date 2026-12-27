@@ -52,10 +52,13 @@ final class DailyQuoteService {
 
     /// Calls Haiku for a fresh quote tuned to the user's style. Falls back to the
     /// curated quote on any error so the UI is never empty. Cached per day.
+    /// `budget` is the daily AI allowance the live call is checked against
+    /// and counted in; a stand-in API from a test ignores it.
     func dailyQuote(style: String,
                     customStylePrompt: String?,
                     aiEnabled: Bool,
-                    model: String = "claude-haiku-4-5-20251001") async -> DailyQuote {
+                    model: String = ClaudeModel.haiku55.rawValue,
+                    budget: TokenBudgetService? = nil) async -> DailyQuote {
         let curated = curatedQuote(style: style, customStylePrompt: customStylePrompt)
         guard aiEnabled else { return curated }
 
@@ -78,8 +81,9 @@ final class DailyQuoteService {
         """
         let user = "Today's quote, please."
 
+        let caller: CoachAPIInvoking = api is LiveCoachAPI ? LiveCoachAPI(budget: budget) : api
         do {
-            let response = try await api.complete(
+            let response = try await caller.complete(
                 model: model,
                 systemPrompt: system,
                 userPrompt: user,

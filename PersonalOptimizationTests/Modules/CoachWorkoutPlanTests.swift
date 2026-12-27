@@ -87,6 +87,17 @@ final class CoachWorkoutPlanTests: XCTestCase {
         XCTAssertNil(template(plan).note, "Sharing turned off is a choice, not an outage")
     }
 
+    /// Daily AI use set to Off, or the day's allowance used up.
+    func test_withoutAIAllowance_savesTheLocalPlanWithoutTheOfflineNote() async throws {
+        for dailyBudget in [0, 25_000] {
+            let api = PlanStubAPI(error: ClaudeAPIError.budgetExceeded(spentToday: dailyBudget, dailyBudget: dailyBudget,
+                                                                       estimated: 5_000))
+            let plan = try await awaitPlan(service(api))
+            XCTAssertEqual(plan.modelUsed, "local-rules")
+            XCTAssertNil(template(plan).note, "The person's own allowance is a choice, not an outage")
+        }
+    }
+
     func test_coachFailure_savesTheLocalPlanWithTheOfflineNote() async throws {
         let api = PlanStubAPI(error: ClaudeAPIError.http(500, "overloaded"))
         let plan = try await awaitPlan(service(api))

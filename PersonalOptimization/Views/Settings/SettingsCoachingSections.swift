@@ -73,13 +73,9 @@ extension SettingsView {
                 Label("Coach learns about you", systemImage: "person.text.rectangle")
             }
             Picker("Motivation style", selection: $profile.motivationStyle) {
-                Text("Balanced").tag("balanced")
-                Text("Stoic").tag("stoic")
-                Text("Holistic").tag("holistic")
-                Text("Warrior").tag("warrior")
-                Text("Spiritual").tag("spiritual")
-                Text("Scientific").tag("scientific")
-                Text("Custom").tag("custom")
+                ForEach(CoachStyleOption.all, id: \.id) { style in
+                    Text(style.title).tag(style.id)
+                }
             }
             if profile.motivationStyle == "custom" {
                 TextField("Custom style notes",

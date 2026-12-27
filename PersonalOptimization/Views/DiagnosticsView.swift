@@ -504,7 +504,7 @@ struct DiagnosticsView: View {
         guard !testInFlight else { return }
         testInFlight = true
         defer { testInFlight = false }
-        let model = profiles.first?.anthropicModel ?? "claude-haiku-4-5-20251001"
+        let model = profiles.first?.anthropicModel ?? ClaudeModel.haiku55.rawValue
         do {
             let response = try await ClaudeAPIClient.shared.complete(
                 model: model,
