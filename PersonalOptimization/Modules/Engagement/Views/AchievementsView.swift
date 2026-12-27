@@ -15,6 +15,11 @@ struct AchievementsView: View {
         AchievementRegistry.unlockDates(unlocked)
     }
 
+    /// Measured values behind the progress line on locked goal-based rows.
+    @State private var metricValues = AchievementMetricValues()
+
+    private var pirate: Bool { GrandLineSkin.isActive }
+
     private var unlockedCount: Int { AchievementRegistry.earnedCount(unlocked) }
     private var totalCount: Int { AchievementRegistry.allAchievements.count }
 
@@ -24,16 +29,18 @@ struct AchievementsView: View {
                 HStack {
                     Image(systemName: "trophy.fill").foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(unlockedCount) of \(totalCount) unlocked")
+                        Text(pirate ? "\(unlockedCount) of \(totalCount) bounties claimed"
+                                    : "\(unlockedCount) of \(totalCount) unlocked")
                             .font(.body.weight(.semibold))
-                        Text("Identity wins. No points, no leaderboard.")
+                        Text(pirate ? "Every bounty earned at sea, none bought."
+                                    : "Identity wins. No points, no leaderboard.")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
             }
             ForEach(AchievementRegistry.groupedByCategory, id: \.category) { group in
-                Section(group.category.displayName) {
+                Section(group.category.title(pirate: pirate)) {
                     ForEach(group.items, id: \.id) { def in
                         achievementRow(def)
                     }
@@ -43,7 +50,9 @@ struct AchievementsView: View {
         .navigationTitle(SkinWord.screenAchievements.text)
         .task {
             // Re-evaluate on appear so any deltas surface immediately.
-            _ = try? AchievementService(modelContext: modelContext).evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
+            let service = AchievementService(modelContext: modelContext)
+            _ = try? service.evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
+            metricValues = service.currentMetricValues()
         }
     }
 
@@ -60,12 +69,15 @@ struct AchievementsView: View {
                     .foregroundStyle(isUnlocked ? Color.accentColor : Color.secondary)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(def.name)
+                Text(def.displayName(pirate: pirate))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(isUnlocked ? .primary : .secondary)
-                Text(def.description)
+                Text(def.displayDescription(pirate: pirate))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !isUnlocked, let goal = def.goal {
+                    progressLine(goal)
+                }
                 if let date = unlockedAt {
                     Text("Unlocked \(date.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption2)
@@ -79,5 +91,22 @@ struct AchievementsView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// How far along a locked achievement is, so the next win is visible.
+    @ViewBuilder
+    private func progressLine(_ goal: AchievementGoal) -> some View {
+        let fraction = goal.progress(metricValues)
+        VStack(alignment: .leading, spacing: 2) {
+            ProgressView(value: fraction)
+                .tint(.accentColor)
+            if let text = goal.progressText(metricValues) {
+                Text(text)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.top, 2)
+        .accessibilityLabel("Progress \(Int((fraction * 100).rounded())) percent")
     }
 }

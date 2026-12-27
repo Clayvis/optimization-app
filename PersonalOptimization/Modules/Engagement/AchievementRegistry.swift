@@ -16,6 +16,21 @@ struct AchievementDefinition: Sendable {
     let description: String
     let category: AchievementCategory
     let glyph: String                       // SF Symbol
+    /// Threshold rule for achievements added from December 2026 on. Nil for the
+    /// original catalog, which `AchievementService.isUnlocked` evaluates by id.
+    var goal: AchievementGoal? = nil
+
+    /// Name to show: the pirate wording while the Grand Line skin is on, the
+    /// standard name otherwise (so the skin off reads exactly as before).
+    func displayName(pirate: Bool = GrandLineSkin.isActive) -> String {
+        guard pirate, let line = AchievementPirateCopy.line(for: id) else { return name }
+        return line.name
+    }
+
+    func displayDescription(pirate: Bool = GrandLineSkin.isActive) -> String {
+        guard pirate, let line = AchievementPirateCopy.line(for: id) else { return description }
+        return line.description
+    }
 }
 
 enum AchievementCategory: String, Codable, CaseIterable, Sendable {
@@ -24,6 +39,13 @@ enum AchievementCategory: String, Codable, CaseIterable, Sendable {
     case combo           // combinations of streaks
     case mastery         // breadth of usage
     case consistency     // streak-related (also covered by milestones, but smaller-grain)
+    // December 2026 expansion, by area
+    case hydration
+    case training
+    case sleep           // sleep and recovery
+    case nutrition       // nutrition, fasting and body
+    case learning
+    case habits          // showing up: days the app was used
 
     var displayName: String {
         switch self {
@@ -32,12 +54,42 @@ enum AchievementCategory: String, Codable, CaseIterable, Sendable {
         case .combo:       return "Combos"
         case .mastery:     return "Mastery"
         case .consistency: return "Consistency"
+        case .hydration:   return "Hydration"
+        case .training:    return "Training"
+        case .sleep:       return "Sleep and Recovery"
+        case .nutrition:   return "Nutrition and Body"
+        case .learning:    return "Learning"
+        case .habits:      return "Showing Up"
         }
+    }
+
+    var pirateName: String {
+        switch self {
+        case .firsts:      return "First Voyages"
+        case .cumulative:  return "Treasure Hoard"
+        case .combo:       return "Combination Attacks"
+        case .mastery:     return "Awakening"
+        case .consistency: return "Conqueror's Haki"
+        case .hydration:   return "Water Barrels"
+        case .training:    return "Armament Haki"
+        case .sleep:       return "Below Deck"
+        case .nutrition:   return "Galley and Sick Bay"
+        case .learning:    return "Observation Haki"
+        case .habits:      return "Log Pose"
+        }
+    }
+
+    func title(pirate: Bool = GrandLineSkin.isActive) -> String {
+        pirate ? pirateName : displayName
     }
 }
 
 enum AchievementRegistry {
-    static let allAchievements: [AchievementDefinition] = [
+    /// The original catalog plus the December 2026 expansion
+    /// (`AchievementRegistry+Expanded.swift`).
+    static let allAchievements: [AchievementDefinition] = coreAchievements + expandedAchievements
+
+    static let coreAchievements: [AchievementDefinition] = [
         // MARK: Firsts
         .init(id: "first_lift", name: "First Lift",
               description: "Logged your first lift session.",
@@ -168,10 +220,18 @@ final class AchievementService {
         let alreadyUnlockedIDs = Set(alreadyUnlocked.map(\.identifier))
 
         let metrics = computeMetrics(asOf: date)
+        // Goal-based achievements read the measured values; skip the extra
+        // reads once every one of them is unlocked.
+        let needsValues = AchievementRegistry.allAchievements.contains {
+            $0.goal != nil && !alreadyUnlockedIDs.contains($0.id)
+        }
+        let values = needsValues ? currentMetricValues() : AchievementMetricValues()
         var unlocked: [Achievement] = []
 
         for definition in AchievementRegistry.allAchievements where !alreadyUnlockedIDs.contains(definition.id) {
-            if isUnlocked(definitionID: definition.id, metrics: metrics) {
+            let earned = definition.goal.map { $0.isMet(values) }
+                ?? isUnlocked(definitionID: definition.id, metrics: metrics)
+            if earned {
                 let row = Achievement(identifier: definition.id, unlockedAt: date)
                 modelContext.insert(row)
                 unlocked.append(row)
@@ -196,6 +256,13 @@ final class AchievementService {
     func markCelebrationShown(_ achievement: Achievement) {
         achievement.celebrationShown = true
         modelContext.saveOrLog()
+    }
+
+    /// Every measured value the goal-based achievements read, for evaluation
+    /// and for the progress line on a locked achievement.
+    func currentMetricValues() -> AchievementMetricValues {
+        AchievementMetricsBuilder.build(modelContext: modelContext,
+                                        calendar: UserCalendar.current(modelContext: modelContext))
     }
 
     /// Returns the unlocked subset for UI rendering (id → unlock date).
