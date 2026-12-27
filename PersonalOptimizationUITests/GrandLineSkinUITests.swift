@@ -58,8 +58,8 @@ final class GrandLineSkinUITests: XCTestCase {
         settingsTile.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 15), "Settings opens")
         let toggle = app.switches["settings.grandLine.toggle"]
-        for _ in 0..<14 where !toggle.isHittableOnScreen(in: app) { app.swipeUp() }
-        XCTAssertTrue(waitUntilHittable(toggle), "Settings shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
+        XCTAssertTrue(reveal(toggle, in: app),
+                      "Settings shows the One Piece skin switch. Screen now:\n\(app.debugDescription)")
         snapshot("07-settings-switch", app)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
 
@@ -115,6 +115,15 @@ final class GrandLineSkinUITests: XCTestCase {
         back.tap()
         if !parent.waitForExistence(timeout: 8), back.isHittableOnScreen(in: app) { back.tap() }
         XCTAssertTrue(parent.waitForExistence(timeout: 10), "Back returns. Screen now:\n\(app.debugDescription)")
+    }
+
+    /// Swipes until `element` can take a tap: up first (a form creates rows
+    /// only near the viewport), then back down, since one gliding swipe can
+    /// carry a short section past the screen (seen on the iPhone Duo).
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<14 where !element.isHittableOnScreen(in: app) { app.swipeUp() }
+        for _ in 0..<14 where !element.isHittableOnScreen(in: app) { app.swipeDown() }
+        return waitUntilHittable(element, timeout: 5)
     }
 
     private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
