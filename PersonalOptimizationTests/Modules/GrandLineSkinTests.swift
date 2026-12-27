@@ -67,6 +67,19 @@ final class GrandLineSkinTests: XCTestCase {
         XCTAssertFalse(GrandLineSkin.shared.isActive)
     }
 
+    /// With the skin off nothing is published for the Home Screen widget or
+    /// the Lock Screen status: a frame name left by an earlier session is
+    /// cleared, so both draw the standard mascot and ring.
+    func test_widgetBridge_clearsThePublishedFrameWhileTheSkinIsOff() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: AppGroupContainer.identifier))
+        XCTAssertFalse(GrandLineSkin.isActive, "Unit tests run with the standard look")
+        defaults.set("captain_idle.png", forKey: GrandLineWidgetBridge.fileNameKey)
+        defaults.set("THE SHIP", forKey: GrandLineWidgetBridge.titleKey)
+        XCTAssertNil(GrandLineWidgetBridge.sync(state: .neutral))
+        XCTAssertNil(defaults.string(forKey: GrandLineWidgetBridge.fileNameKey))
+        XCTAssertNil(defaults.string(forKey: GrandLineWidgetBridge.titleKey))
+    }
+
     func test_skin_watchMirrorsThePhone() {
         let skin = GrandLineSkin(defaults: defaults)
         skin.applyFromPhone(nil)

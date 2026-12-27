@@ -257,6 +257,8 @@ struct TodayView: View {
         defaults.set(protocolGoal.totalDomains, forKey: "mascotWidget.totalGoals")
         defaults.set(protocolGoal.streak, forKey: "mascotWidget.streak")
         defaults.set(Date().timeIntervalSince1970, forKey: "mascotWidget.updatedAt")
+        // One Piece skin: the widget draws the captain in this pose.
+        GrandLineWidgetBridge.sync(state: resolved.state)
 
         WidgetCenter.shared.reloadTimelines(ofKind: "MascotHomeWidget")
     }

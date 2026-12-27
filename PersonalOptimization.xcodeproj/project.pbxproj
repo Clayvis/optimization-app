@@ -747,6 +747,7 @@
 		C7B52739DF691A2F6590BEEC /* SpriteSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F401445E2B27D1717002E9F /* SpriteSlot.swift */; };
 		D9B1ED062F62E75786092891 /* SpriteSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F401445E2B27D1717002E9F /* SpriteSlot.swift */; };
 		1588BB86ECA9B3CE2953D19B /* GrandLineImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B045C878C999B73351074C01 /* GrandLineImporter.swift */; };
+		AE885F02E2455122A510E010 /* GrandLineWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F6D5BC6EEAC3E5BBDAECA47 /* GrandLineWidgetBridge.swift */; };
 		E5B8B01C71CE50A68AAE8B59 /* GrandLineProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E975B78AD590481FD7617FA /* GrandLineProgress.swift */; };
 		96F059D33CE897B5BFDA5E79 /* GrandLineSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */; };
 		53F2D6E422F9C63E408EC9E8 /* SeaBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 211392534D43E00BEE2BED40 /* SeaBackground.swift */; };
@@ -1343,6 +1344,7 @@
 		DBAAB35D6F216A223510D39C /* SpriteAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpriteAnimationView.swift; sourceTree = "<group>"; };
 		2F401445E2B27D1717002E9F /* SpriteSlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpriteSlot.swift; sourceTree = "<group>"; };
 		B045C878C999B73351074C01 /* GrandLineImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineImporter.swift; sourceTree = "<group>"; };
+		5F6D5BC6EEAC3E5BBDAECA47 /* GrandLineWidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineWidgetBridge.swift; sourceTree = "<group>"; };
 		4E975B78AD590481FD7617FA /* GrandLineProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineProgress.swift; sourceTree = "<group>"; };
 		21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandLineSnapshot.swift; sourceTree = "<group>"; };
 		211392534D43E00BEE2BED40 /* SeaBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeaBackground.swift; sourceTree = "<group>"; };
@@ -2362,6 +2364,7 @@
 				622308F71313EE509C7CE4B2 /* Shared */,
 				F1102A53D6CE79FC7C530767 /* Views */,
 				B045C878C999B73351074C01 /* GrandLineImporter.swift */,
+				5F6D5BC6EEAC3E5BBDAECA47 /* GrandLineWidgetBridge.swift */,
 				4E975B78AD590481FD7617FA /* GrandLineProgress.swift */,
 				21BBFA4078DE39CD517881D7 /* GrandLineSnapshot.swift */,
 				211392534D43E00BEE2BED40 /* SeaBackground.swift */,
@@ -3090,6 +3093,7 @@
 				538CF1D08BF566D050DF9555 /* SpriteAnimationView.swift in Sources */,
 				C7B52739DF691A2F6590BEEC /* SpriteSlot.swift in Sources */,
 				1588BB86ECA9B3CE2953D19B /* GrandLineImporter.swift in Sources */,
+				AE885F02E2455122A510E010 /* GrandLineWidgetBridge.swift in Sources */,
 				E5B8B01C71CE50A68AAE8B59 /* GrandLineProgress.swift in Sources */,
 				96F059D33CE897B5BFDA5E79 /* GrandLineSnapshot.swift in Sources */,
 				53F2D6E422F9C63E408EC9E8 /* SeaBackground.swift in Sources */,

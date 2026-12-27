@@ -52,12 +52,17 @@ enum ActiveStatusService {
                               moveKcal: log?.activeEnergyBurnedKcal,
                               workoutOpen: snapshot.openTracks.contains("Train"),
                               asOf: asOf, calendar: calendar)
+        // One Piece skin: the captain's frame for the Lock Screen, published
+        // to the App Group first so the status can read it. Nil with the
+        // skin off.
+        let spriteFile = GrandLineWidgetBridge.sync(modelContext: context)
         await DailyGoalLiveActivityController.shared.refreshInstance(
             completedDomains: snapshot.completedDomains, totalDomains: snapshot.totalDomains,
             streak: snapshot.streak, startIfNeeded: startIfNeeded,
             statusMessage: content.message, freshUntil: content.freshUntil,
             openTracks: snapshot.openTracks, focusTitle: content.focusTitle,
             focusStart: content.focusStart, focusEnd: content.focusEnd,
+            spriteFile: spriteFile,
             asOf: asOf, calendar: calendar)
     }
 
