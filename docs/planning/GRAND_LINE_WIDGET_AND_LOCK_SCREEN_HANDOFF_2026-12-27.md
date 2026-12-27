@@ -92,3 +92,27 @@ Two defects, both fixed on `claude/settings-sounds-reminders-widget`:
    The names are now cleared whether or not the folder exists; only the file
    copy needs the folder. The test also checks the third name and removes
    what it wrote.
+
+## Follow-up from the next two CI runs (2026-12-27, commit 8716a65)
+
+Both runs tested the same commit. Neither was green on all three jobs, so
+nothing was merged from them.
+
+1. Run 52089209363: Release build and iPhone Duo passed. iPhone 18 Pro failed
+   on `testInBodyPhotoPrefillsValuesForReview` with "Failed to terminate", a
+   known infrastructure failure. The unit tests passed, the widget bridge test
+   included.
+2. Run 52097770794 (the same commit pushed to
+   `claude/settings-sounds-reminders-widget-rerun`, since the job could not
+   be re-run from this session): Release build and iPhone 18 Pro passed.
+   iPhone Duo failed on `testNutritionFirstFoodLogsFromTodayWithoutSetup`:
+   after the tap on the Today nutrition card, the day view's Add to breakfast
+   button did not appear. The same test passed on the Duo in the run before
+   and on the Pro in this one, and the branch does not change that path
+   (Today gains one call that publishes the widget's skin names).
+
+The test tapped the card once. It now waits for the day view and taps again,
+up to twice, while the card can still take a tap, the same step
+`openScheduleRow` takes for a Settings row. No assertion is removed. A tap
+that opens something else leaves the card covered, so it is not retried and
+the test still fails.

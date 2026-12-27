@@ -134,7 +134,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
-        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10))
+        // Today can still be settling as the tap lands (seen on the iPhone
+        // Duo), so the tap is lost and the card stays on screen. While the
+        // card can still take a tap, send it again, as openScheduleRow does.
+        for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && canTap(card, in: app) {
+            card.tap()
+        }
+        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10), "The nutrition card opens the day view")
         addBreakfast.tap()
 
         let name = app.textFields["nutrition.newFood.name"]
