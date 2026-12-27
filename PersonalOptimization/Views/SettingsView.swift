@@ -46,6 +46,8 @@ struct SettingsView: View {
     /// from before the choice was kept on the profile. Today's workout card
     /// reads the same key.
     @AppStorage(WorkoutPlanningContext.timeBudgetKey) var localSessionMinutes = 10
+    @AppStorage(AppFeedbackSettings.soundsKey) var soundsEnabled = true
+    @AppStorage(AppFeedbackSettings.hapticsKey) var hapticsEnabled = true
     var embedded: Bool = false
 
     enum APIKeyStatus {
@@ -82,7 +84,7 @@ struct SettingsView: View {
             case .plan: return String(localized: "Fasting, water, training, schedule, sick and travel days")
             case .reminders: return String(localized: "The alerts you choose and the live status")
             case .coach: return String(localized: "Coaching style, AI sharing, model and key")
-            case .look: return String(localized: "Mascot and motion")
+            case .look: return String(localized: "Mascot, motion, sounds and vibration")
             case .data: return String(localized: "Apple Health, export, restore, about, reset")
             }
         }
@@ -218,6 +220,7 @@ struct SettingsView: View {
             aiSection(profile: profile)
         case .look:
             mascotSection(profile: profile)
+            feedbackSection
             // Owner's install only: appears after the About unlock.
             GrandLineSettingsSection()
         case .data:

@@ -228,7 +228,7 @@ struct DailyWorkoutCard: View {
         .buttonStyle(.borderless)
         .dojoCardSurface()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: snapshot.movementProgress)
-        .sensoryFeedback(.success, trigger: snapshot.trainedToday) { old, new in !old && new }
+        .appHaptic(.success, sound: .complete, trigger: snapshot.trainedToday) { old, new in !old && new }
         .task {
             do { try CustomActivityService(modelContext: modelContext).seedDefaultsIfNeeded() }
             catch { errorMessage = "Couldn't load activities. \(error.localizedDescription)" }

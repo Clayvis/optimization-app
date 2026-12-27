@@ -48,7 +48,7 @@ struct SwimSessionView: View {
         .navigationTitle("Swim")
         .task { resumeIfNeeded() }
         .liveWorkoutMetricsPolling(liveMetrics)
-        .sensoryFeedback(.success, trigger: completionCount)
+        .appHaptic(.success, sound: .complete, trigger: completionCount)
         .keyboardDoneButton { metersFocused = false }
         .safeAreaInset(edge: .top) {
             if let errorMessage {

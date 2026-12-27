@@ -44,6 +44,25 @@ extension SettingsView {
         }
     }
 
+    /// Sounds and vibration for the app's own feedback. Reminders are
+    /// notifications, so their sound follows iOS Settings instead.
+    var feedbackSection: some View {
+        Section {
+            Toggle("Sounds", isOn: $soundsEnabled)
+                .accessibilityIdentifier("settings.sounds")
+                // Turning sounds on plays one, so the switch is heard to work.
+                .onChange(of: soundsEnabled) { _, isOn in
+                    if isOn { SoundPlayer.shared.play(.log) }
+                }
+            Toggle("Vibration", isOn: $hapticsEnabled)
+                .accessibilityIdentifier("settings.haptics")
+        } header: {
+            Text("Sounds and vibration")
+        } footer: {
+            Text("A short sound and a tap when you log something, finish a session or reach a milestone. Sounds follow the ring switch and play alongside your music. Reminder sounds are set in iOS Settings, under Notifications.")
+        }
+    }
+
     @ViewBuilder
     func coachingSection(profile: UserProfile) -> some View {
         @Bindable var profile = profile
@@ -161,7 +180,7 @@ extension SettingsView {
                     }
                 }
             ))
-            .sensoryFeedback(.selection, trigger: sickActive)
+            .appHaptic(.selection, trigger: sickActive)
 
             HStack {
                 Text("Travel mode")
@@ -184,7 +203,7 @@ extension SettingsView {
                 } label: {
                     Label("Activate travel mode", systemImage: "airplane.departure")
                 }
-                .sensoryFeedback(.success, trigger: travelActive)
+                .appHaptic(.success, trigger: travelActive)
             }
 
             if let feedback = graceFeedback {

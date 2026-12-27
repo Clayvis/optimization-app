@@ -93,7 +93,7 @@ struct LiftSessionView: View {
         }
         .task { loadPreview() }
         .liveWorkoutMetricsPolling(liveMetrics)
-        .sensoryFeedback(.success, trigger: completionCount)
+        .appHaptic(.success, sound: .complete, trigger: completionCount)
     }
 
     // MARK: - Preview state (no session row inserted)

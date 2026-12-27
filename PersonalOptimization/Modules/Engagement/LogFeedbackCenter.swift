@@ -92,7 +92,7 @@ private struct LogFeedbackOverlay: ViewModifier {
             }
             .animation(reduceMotion ? nil : .spring(duration: 0.35), value: center.token)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: center.message)
-            .sensoryFeedback(.success, trigger: center.token)
+            .appHaptic(.success, sound: .log, trigger: center.token)
     }
 }
 

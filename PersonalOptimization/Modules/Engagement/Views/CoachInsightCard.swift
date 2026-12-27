@@ -74,8 +74,8 @@ struct CoachInsightCard: View {
                     Task { await loadIfNeeded() }
                 }
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: refreshCount)
-            .sensoryFeedback(.selection, trigger: feedbackTrigger)
+            .appHaptic(.impact(weight: .light), trigger: refreshCount)
+            .appHaptic(.selection, trigger: feedbackTrigger)
             .onDisappear {
                 viewVisibleSince = nil
                 onScreen = false

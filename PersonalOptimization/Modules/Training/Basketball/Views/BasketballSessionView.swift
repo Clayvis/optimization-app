@@ -45,7 +45,7 @@ struct BasketballSessionView: View {
             if let session, let service { sessionWaterOz = service.sessionWaterOz(session, through: Date()) }
         }
         .liveWorkoutMetricsPolling(liveMetrics)
-        .sensoryFeedback(.success, trigger: ended)
+        .appHaptic(.success, sound: .complete, trigger: ended)
         .safeAreaInset(edge: .top) {
             if let errorMessage {
                 ErrorBanner(message: errorMessage) { self.errorMessage = nil }

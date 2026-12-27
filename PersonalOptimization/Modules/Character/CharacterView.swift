@@ -42,7 +42,7 @@ struct CharacterView: View {
                     .accessibilityHidden(true)
             }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: interactionCount)
+        .appHaptic(.impact(weight: .light), trigger: interactionCount)
     }
 
     private var displayReason: String {

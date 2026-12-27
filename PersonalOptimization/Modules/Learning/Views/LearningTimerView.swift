@@ -61,7 +61,7 @@ struct LearningTimerView: View {
         .navigationTitle(module.displayName)
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
-        .sensoryFeedback(.increase, trigger: celebrationTrigger)
+        .appHaptic(.increase, trigger: celebrationTrigger)
     }
 
     private var loggedToday: Int {

@@ -67,7 +67,10 @@ struct MilestoneCelebrationSheet: View {
         .frame(maxWidth: .infinity)
         .background(Color(.systemBackground))
         .interactiveDismissDisabled()
-        .sensoryFeedback(.success, trigger: unlock.persistentModelID)
+        .appHaptic(.success, trigger: unlock.persistentModelID)
+        // The sheet opening is the celebration; the haptic above only fires
+        // when one unlock replaces another on the same sheet.
+        .onAppear { SoundPlayer.shared.play(.milestone) }
         #if os(iOS)
         .sheet(isPresented: $showingShareSheet) {
             if let m = milestone {

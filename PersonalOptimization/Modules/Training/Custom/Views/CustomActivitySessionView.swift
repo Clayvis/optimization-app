@@ -60,7 +60,7 @@ struct CustomActivitySessionView: View {
             if startsImmediately && session == nil { start() }
         }
         .liveWorkoutMetricsPolling(liveMetrics)
-        .sensoryFeedback(.success, trigger: completionCount)
+        .appHaptic(.success, sound: .complete, trigger: completionCount)
         .keyboardDoneButton { distanceFocused = false }
         .safeAreaInset(edge: .top) {
             if let errorMessage {

@@ -124,7 +124,7 @@ private struct HydrationDayView: View {
             loadService()
             if metric { customUnit = .mL }
         }
-        .sensoryFeedback(.increase, trigger: celebrationTrigger)
+        .appHaptic(.increase, trigger: celebrationTrigger)
         .sheet(item: $editingEntry) { entry in
             if let service {
                 HydrationEntryEditSheet(entry: entry, service: service, metric: metric) {

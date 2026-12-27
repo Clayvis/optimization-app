@@ -191,7 +191,7 @@ struct DailyProgressBars: View {
         .onChange(of: caloriesProgress) { trackMilestone(label: "Move", progress: caloriesProgress) }
         .onChange(of: hydrationProgress) { trackMilestone(label: "Hydration", progress: hydrationProgress) }
         .onChange(of: learningProgress) { trackMilestone(label: "Learning", progress: learningProgress) }
-        .sensoryFeedback(.increase, trigger: milestoneCelebration)
+        .appHaptic(.increase, sound: .complete, trigger: milestoneCelebration)
     }
 
     private func currentProgress() -> [(String, Double)] {
