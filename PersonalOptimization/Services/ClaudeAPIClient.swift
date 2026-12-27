@@ -11,6 +11,9 @@ enum ClaudeAPIError: LocalizedError, Equatable {
     case transport(Error)
     case budgetExceeded(spentToday: Int, dailyBudget: Int, estimated: Int)
     case allRetriesFailed(last: String)
+    /// A 2xx reply with no answer text: the model declined (`refusal`), or
+    /// the reply stopped before any text (for example `max_tokens`).
+    case noAnswer(stopReason: String)
 
     var errorDescription: String? {
         switch self {
@@ -26,10 +29,16 @@ enum ClaudeAPIError: LocalizedError, Equatable {
             return "Failed to decode response: \(underlying.localizedDescription)"
         case .transport(let underlying):
             return "Network error: \(underlying.localizedDescription)"
-        case .budgetExceeded(let spent, let budget, let estimated):
-            return "Daily AI token budget would be exceeded (\(spent + estimated)/\(budget))"
+        case .budgetExceeded(_, let budget, _):
+            return budget <= 0
+                ? "Daily AI use is set to Off. Change it in Settings > Coach and AI to use the AI features."
+                : "Today's AI allowance is used up. It starts again tomorrow, or raise Daily AI use in Settings > Coach and AI."
         case .allRetriesFailed(let last):
             return "All retries exhausted: \(last)"
+        case .noAnswer(let stopReason):
+            return stopReason == "refusal"
+                ? "Claude declined this request."
+                : "Claude returned no text (stop reason: \(stopReason))."
         }
     }
 
@@ -41,8 +50,12 @@ enum ClaudeAPIError: LocalizedError, Equatable {
 /// Anthropic Messages API client. Resilient single-shot prompts:
 /// - exponential backoff with jitter for 5xx / 429 / 529 (overloaded)
 /// - daily token budget enforcement via TokenBudgetService
-/// - model fallback (Opus -> Sonnet -> Haiku) on retry exhaustion
+/// - model fallback (Opus -> Sonnet -> Haiku) on retry exhaustion, on a
+///   declined request and on a reply with no text
 /// - configurable model strings (no hardcoded strings inside the client)
+/// - for the current models, which always think before they answer: an
+///   explicit effort level, room for thinking in `max_tokens`, and a longer
+///   wait (see `requestPlan`)
 ///
 /// Public surface keeps a String-based `complete(model:...)` overload so older
 /// call sites compile unchanged; the canonical entry point is the
@@ -90,14 +103,15 @@ struct ClaudeAPIClient: Sendable {
     func complete(model: String,
                   systemPrompt: String,
                   userPrompt: String,
-                  maxTokens: Int = 256) async throws -> Response {
+                  maxTokens: Int = 256,
+                  budget: TokenBudgetService? = nil) async throws -> Response {
         try await complete(
             model: ClaudeModel.from(string: model),
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             maxTokens: maxTokens,
             allowFallback: true,
-            budget: nil
+            budget: budget
         )
     }
 
@@ -105,6 +119,9 @@ struct ClaudeAPIClient: Sendable {
     /// model fallback. `budget` may be nil for callers that opt out of daily
     /// cap enforcement (mainly background tasks that already track usage
     /// elsewhere).
+    /// `maxTokens` is the room the answer needs. `effort` applies to the
+    /// current models only; nil picks a level from `maxTokens`
+    /// (`ClaudeEffort.standard`).
     /// - Throws: `ClaudeAPIError.consentRequired` before anything is sent when
     ///   the user has not allowed sharing with Anthropic; other
     ///   `ClaudeAPIError` cases for key, budget, HTTP and decoding failures.
@@ -112,6 +129,7 @@ struct ClaudeAPIClient: Sendable {
                   systemPrompt: String,
                   userPrompt: String,
                   maxTokens: Int = 256,
+                  effort: ClaudeEffort? = nil,
                   allowFallback: Bool = true,
                   budget: TokenBudgetService? = nil) async throws -> Response {
         try requireConsent()
@@ -137,7 +155,8 @@ struct ClaudeAPIClient: Sendable {
                     model: currentModel,
                     systemPrompt: systemPrompt,
                     userPrompt: userPrompt,
-                    maxTokens: maxTokens
+                    maxTokens: maxTokens,
+                    effort: effort
                 )
                 if let budget {
                     await MainActor.run {
@@ -158,7 +177,8 @@ struct ClaudeAPIClient: Sendable {
     private func callWithRetry(model: ClaudeModel,
                                systemPrompt: String,
                                userPrompt: String,
-                               maxTokens: Int) async throws -> Response {
+                               maxTokens: Int,
+                               effort: ClaudeEffort?) async throws -> Response {
         var lastErrorDescription = "unknown"
         for attempt in 1...maxAttempts {
             do {
@@ -166,7 +186,8 @@ struct ClaudeAPIClient: Sendable {
                     model: model,
                     systemPrompt: systemPrompt,
                     userPrompt: userPrompt,
-                    maxTokens: maxTokens
+                    maxTokens: maxTokens,
+                    effort: effort
                 )
             } catch let error as ClaudeAPIError {
                 lastErrorDescription = error.localizedDescription
@@ -184,7 +205,8 @@ struct ClaudeAPIClient: Sendable {
     private func singleCall(model: ClaudeModel,
                             systemPrompt: String,
                             userPrompt: String,
-                            maxTokens: Int) async throws -> Response {
+                            maxTokens: Int,
+                            effort: ClaudeEffort?) async throws -> Response {
         // Checked again here because this is the only place a request is
         // built: nothing leaves the device without consent, even on a retry
         // or fallback that runs after the user withdrew it.
@@ -197,20 +219,15 @@ struct ClaudeAPIClient: Sendable {
         }
         guard !apiKey.isEmpty else { throw ClaudeAPIError.missingAPIKey }
 
+        let plan = Self.requestPlan(model: model, maxTokens: maxTokens, effort: effort)
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = plan.timeout
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue(anthropicVersion, forHTTPHeaderField: "anthropic-version")
-
-        let body = MessagesRequest(
-            model: model.rawValue,
-            maxTokens: maxTokens,
-            system: systemPrompt,
-            messages: [.init(role: "user", content: userPrompt)]
-        )
-        request.httpBody = try JSONEncoder().encode(body)
+        request.httpBody = try Self.requestBody(model: model, systemPrompt: systemPrompt,
+                                                userPrompt: userPrompt, plan: plan)
 
         do {
             let (data, response) = try await session.data(for: request)
@@ -221,21 +238,72 @@ struct ClaudeAPIClient: Sendable {
                 let bodyText = String(data: data, encoding: .utf8) ?? ""
                 throw ClaudeAPIError.http(http.statusCode, bodyText)
             }
-            do {
-                let decoded = try JSONDecoder().decode(MessagesResponse.self, from: data)
-                let text = decoded.content.compactMap { $0.text }.joined(separator: "\n")
-                let inTok = decoded.usage.inputTokens
-                let outTok = decoded.usage.outputTokens
-                logger.info("Claude \(model.rawValue, privacy: .public) tokens in=\(inTok, privacy: .public) out=\(outTok, privacy: .public)")
-                return Response(text: text, inputTokens: inTok, outputTokens: outTok, modelUsed: model)
-            } catch {
-                throw ClaudeAPIError.decoding(error)
-            }
+            let parsed = try Self.parseResponse(data, model: model)
+            logger.info("Claude \(model.rawValue, privacy: .public) tokens in=\(parsed.inputTokens, privacy: .public) out=\(parsed.outputTokens, privacy: .public)")
+            return parsed
         } catch let apiError as ClaudeAPIError {
             throw apiError
         } catch {
             throw ClaudeAPIError.transport(error)
         }
+    }
+
+    /// What one request sends for a model: the `max_tokens` cap, the effort
+    /// level (nil leaves `output_config` out) and how long to wait.
+    struct RequestPlan: Equatable, Sendable {
+        let maxTokens: Int
+        let effort: ClaudeEffort?
+        let timeout: TimeInterval
+    }
+
+    /// The earlier models get the request this client has always sent. The
+    /// current models always think before they answer, thinking counts toward
+    /// `max_tokens`, and their tokenizer counts the same text as about 30%
+    /// more tokens. So they get an explicit effort level, an answer cap raised
+    /// by 30% plus room for thinking, and a longer wait: nothing arrives
+    /// until the whole reply is written.
+    static func requestPlan(model: ClaudeModel, maxTokens: Int, effort: ClaudeEffort?) -> RequestPlan {
+        guard model.thinksBeforeAnswering else {
+            return RequestPlan(maxTokens: maxTokens, effort: nil, timeout: 30)
+        }
+        let level = effort ?? ClaudeEffort.standard(forMaxTokens: maxTokens)
+        let answerCap = maxTokens + (maxTokens * 3 + 9) / 10
+        return RequestPlan(maxTokens: answerCap + level.thinkingAllowance, effort: level, timeout: level.timeout)
+    }
+
+    /// The JSON body of one request.
+    static func requestBody(model: ClaudeModel, systemPrompt: String, userPrompt: String,
+                            plan: RequestPlan) throws -> Data {
+        let body = MessagesRequest(
+            model: model.rawValue,
+            maxTokens: plan.maxTokens,
+            system: systemPrompt,
+            messages: [.init(role: "user", content: userPrompt)],
+            outputConfig: plan.effort.map { MessagesRequest.OutputConfig(effort: $0.rawValue) }
+        )
+        return try JSONEncoder().encode(body)
+    }
+
+    /// Reads a 2xx reply. Blocks are read by type: a reply from a model that
+    /// thinks starts with `thinking` blocks, which carry no answer text. A
+    /// declined request (`stop_reason` "refusal") and a reply with no text
+    /// throw `noAnswer`, so no caller mistakes them for an answer.
+    static func parseResponse(_ data: Data, model: ClaudeModel) throws -> Response {
+        let decoded: MessagesResponse
+        do {
+            decoded = try JSONDecoder().decode(MessagesResponse.self, from: data)
+        } catch {
+            throw ClaudeAPIError.decoding(error)
+        }
+        if decoded.stopReason == "refusal" {
+            throw ClaudeAPIError.noAnswer(stopReason: "refusal")
+        }
+        let text = decoded.content.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ClaudeAPIError.noAnswer(stopReason: decoded.stopReason ?? "none")
+        }
+        return Response(text: text, inputTokens: decoded.usage.inputTokens,
+                        outputTokens: decoded.usage.outputTokens, modelUsed: model)
     }
 
     private func requireConsent() throws {
@@ -267,12 +335,13 @@ struct ClaudeAPIClient: Sendable {
         }
     }
 
-    /// Worth falling back to the smaller model: persistent overload or quota.
+    /// Worth falling back to the smaller model: persistent overload or
+    /// quota, a declined request, or a reply that ended before any text.
     static func shouldFallback(error: ClaudeAPIError) -> Bool {
         switch error {
         case .http(let code, _):
             return code == 429 || code == 529 || (500...599).contains(code)
-        case .allRetriesFailed:
+        case .allRetriesFailed, .noAnswer:
             return true
         default:
             return false
@@ -315,48 +384,50 @@ struct ClaudeAPIClient: Sendable {
     }
 }
 
-/// Configurable model identifiers. Adding a new model? Update `fallback`
-/// to keep the resilience ladder coherent.
-enum ClaudeModel: String, CaseIterable, Codable, Sendable {
-    case opus47 = "claude-opus-4-7"
-    case sonnet46 = "claude-sonnet-4-6"
-    case haiku45 = "claude-haiku-4-5-20251001"
-
-    var fallback: ClaudeModel? {
-        switch self {
-        case .opus47: return .sonnet46
-        case .sonnet46: return .haiku45
-        case .haiku45: return nil
-        }
-    }
-
-    static func from(string: String) -> ClaudeModel {
-        ClaudeModel(rawValue: string) ?? .sonnet46
-    }
-}
-
 private struct MessagesRequest: Encodable {
     let model: String
     let maxTokens: Int
     let system: String
     let messages: [Message]
+    /// Left out of the JSON when nil (the earlier models).
+    let outputConfig: OutputConfig?
 
     enum CodingKeys: String, CodingKey {
         case model
         case maxTokens = "max_tokens"
         case system
         case messages
+        case outputConfig = "output_config"
     }
 
     struct Message: Encodable {
         let role: String
         let content: String
     }
+
+    struct OutputConfig: Encodable {
+        let effort: String
+    }
 }
 
 private struct MessagesResponse: Decodable {
     let content: [ContentBlock]
     let usage: Usage
+    let stopReason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case usage
+        case stopReason = "stop_reason"
+    }
+
+    /// A declined request can come back with no `content` at all.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        content = try container.decodeIfPresent([ContentBlock].self, forKey: .content) ?? []
+        usage = try container.decode(Usage.self, forKey: .usage)
+        stopReason = try container.decodeIfPresent(String.self, forKey: .stopReason)
+    }
 
     struct ContentBlock: Decodable {
         let type: String

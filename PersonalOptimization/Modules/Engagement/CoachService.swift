@@ -27,13 +27,14 @@ final class CoachService {
     /// One day in seconds. Cache TTL.
     private let cacheTTL: TimeInterval = 24 * 60 * 60
 
+    /// `api` nil is the live client, counted against the daily AI allowance.
     init(modelContext: ModelContext,
          timezone: TimeZone = TimeZone.current,
-         api: CoachAPIInvoking = LiveCoachAPI(),
+         api: CoachAPIInvoking? = nil,
          now: @escaping () -> Date = Date.init) {
         self.modelContext = modelContext
         self.timezone = timezone
-        self.api = api
+        self.api = api ?? LiveCoachAPI(budget: TokenBudgetService.forUser(modelContext: modelContext))
         self.now = now
     }
 

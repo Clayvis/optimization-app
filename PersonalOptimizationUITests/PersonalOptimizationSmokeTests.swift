@@ -131,16 +131,27 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(card.exists, "Today shows the nutrition card")
         for _ in 0..<4 where !canTap(card, in: app) { app.swipeUp() }
+        // On the iPhone Duo's inner display the card is on screen the moment
+        // Today appears, while Today is still laying out. A tap is aimed at
+        // the frame read just before it, so a late shift sends it to a
+        // neighbour (Quick add meal sits right under the card). Tap only
+        // once the card has stopped moving.
+        _ = card.waitUntilStill()
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
-        // Today can still be settling as the tap lands (seen on the iPhone
-        // Duo), so the tap is lost and the card stays on screen. While the
-        // card can still take a tap, send it again, as openScheduleRow does.
+        // A tap can also be lost outright, leaving the card on screen. While
+        // the card can still take a tap, send it again, as openScheduleRow
+        // does.
         for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && canTap(card, in: app) {
+            _ = card.waitUntilStill(timeout: 5)
             card.tap()
         }
-        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10), "The nutrition card opens the day view")
+        // This step has failed on the Duo with the card no longer tappable
+        // and no day view. The message names what was on screen instead.
+        let watched = ["nutrition.", "today.nutritionCard", "today.quickAddMeal"]
+        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10),
+                      "The nutrition card opens the day view. On screen: \(app.screenSummary(watching: watched))")
         addBreakfast.tap()
 
         let name = app.textFields["nutrition.newFood.name"]
@@ -295,6 +306,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         capture("Quick profile, your day", app: app)
         XCTAssertTrue(next.isEnabled, "The default wake time and bedtime are fine")
         next.tap()
+        // Coach and AI step: optional. Sharing is off and no key is set, and
+        // Continue asks for neither.
+        XCTAssertTrue(app.navigationBars["Coach and AI"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["onboarding.apiKey"].waitForExistence(timeout: 5))
+        capture("Quick profile, coach and AI", app: app)
+        XCTAssertTrue(next.isEnabled, "The Coach and AI step is optional")
+        next.tap()
         // Apple Health step: optional, skipped here.
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         next.tap()
@@ -304,6 +322,67 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
         tapTab("Dojo", in: app)
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
+    }
+
+    /// Settings > Run setup again reopens the setup steps over the profile
+    /// that is already there, with Cancel, and saving returns to Settings:
+    /// no reset and no first-launch screen.
+    func testRunSetupAgainWalksTheStepsAndReturnsToSettings() {
+        continueAfterFailure = false
+        let app = launchApp()
+        XCTAssertTrue(waitForTab("Dojo", in: app, timeout: 15))
+        tapTab("Dojo", in: app)
+        let tile = app.buttons["dojo.tile.settings"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !canTap(tile, in: app) { app.swipeUp() }
+        tile.tap()
+        let settings = app.navigationBars["Settings"]
+        for _ in 0..<2 where !settings.waitForExistence(timeout: 8) && canTap(tile, in: app) {
+            tile.tap()
+        }
+        let runSetup = app.buttons["settings.runSetup"]
+        XCTAssertTrue(waitUntilHittable(runSetup, timeout: 15),
+                      "Settings offers Run setup again. Screen now:\n\(app.debugDescription)")
+        runSetup.tap()
+        let next = app.buttons["onboarding.continue"]
+        // A tap can be lost while the list settles; send it again while the
+        // row can still take one, as openSettingsGroup does.
+        for _ in 0..<2 where !next.waitForExistence(timeout: 8) && canTap(runSetup, in: app) {
+            runSetup.tap()
+        }
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "Setup opens over Settings")
+        XCTAssertTrue(app.navigationBars["Make it yours"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["onboarding.cancel"].exists, "A second run can be cancelled")
+        capture("Run setup again, first step", app: app)
+        // The profile's height and weight are filled in, so the first step
+        // passes with nothing typed.
+        var showing = "Make it yours"
+        for title in ["Your fasting", "Your daily plan", "Your day", "Coach and AI", "Apple Health"] {
+            if showing == "Your fasting" {
+                // This profile fasts and was never asked about fasted
+                // training; Continue waits for that answer, as on first run.
+                let trainsFasted = app.segmentedControls["fasting.trainsFasted"]
+                if trainsFasted.waitForExistence(timeout: 5) {
+                    for _ in 0..<3 where !canTap(trainsFasted, in: app) { app.swipeUp() }
+                    trainsFasted.buttons["No"].tap()
+                }
+            }
+            XCTAssertTrue(waitUntilHittable(next), "Continue can take a tap on \(showing)")
+            next.tap()
+            let bar = app.navigationBars[title]
+            if !bar.waitForExistence(timeout: 8), app.navigationBars[showing].exists, canTap(next, in: app) {
+                next.tap()
+            }
+            XCTAssertTrue(bar.waitForExistence(timeout: 10),
+                          "\(showing) continues to \(title). Screen now:\n\(app.debugDescription)")
+            showing = title
+        }
+        XCTAssertFalse(app.descendants(matching: .any)["onboarding.bodyHint"].exists)
+        XCTAssertEqual(next.label, "Save", "A second run saves; it does not start the day again")
+        next.tap()
+        XCTAssertTrue(waitUntilHittable(runSetup, timeout: 15), "Saving returns to Settings")
+        XCTAssertFalse(app.buttons["onboarding.continue"].exists)
+        XCTAssertFalse(app.buttons["Dismiss error"].exists, "No error banner after the save")
     }
 
     /// A different person on a fresh install: metric units, height in
@@ -345,6 +424,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(waterReminder.waitForExistence(timeout: 5), "Fasting is off, so setup offers the water check")
         XCTAssertFalse(app.switches["onboarding.reminder.fastStart"].exists)
         capture("New user, your day", app: app)
+        next.tap()
+        // Coach and AI step: skipped, so AI stays off.
+        XCTAssertTrue(app.navigationBars["Coach and AI"].waitForExistence(timeout: 10))
         next.tap()
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         capture("New user, Apple Health step", app: app)
@@ -947,6 +1029,67 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
                    thenDragTo: origin.withOffset(CGVector(dx: x, dy: window.height * to)),
                    withVelocity: .slow,
                    thenHoldForDuration: 0.4)
+    }
+}
+
+// MARK: - Shared by the UI test classes
+
+extension XCUIElement {
+    /// True once the element's frame reads the same twice, `quiet` apart: the
+    /// screen around it has stopped laying out or scrolling, so a tap aimed
+    /// at that frame lands on it. False if it never settles in `timeout`;
+    /// the caller's own checks then decide.
+    func waitUntilStill(quiet: TimeInterval = 0.75, timeout: TimeInterval = 10) -> Bool {
+        guard waitForExistence(timeout: timeout) else { return false }
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = frame
+        repeat {
+            Thread.sleep(forTimeInterval: quiet)
+            guard exists else { return false }
+            let now = frame
+            if now == last, !now.isEmpty { return true }
+            last = now
+        } while Date() < deadline
+        return false
+    }
+}
+
+extension XCUIApplication {
+    /// What is on screen, on one line, for a failure message: the navigation
+    /// bars, alerts, sheets and popovers, the selected tab, and the elements
+    /// whose identifier starts with one of `watching`. CI's failure list
+    /// shows only a message's first line, so the full `debugDescription`
+    /// (many lines) never reaches it. Built only when an assertion fails.
+    func screenSummary(watching identifiers: [String] = []) -> String {
+        Self.summary(of: debugDescription, watching: identifiers)
+    }
+
+    /// `screenSummary` on the first line, then the full tree for the log.
+    func screenReport(watching identifiers: [String] = []) -> String {
+        let tree = debugDescription
+        return Self.summary(of: tree, watching: identifiers) + "\n" + tree
+    }
+
+    private static func summary(of tree: String, watching identifiers: [String]) -> String {
+        let chrome = ["NavigationBar,", "Alert,", "Sheet,", "Popover,", "Selected"]
+        let watched = identifiers.map { "identifier: '\($0)" }
+        // The bars and overlays go first: the line is cut at a fixed length,
+        // and they say which screen this is.
+        var first: [String] = []
+        var rest: [String] = []
+        for line in tree.split(separator: "\n") {
+            let isChrome = chrome.contains { line.contains($0) }
+            guard isChrome || watched.contains(where: { line.contains($0) }) else { continue }
+            // Drop the element's address ("0x105f0a2c0, "); it says nothing.
+            let short = line.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.hasPrefix("0x") }
+                .joined(separator: ", ")
+            if isChrome { first.append(short) } else { rest.append(short) }
+        }
+        let lines = first + rest
+        let summary = lines.isEmpty ? "nothing recognized" : lines.joined(separator: " | ")
+        return String(summary.prefix(1_800))
     }
 }
 

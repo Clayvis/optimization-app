@@ -56,12 +56,13 @@ final class ScheduleAIService {
     private let logger = Logger.coach
     private let now: () -> Date
 
+    /// `api` nil is the live client, counted against the daily AI allowance.
     init(modelContext: ModelContext,
-         api: CoachAPIInvoking = LiveCoachAPI(),
+         api: CoachAPIInvoking? = nil,
          memoryService: CoachMemoryService? = nil,
          now: @escaping () -> Date = Date.init) {
         self.modelContext = modelContext
-        self.api = api
+        self.api = api ?? LiveCoachAPI(budget: TokenBudgetService.forUser(modelContext: modelContext))
         self.memoryService = memoryService ?? CoachMemoryService(modelContext: modelContext)
         self.now = now
     }
@@ -107,7 +108,7 @@ final class ScheduleAIService {
         let run = try persistRun(intake: intake,
                                  proposal: proposal,
                                  model: model,
-                                 tokens: response.totalTokens)
+                                 response: response)
         return Result(proposal: proposal, runID: run.persistentModelID, tokenUsage: response.totalTokens)
     }
 
@@ -265,7 +266,7 @@ final class ScheduleAIService {
     private func persistRun(intake: ScheduleIntake,
                             proposal: GenerationProposal,
                             model: String,
-                            tokens: Int) throws -> ScheduleGenerationRun {
+                            response: ClaudeAPIClient.Response) throws -> ScheduleGenerationRun {
         // MARK: try? justified - best-effort audit-trail serialization; nil
         // produces an empty string, which the audit row tolerates.
         // MARK: try? justified - best-effort; nil/empty result is acceptable at this call site.
@@ -278,8 +279,11 @@ final class ScheduleAIService {
             intakeJSON: intakeJSON,
             proposalJSON: proposalJSON,
             status: .proposed,
-            tokenUsage: tokens,
-            costEstimateCents: estimateCostCents(model: model, tokens: tokens)
+            tokenUsage: response.totalTokens,
+            // Priced as the model that answered, which a fallback can change.
+            costEstimateCents: ClaudeModel.costCents(modelID: response.modelUsed.rawValue,
+                                                     inputTokens: response.inputTokens,
+                                                     outputTokens: response.outputTokens)
         )
         modelContext.insert(run)
         try modelContext.save()
@@ -296,18 +300,5 @@ final class ScheduleAIService {
         return new
     }
 
-    /// Rough cost estimate per model. Used for the Settings > Coach and AI > Diagnostics
-    /// "AI calls this month" surface. Not exact; intentionally rounded.
-    private func estimateCostCents(model: String, tokens: Int) -> Int {
-        // Conservative average of in/out price per million tokens, in USD cents.
-        let centsPerMillion: Int
-        switch model {
-        case "claude-opus-4-7", "claude-opus-4-6": centsPerMillion = 1500   // ~$15/M average
-        case "claude-sonnet-4-6", "claude-sonnet-4-5": centsPerMillion = 300 // ~$3/M average
-        case "claude-haiku-4-5", "claude-haiku-4-5-20251001": centsPerMillion = 100 // ~$1/M
-        default: centsPerMillion = 500
-        }
-        return (tokens * centsPerMillion) / 1_000_000
-    }
 }
 #endif

@@ -111,10 +111,12 @@ IDs:
 ## Anthropic API
 
 - Endpoint: `https://api.anthropic.com/v1/messages`.
-- Models: `claude-opus-4-7`, `claude-sonnet-4-6` (default), `claude-haiku-4-5-20251001`.
+- Models (`ClaudeModel`, `Services/ClaudeModel.swift`): offered are `claude-sonnet-5-6` (a new profile's choice), `claude-opus-5-6` and `claude-haiku-5-5`. `claude-opus-4-7`, `claude-sonnet-4-6` and `claude-haiku-4-5-20251001` still work for a profile that stored one, with the request they always had.
+- The offered models always think before they answer. For them `ClaudeAPIClient.requestPlan` sends `output_config.effort` (`low` for short replies, `medium` for plans), raises `max_tokens` by 30% plus room for thinking, and waits 60 or 120 seconds. A declined request (`stop_reason` "refusal") or a reply with no text is `ClaudeAPIError.noAnswer` and falls back to the next model.
 - API version header: `2023-06-01`.
 - API calls only on explicit user action (never automatic, never silent).
-- Network calls in dedicated `ClaudeAPIClient` actor. URLSession with default configuration plus custom timeoutInterval=60s.
+- Every Coach, workout, schedule, quote and lab call counts against Daily AI use (`TokenBudgetService`); Off stops them.
+- Network calls in dedicated `ClaudeAPIClient`. URLSession with default configuration; the earlier models keep timeoutInterval=30s.
 - Errors surfaced to UI via ErrorBanner component with user-readable message.
 
 ## Charts

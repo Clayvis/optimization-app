@@ -3,26 +3,47 @@ import SwiftData
 import HealthKit
 import UserNotifications
 
-/// Five short steps: about you, your fasting plan, your daily plan, your
-/// day (wake time, bedtime and optional reminders), and an optional Apple
-/// Health connection. Only explicit profile choices are saved;
+/// Six short steps: about you, your fasting plan, your daily plan, your
+/// day (wake time, bedtime and optional reminders), an optional Coach and AI
+/// step, and an optional Apple Health connection. Only explicit profile
+/// choices are saved;
 /// nutrition targets and detailed schedules stay available in their surfaces.
 /// Each step checks only its own fields, and the body fields explain a
 /// problem inline under the fields instead of in a generic error banner.
+///
+/// `rerun` is the second run from Settings > Run setup again: the same steps
+/// filled with the profile's current answers, with Cancel, saved through
+/// `ProfileService.updateFromSetup`, which writes only what changed.
 @MainActor
 struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
     @Query private var profiles: [UserProfile]
+    /// True when opened from Settings over a profile that is already set up.
+    var rerun = false
     @State private var draft = QuickProfileDraft()
+    /// A second run's answers as they were loaded, to save only the changes.
+    @State private var loadedDraft = QuickProfileDraft()
+    @State private var loadedFastingPlan: FastingPlan?
+    @State private var loadedAnchors: ScheduleAnchorDraft?
     @State private var step = 0
     // Off by default: fasting is a choice, not an assumption.
     @State private var fastingPlan = FastingPlan(enabled: false, startMinute: 20 * 60, lengthMinutes: 16 * 60,
                                                  trainsFasted: nil)
-    private static let stepCount = 5
+    private static let stepCount = 6
     private static let dayStep = 3
+    private static let coachStep = 4
     private static let bodyHintID = "onboarding.bodyHint"
-    private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Your day", "Apple Health"]
+    private static let titles = ["Make it yours", "Your fasting", "Your daily plan", "Your day", "Coach and AI",
+                                 "Apple Health"]
+    // Coach and AI step. The style, model and daily use are saved when setup
+    // finishes; sharing and the key apply at once, through their own sheets.
+    @State private var coachStyle = "balanced"
+    @State private var coachModel = ClaudeModel.standard.rawValue
+    @State private var coachDailyTokens = AIBudgetChoice.standard.tokens
+    @State private var showingKeyEntry = false
+    @State private var hasAPIKey = false
     /// Wake time and bedtime. The other anchors keep the profile's values
     /// and are edited later in Settings > Daily plan > Time anchors.
     @State private var anchors = ScheduleAnchorDraft()
@@ -58,6 +79,7 @@ struct OnboardingView: View {
                         case 1: FastingPlanEditor(plan: $fastingPlan)
                         case 2: goalFields
                         case Self.dayStep: dayFields
+                        case Self.coachStep: coachFields
                         default: healthFields
                         }
                     }
@@ -101,19 +123,32 @@ struct OnboardingView: View {
             .navigationTitle(Self.titles[min(step, Self.titles.count - 1)])
             .navigationBarTitleDisplayMode(.large)
             .modifier(KeyboardDoneToolbar { editingField = nil })
+            .toolbar {
+                if rerun {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { cancelRerun() }
+                            .accessibilityIdentifier("onboarding.cancel")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingKeyEntry) {
+                APIKeyEntrySheet { _ in refreshKeyStatus() }
+            }
             .task { prepare() }
         }
     }
 
     private var continueTitle: String {
         if step < Self.stepCount - 1 { return "Continue" }
-        return "Start my day"
+        return rerun ? "Save" : "Start my day"
     }
 
     private var profileFields: some View {
         Group {
             Section {
-                Text("Height and weight personalize workout estimates and your water goal. You can change everything later in Settings.")
+                Text(rerun
+                     ? "These are your current answers. Change what you like; anything you leave alone stays as it is, and nothing is erased."
+                     : "Height and weight personalize workout estimates and your water goal. You can change everything later in Settings.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -183,11 +218,13 @@ struct OnboardingView: View {
         Group {
             Section("What matters to you?") {
                 Picker("Focus", selection: $draft.goal) {
-                    Text("Build consistency").tag("Build a consistent routine")
-                    Text("Get stronger").tag("Get stronger")
-                    Text("Improve endurance").tag("Improve endurance")
-                    Text("Move more").tag("Move more")
-                    Text("Feel more energized").tag("Feel more energized")
+                    ForEach(QuickProfileDraft.goalOptions, id: \.id) { goal in
+                        Text(goal.title).tag(goal.id)
+                    }
+                    // A goal typed in Settings stays on offer in a second run.
+                    if rerun, !QuickProfileDraft.goalOptions.contains(where: { $0.id == loadedDraft.goal }) {
+                        Text(loadedDraft.goal).tag(loadedDraft.goal)
+                    }
                 }
                 .accessibilityIdentifier("onboarding.goal")
                 Picker("Workout days per week", selection: $draft.weeklyWorkouts) {
@@ -195,7 +232,8 @@ struct OnboardingView: View {
                 }
                 .accessibilityIdentifier("onboarding.weeklyGoal")
                 Picker("Time for a small session", selection: $draft.dailyMinutes) {
-                    ForEach([5, 10, 20], id: \.self) { Text("\($0) min").tag($0) }
+                    ForEach(rerun ? QuickProfileDraft.minuteChoices(keeping: loadedDraft.dailyMinutes)
+                                  : QuickProfileDraft.minuteOptions, id: \.self) { Text("\($0) min").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("onboarding.minutes")
@@ -257,7 +295,9 @@ struct OnboardingView: View {
             } header: {
                 Text("Your usual day")
             } footer: {
-                Text("Your water pace and reminders count from these times.")
+                Text(rerun
+                     ? "Your water pace and reminders count from these times. Schedule blocks keep their times; Settings > Daily plan > Time anchors can rebuild them."
+                     : "Your water pace and reminders count from these times.")
             }
             Section {
                 if fastingPlan.enabled {
@@ -289,6 +329,51 @@ struct OnboardingView: View {
             .onChange(of: waterCheckReminder) { _, on in reminderChanged(turnedOn: on) }
             .onChange(of: workoutReviewReminder) { _, on in reminderChanged(turnedOn: on) }
             .onChange(of: practiceReminder) { _, on in reminderChanged(turnedOn: on) }
+        }
+    }
+
+    /// Optional: the Coach's voice and, for someone with an Anthropic API
+    /// key, the AI behind it. Continue with nothing touched keeps AI off.
+    private var coachFields: some View {
+        Group {
+            Section {
+                Text("Optional. Workouts, plans and quotes are built in. With your own Anthropic API key, the Coach writes them from your data.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Picker("Motivation style", selection: $coachStyle) {
+                    ForEach(CoachStyleOption.all, id: \.id) { style in
+                        Text(style.title).tag(style.id)
+                    }
+                }
+                .accessibilityIdentifier("onboarding.coachStyle")
+            } header: {
+                Text("Coach")
+            } footer: {
+                Text("The tone of insights and quotes.")
+            }
+            Section {
+                // Asks first: nothing goes to Anthropic until it is allowed.
+                AIConsentSettingsRow()
+                HStack {
+                    Text("API key")
+                    Spacer()
+                    Text(hasAPIKey ? "Set" : "Not set")
+                        .font(.caption)
+                        .foregroundStyle(hasAPIKey ? .green : .secondary)
+                }
+                Button {
+                    showingKeyEntry = true
+                } label: {
+                    Label(hasAPIKey ? "Update API key" : "Set API key", systemImage: "key.fill")
+                }
+                .accessibilityIdentifier("onboarding.apiKey")
+                AIModelPicker(modelID: $coachModel)
+                AIBudgetPicker(tokens: $coachDailyTokens, modelID: coachModel)
+            } header: {
+                Text("AI")
+            } footer: {
+                Text("AI needs both sharing turned on and a key. Everything here is also in Settings > Coach and AI.")
+            }
         }
     }
 
@@ -349,8 +434,34 @@ struct OnboardingView: View {
 
     private func prepare() {
         guard !prepared else { return }
-        anchors = ScheduleAnchorDraft.from(profile: ProfileService.currentOrCreate(modelContext: modelContext))
+        let profile = ProfileService.currentOrCreate(modelContext: modelContext)
+        anchors = ScheduleAnchorDraft.from(profile: profile)
+        coachStyle = profile.motivationStyle
+        coachDailyTokens = profile.dailyTokenBudget
+        if rerun {
+            draft = QuickProfileDraft(profile: profile)
+            loadedDraft = draft
+            fastingPlan = FastingPlan.read(from: profile)
+            loadedFastingPlan = fastingPlan
+            loadedAnchors = anchors
+            coachModel = profile.anthropicModel
+        }
+        refreshKeyStatus()
         prepared = true
+    }
+
+    private func refreshKeyStatus() {
+        // try? justified - a key that cannot be read shows as not set, and
+        // the row's button sets one.
+        hasAPIKey = ((try? KeychainService.shared.getApiKey()) ?? "").isEmpty == false
+    }
+
+    /// Leaves a second run without saving its answers. The reminder
+    /// switches, sharing and the key apply as they are changed, like their
+    /// rows in Settings, so the reminders are scheduled to match.
+    private func cancelRerun() {
+        Task { await HabitReminderInstaller.refresh(context: modelContext) }
+        dismiss()
     }
 
     /// The first switch turned on asks iOS for notification access. The
@@ -407,15 +518,45 @@ struct OnboardingView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            fastingPlan.write(to: profile)
-            // Saved by completeQuickSetup, in the same save as the rest.
-            if anchors.isValid { anchors.writeTo(profile: profile) }
-            try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: modelContext)
+            if rerun {
+                try saveRerun(to: profile)
+            } else {
+                fastingPlan.write(to: profile)
+                // Saved by completeQuickSetup, in the same save as the rest.
+                if anchors.isValid { anchors.writeTo(profile: profile) }
+                writeCoachChoices(to: profile)
+                try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: modelContext)
+            }
             // Schedules the reminders chosen above; does nothing when none is on.
             Task { await HabitReminderInstaller.refresh(context: modelContext) }
+            if rerun {
+                // Today and the mascot rederive from the saved answers.
+                NotificationCenter.default.post(name: .userStateChanged, object: nil)
+                dismiss()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// A second run writes only what was changed on its steps, then saves
+    /// once through `updateFromSetup`.
+    private func saveRerun(to profile: UserProfile) throws {
+        if fastingPlan != loadedFastingPlan { fastingPlan.write(to: profile) }
+        if anchors.isValid, let loadedAnchors,
+           anchors.wakeDate != loadedAnchors.wakeDate || anchors.bedtimeDate != loadedAnchors.bedtimeDate {
+            anchors.writeTo(profile: profile)
+        }
+        writeCoachChoices(to: profile)
+        try ProfileService.updateFromSetup(draft, baseline: loadedDraft, profile: profile, modelContext: modelContext)
+    }
+
+    /// The Coach and AI step's choices, saved with the rest. A value that
+    /// was not changed is not rewritten.
+    private func writeCoachChoices(to profile: UserProfile) {
+        if profile.motivationStyle != coachStyle { profile.motivationStyle = coachStyle }
+        if profile.anthropicModel != coachModel { profile.anthropicModel = coachModel }
+        if profile.dailyTokenBudget != coachDailyTokens { profile.dailyTokenBudget = coachDailyTokens }
     }
 }
 

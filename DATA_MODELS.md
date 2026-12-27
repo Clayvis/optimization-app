@@ -23,7 +23,7 @@ final class UserProfile {
     var fastWindowStartHour: Int     // 22 = 22:00
     var fastWindowEndHour: Int       // 10 = 10:00
     var bottleSizeOz: Double         // default 32
-    var anthropicModel: String       // "claude-sonnet-4-6" | "claude-opus-4-7" | "claude-haiku-4-5-20251001"
+    var anthropicModel: String       // a ClaudeModel id: "claude-sonnet-5-6" | "claude-opus-5-6" | "claude-haiku-5-5", or an earlier one a profile stored
     var rolloutPhase: Int            // 1 = weeks 1-2 fast schedule, 2 = weeks 3+
     var notificationBundling: Bool   // false = individual alerts, true = morning summary
     var mascotEnabled: Bool          // M6.5: hide mascot if user prefers

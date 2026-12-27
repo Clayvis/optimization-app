@@ -53,6 +53,8 @@ final class ProfileServiceTests: XCTestCase {
         XCTAssertEqual(profile.sleepWindowStartHHMM, "22:00")
         XCTAssertEqual(profile.sleepWindowEndHHMM, "07:00")
         XCTAssertEqual(profile.dailyTokenBudget, 50_000)
+        XCTAssertEqual(profile.anthropicModel, ClaudeModel.standard.rawValue,
+                       "A new profile starts on the current model")
         XCTAssertEqual(profile.mascotVariant, "ninja_male")
         XCTAssertTrue(profile.mascotEnabled)
         XCTAssertFalse(profile.onboardingCompleted)
@@ -256,6 +258,176 @@ final class ProfileServiceTests: XCTestCase {
         draft.sex = "other-value"
         XCTAssertThrowsError(try ProfileService.completeQuickSetup(draft, profile: profile, modelContext: context))
         XCTAssertFalse(profile.onboardingCompleted)
+    }
+
+    // MARK: - Run setup again
+
+    /// A profile that is already set up, holding values setup does not
+    /// offer: a goal typed in Settings, a 45-minute session, no companion,
+    /// and the water goal of a profile from before quick setup (no mode).
+    private func configuredProfile(in context: ModelContext) throws -> UserProfile {
+        let profile = ProfileService.currentOrCreate(modelContext: context)
+        profile.name = "Alex"
+        profile.heightInches = 64
+        profile.weightLbs = 180.456
+        profile.sex = "female"
+        profile.primaryGoal = "Run a 10k"
+        profile.equipmentAccess = "gym"
+        profile.mascotVariant = "ninja_female"
+        profile.mascotEnabled = false
+        profile.timezone = "Asia/Tokyo"
+        profile.weeklyTrainingTargetSessions = 5
+        profile.setMetadata(WeeklyWorkoutGoal.key, value: 5)
+        profile.setMetadata(WorkoutPlanningContext.timeBudgetKey, value: 45)
+        profile.onboardingCompleted = true
+        try context.save()
+        return profile
+    }
+
+    private func scratchDefaults() -> UserDefaults {
+        UserDefaults(suiteName: "SetupAgainTests.\(UUID().uuidString)")!
+    }
+
+    func test_setupAgain_prefillsTheProfilesCurrentAnswers() throws {
+        let container = try InMemoryContainer.make()
+        let profile = try configuredProfile(in: container.mainContext)
+        let draft = QuickProfileDraft(profile: profile, defaults: scratchDefaults())
+        XCTAssertEqual(draft.name, "Alex")
+        XCTAssertFalse(draft.usesMetric)
+        XCTAssertNil(draft.bodyIssue)
+        XCTAssertEqual(draft.heightInches ?? 0, 64, accuracy: 0.01)
+        XCTAssertEqual(draft.weightLbs ?? 0, 180.456, accuracy: 0.01)
+        XCTAssertEqual(draft.sex, "female")
+        XCTAssertNil(draft.dateOfBirth, "An unset date of birth stays unset")
+        XCTAssertEqual(draft.goal, "Run a 10k")
+        XCTAssertEqual(draft.weeklyWorkouts, 5)
+        XCTAssertEqual(draft.dailyMinutes, 45)
+        XCTAssertEqual(draft.equipment, "gym")
+        XCTAssertEqual(draft.mascotVariant, "ninja_female")
+        XCTAssertEqual(QuickProfileDraft.minuteChoices(keeping: 45), [5, 10, 20, 45])
+        XCTAssertEqual(QuickProfileDraft.minuteChoices(keeping: 10), [5, 10, 20])
+    }
+
+    func test_setupAgain_metricProfilePrefillsCentimetresAndKilograms() throws {
+        let container = try InMemoryContainer.make()
+        let profile = try configuredProfile(in: container.mainContext)
+        profile.usesMetric = true
+        profile.heightInches = 165 / 2.54
+        profile.weightLbs = 65 * 2.2046226218
+        let draft = QuickProfileDraft(profile: profile, defaults: scratchDefaults())
+        XCTAssertTrue(draft.usesMetric)
+        XCTAssertEqual(draft.heightMinor, "", "Metric has no inches field")
+        XCTAssertEqual(QuickProfileDraft.number(draft.heightMajor) ?? 0, 165, accuracy: 0.01)
+        XCTAssertEqual(QuickProfileDraft.number(draft.weight) ?? 0, 65, accuracy: 0.01)
+        XCTAssertNil(draft.bodyIssue)
+    }
+
+    /// Going through every step and saving without touching anything leaves
+    /// the profile exactly as it was, including the weight's stored decimals.
+    func test_setupAgain_savingUntouchedAnswersChangesNothing() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = try configuredProfile(in: context)
+        let dob = Date(timeIntervalSince1970: 631_152_000)
+        profile.dob = dob
+        let defaults = scratchDefaults()
+        let baseline = QuickProfileDraft(profile: profile, defaults: defaults)
+        try ProfileService.updateFromSetup(baseline, baseline: baseline, profile: profile, modelContext: context,
+                                           defaults: defaults)
+        XCTAssertEqual(profile.name, "Alex")
+        XCTAssertEqual(profile.heightInches, 64)
+        XCTAssertEqual(profile.weightLbs, 180.456)
+        XCTAssertEqual(profile.dob, dob)
+        XCTAssertEqual(profile.primaryGoal, "Run a 10k")
+        XCTAssertEqual(profile.weeklyTrainingTargetSessions, 5)
+        XCTAssertEqual(profile.metadata(WorkoutPlanningContext.timeBudgetKey, as: Int.self), 45)
+        XCTAssertFalse(profile.mascotEnabled, "A second run does not turn the companion back on")
+        XCTAssertEqual(profile.timezone, "Asia/Tokyo")
+        XCTAssertNil(profile.metadata(HydrationGoal.modeKey, as: String.self),
+                     "A second run does not switch how the water goal is worked out")
+        XCTAssertTrue(profile.onboardingCompleted)
+        XCTAssertNil(defaults.object(forKey: WorkoutPlanningContext.timeBudgetKey))
+        XCTAssertNil(defaults.object(forKey: WeeklyWorkoutGoal.key))
+    }
+
+    func test_setupAgain_savesOnlyTheChangedAnswers() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = try configuredProfile(in: context)
+        let defaults = scratchDefaults()
+        let baseline = QuickProfileDraft(profile: profile, defaults: defaults)
+        var draft = baseline
+        draft.name = "  Sam  "
+        draft.weight = "150"
+        draft.goal = "Get stronger"
+        draft.weeklyWorkouts = 3
+        draft.dailyMinutes = 20
+        try ProfileService.updateFromSetup(draft, baseline: baseline, profile: profile, modelContext: context,
+                                           defaults: defaults)
+        let saved = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<UserProfile>()).first)
+        XCTAssertEqual(saved.name, "Sam")
+        XCTAssertEqual(saved.weightLbs, 150)
+        XCTAssertEqual(saved.primaryGoal, "Get stronger")
+        XCTAssertEqual(saved.weeklyTrainingTargetSessions, 3)
+        XCTAssertEqual(WeeklyWorkoutGoal.current(profile: saved), 3)
+        XCTAssertEqual(saved.metadata(WorkoutPlanningContext.timeBudgetKey, as: Int.self), 20)
+        XCTAssertEqual(defaults.integer(forKey: WorkoutPlanningContext.timeBudgetKey), 20)
+        XCTAssertEqual(defaults.integer(forKey: WeeklyWorkoutGoal.key), 3)
+        // What was not changed.
+        XCTAssertEqual(saved.heightInches, 64)
+        XCTAssertEqual(saved.sex, "female")
+        XCTAssertEqual(saved.equipmentAccess, "gym")
+        XCTAssertEqual(saved.mascotVariant, "ninja_female")
+        XCTAssertFalse(saved.mascotEnabled)
+        XCTAssertEqual(saved.timezone, "Asia/Tokyo")
+        XCTAssertNil(saved.metadata(HydrationGoal.modeKey, as: String.self))
+    }
+
+    /// Switching units converts the fields for display; the stored height
+    /// and weight keep their exact values.
+    func test_setupAgain_unitSwitchAloneKeepsTheStoredBody() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = try configuredProfile(in: context)
+        let defaults = scratchDefaults()
+        let baseline = QuickProfileDraft(profile: profile, defaults: defaults)
+        var draft = baseline
+        draft.changeUnits(toMetric: true)
+        try ProfileService.updateFromSetup(draft, baseline: baseline, profile: profile, modelContext: context,
+                                           defaults: defaults)
+        XCTAssertTrue(profile.usesMetric)
+        XCTAssertEqual(profile.heightInches, 64)
+        XCTAssertEqual(profile.weightLbs, 180.456)
+    }
+
+    func test_setupAgain_turningBirthDateOffRemovesIt() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = try configuredProfile(in: context)
+        profile.dob = Date(timeIntervalSince1970: 631_152_000)
+        let defaults = scratchDefaults()
+        let baseline = QuickProfileDraft(profile: profile, defaults: defaults)
+        XCTAssertNotNil(baseline.dateOfBirth)
+        var draft = baseline
+        draft.dateOfBirth = nil
+        try ProfileService.updateFromSetup(draft, baseline: baseline, profile: profile, modelContext: context,
+                                           defaults: defaults)
+        XCTAssertEqual(profile.dob, .distantPast)
+    }
+
+    func test_setupAgain_rejectsASessionLengthNobodyOffered() throws {
+        let container = try InMemoryContainer.make()
+        let context = container.mainContext
+        let profile = try configuredProfile(in: context)
+        let defaults = scratchDefaults()
+        let baseline = QuickProfileDraft(profile: profile, defaults: defaults)
+        var draft = baseline
+        draft.dailyMinutes = 7
+        draft.goal = "Move more"
+        XCTAssertThrowsError(try ProfileService.updateFromSetup(draft, baseline: baseline, profile: profile,
+                                                                modelContext: context, defaults: defaults))
+        XCTAssertEqual(profile.primaryGoal, "Run a 10k", "A refused save writes nothing")
+        XCTAssertEqual(profile.metadata(WorkoutPlanningContext.timeBudgetKey, as: Int.self), 45)
     }
 
     // MARK: - Weekly workout goal

@@ -7,19 +7,12 @@ extension SettingsView {
         @Bindable var profile = profile
         Section("AI") {
             // Consent first: without it no AI request leaves the device,
-            // whatever the key, model or budget below say.
+            // whatever the key, model or daily use below say.
             AIConsentSettingsRow()
-            Picker("Anthropic model", selection: $profile.anthropicModel) {
-                Text("Sonnet 4.6").tag("claude-sonnet-4-6")
-                Text("Opus 4.7").tag("claude-opus-4-7")
-                Text("Haiku 4.5").tag("claude-haiku-4-5-20251001")
-            }
-            Stepper(value: $profile.dailyTokenBudget, in: 0...500_000, step: 5_000) {
-                Text("Daily token budget: \(profile.dailyTokenBudget == 0 ? "Off" : "\(profile.dailyTokenBudget)")")
-            }
-            Text("0 disables Claude calls. Coach falls back to curated content.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            AIModelPicker(modelID: $profile.anthropicModel)
+            // The Coach, workout, schedule, quote and lab calls all count
+            // against this (TokenBudgetService); Off stops them.
+            AIBudgetPicker(tokens: $profile.dailyTokenBudget, modelID: profile.anthropicModel)
             Toggle("Sync API key across my Apple devices", isOn: $profile.apiKeyICloudSync)
                 .onChange(of: profile.apiKeyICloudSync) { _, newValue in
                     // Re-write the key with the requested posture so the
