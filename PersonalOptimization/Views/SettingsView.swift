@@ -19,6 +19,8 @@ struct SettingsView: View {
     @State var exportData: Data?
     @State var exportFeedback: String?
     @State var showingResetSheet = false
+    /// Setup's steps, reopened over the current profile.
+    @State var showingSetupAgain = false
     @State var showingRestoreSheet = false
     @State var showingFastingPlan = false
     @State var bodySyncFeedback: String?
@@ -135,10 +137,23 @@ struct SettingsView: View {
                     .accessibilityIdentifier(group.identifier)
                 }
             }
+            Section {
+                Button {
+                    showingSetupAgain = true
+                } label: {
+                    Label("Run setup again", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .accessibilityIdentifier("settings.runSetup")
+            } footer: {
+                Text("Goes through the setup steps with your current answers filled in. Nothing is erased.")
+            }
         }
         .navigationTitle("Settings")
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
+        .fullScreenCover(isPresented: $showingSetupAgain, onDismiss: { refreshAPIKeyStatus() }) {
+            OnboardingView(rerun: true)
+        }
         .onAppear { refreshAPIKeyStatus() }
         .task {
             if profiles.isEmpty {

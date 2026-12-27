@@ -295,6 +295,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         capture("Quick profile, your day", app: app)
         XCTAssertTrue(next.isEnabled, "The default wake time and bedtime are fine")
         next.tap()
+        // Coach and AI step: optional. Sharing is off and no key is set, and
+        // Continue asks for neither.
+        XCTAssertTrue(app.navigationBars["Coach and AI"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["onboarding.apiKey"].waitForExistence(timeout: 5))
+        capture("Quick profile, coach and AI", app: app)
+        XCTAssertTrue(next.isEnabled, "The Coach and AI step is optional")
+        next.tap()
         // Apple Health step: optional, skipped here.
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         next.tap()
@@ -304,6 +311,67 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
         tapTab("Dojo", in: app)
         XCTAssertTrue(app.buttons["mascot.companion"].waitForExistence(timeout: 10))
+    }
+
+    /// Settings > Run setup again reopens the setup steps over the profile
+    /// that is already there, with Cancel, and saving returns to Settings:
+    /// no reset and no first-launch screen.
+    func testRunSetupAgainWalksTheStepsAndReturnsToSettings() {
+        continueAfterFailure = false
+        let app = launchApp()
+        XCTAssertTrue(waitForTab("Dojo", in: app, timeout: 15))
+        tapTab("Dojo", in: app)
+        let tile = app.buttons["dojo.tile.settings"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        for _ in 0..<5 where !canTap(tile, in: app) { app.swipeUp() }
+        tile.tap()
+        let settings = app.navigationBars["Settings"]
+        for _ in 0..<2 where !settings.waitForExistence(timeout: 8) && canTap(tile, in: app) {
+            tile.tap()
+        }
+        let runSetup = app.buttons["settings.runSetup"]
+        XCTAssertTrue(waitUntilHittable(runSetup, timeout: 15),
+                      "Settings offers Run setup again. Screen now:\n\(app.debugDescription)")
+        runSetup.tap()
+        let next = app.buttons["onboarding.continue"]
+        // A tap can be lost while the list settles; send it again while the
+        // row can still take one, as openSettingsGroup does.
+        for _ in 0..<2 where !next.waitForExistence(timeout: 8) && canTap(runSetup, in: app) {
+            runSetup.tap()
+        }
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "Setup opens over Settings")
+        XCTAssertTrue(app.navigationBars["Make it yours"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["onboarding.cancel"].exists, "A second run can be cancelled")
+        capture("Run setup again, first step", app: app)
+        // The profile's height and weight are filled in, so the first step
+        // passes with nothing typed.
+        var showing = "Make it yours"
+        for title in ["Your fasting", "Your daily plan", "Your day", "Coach and AI", "Apple Health"] {
+            if showing == "Your fasting" {
+                // This profile fasts and was never asked about fasted
+                // training; Continue waits for that answer, as on first run.
+                let trainsFasted = app.segmentedControls["fasting.trainsFasted"]
+                if trainsFasted.waitForExistence(timeout: 5) {
+                    for _ in 0..<3 where !canTap(trainsFasted, in: app) { app.swipeUp() }
+                    trainsFasted.buttons["No"].tap()
+                }
+            }
+            XCTAssertTrue(waitUntilHittable(next), "Continue can take a tap on \(showing)")
+            next.tap()
+            let bar = app.navigationBars[title]
+            if !bar.waitForExistence(timeout: 8), app.navigationBars[showing].exists, canTap(next, in: app) {
+                next.tap()
+            }
+            XCTAssertTrue(bar.waitForExistence(timeout: 10),
+                          "\(showing) continues to \(title). Screen now:\n\(app.debugDescription)")
+            showing = title
+        }
+        XCTAssertFalse(app.descendants(matching: .any)["onboarding.bodyHint"].exists)
+        XCTAssertEqual(next.label, "Save", "A second run saves; it does not start the day again")
+        next.tap()
+        XCTAssertTrue(waitUntilHittable(runSetup, timeout: 15), "Saving returns to Settings")
+        XCTAssertFalse(app.buttons["onboarding.continue"].exists)
+        XCTAssertFalse(app.buttons["Dismiss error"].exists, "No error banner after the save")
     }
 
     /// A different person on a fresh install: metric units, height in
@@ -345,6 +413,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(waterReminder.waitForExistence(timeout: 5), "Fasting is off, so setup offers the water check")
         XCTAssertFalse(app.switches["onboarding.reminder.fastStart"].exists)
         capture("New user, your day", app: app)
+        next.tap()
+        // Coach and AI step: skipped, so AI stays off.
+        XCTAssertTrue(app.navigationBars["Coach and AI"].waitForExistence(timeout: 10))
         next.tap()
         XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 10))
         capture("New user, Apple Health step", app: app)

@@ -13,6 +13,9 @@ enum ProfileService {
             return existing
         }
         let new = UserProfile()
+        // The stored default is an earlier model, kept for profiles that
+        // already hold it; a new profile starts on the current one.
+        new.anthropicModel = ClaudeModel.standard.rawValue
         modelContext.insert(new)
         do {
             try modelContext.save()
@@ -46,6 +49,18 @@ struct QuickProfileDraft {
 
     static let unspecifiedSex = "unspecified"
     static let sexOptions = ["female", "male", unspecifiedSex]
+    /// The goals setup offers. The stored text is the choice's own wording.
+    static let goalOptions: [(id: String, title: String)] = [
+        ("Build a consistent routine", String(localized: "Build consistency")),
+        ("Get stronger", String(localized: "Get stronger")),
+        ("Improve endurance", String(localized: "Improve endurance")),
+        ("Move more", String(localized: "Move more")),
+        ("Feel more energized", String(localized: "Feel more energized"))
+    ]
+    /// The session lengths setup offers.
+    static let minuteOptions = [5, 10, 20]
+    static let equipmentOptions = ["gym", "home_full", "home_minimal", "bodyweight", "outdoor"]
+    static let mascotOptions = ["ninja_male", "ninja_female"]
     /// Accepted body ranges (inches, pounds). Wide on purpose: the check
     /// only catches typos such as centimetres typed into the feet field.
     static let heightRangeInches: ClosedRange<Double> = 24...108
@@ -158,9 +173,10 @@ extension ProfileService {
         guard !profile.onboardingCompleted else { return }
         try draft.validateBody()
         let goal = draft.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !goal.isEmpty, (1...7).contains(draft.weeklyWorkouts), [5, 10, 20].contains(draft.dailyMinutes),
-              ["gym", "home_full", "home_minimal", "bodyweight", "outdoor"].contains(draft.equipment),
-              ["ninja_male", "ninja_female"].contains(draft.mascotVariant),
+        guard !goal.isEmpty, (1...7).contains(draft.weeklyWorkouts),
+              QuickProfileDraft.minuteOptions.contains(draft.dailyMinutes),
+              QuickProfileDraft.equipmentOptions.contains(draft.equipment),
+              QuickProfileDraft.mascotOptions.contains(draft.mascotVariant),
               QuickProfileDraft.sexOptions.contains(draft.sex),
               let height = draft.heightInches, let weight = draft.weightLbs else {
             throw QuickProfileError.invalidGoal
@@ -189,6 +205,100 @@ extension ProfileService {
         }
         defaults.set(draft.dailyMinutes, forKey: "dailyWorkout.goalMinutes")
         defaults.set(draft.weeklyWorkouts, forKey: "dailyWorkout.weeklyGoal")
+    }
+
+    /// Saves a second run of setup (Settings > Run setup again) over a
+    /// profile that is already set up. `baseline` is the draft as it was
+    /// filled from the profile: an answer that still equals it is not
+    /// written, so nothing changes that the person did not change, and a
+    /// stored value setup does not offer (a goal typed in Settings, a longer
+    /// session) survives. Nothing else on the profile is touched: the water
+    /// goal mode, the companion switch and the time zone keep their values,
+    /// and no record is removed.
+    static func updateFromSetup(_ draft: QuickProfileDraft, baseline: QuickProfileDraft, profile: UserProfile,
+                                modelContext: ModelContext, defaults: UserDefaults = .standard) throws {
+        try draft.validateBody()
+        let goal = draft.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !goal.isEmpty, (1...7).contains(draft.weeklyWorkouts),
+              QuickProfileDraft.minuteChoices(keeping: baseline.dailyMinutes).contains(draft.dailyMinutes),
+              draft.equipment == baseline.equipment || QuickProfileDraft.equipmentOptions.contains(draft.equipment),
+              draft.mascotVariant == baseline.mascotVariant
+                || QuickProfileDraft.mascotOptions.contains(draft.mascotVariant),
+              draft.sex == baseline.sex || QuickProfileDraft.sexOptions.contains(draft.sex),
+              let height = draft.heightInches, let weight = draft.weightLbs else {
+            throw QuickProfileError.invalidGoal
+        }
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        try modelContext.transaction {
+            if draft.name != baseline.name { profile.name = name }
+            // The fields show two decimals, so a value that only differs by
+            // that rounding (or by a unit switch and back) was not edited.
+            if abs(height - profile.heightInches) > 0.02 { profile.heightInches = height }
+            if abs(weight - profile.weightLbs) > 0.05 { profile.weightLbs = weight }
+            if draft.sex != baseline.sex { profile.sex = draft.sex }
+            // Turning the date of birth off is the person removing it.
+            if draft.dateOfBirth != baseline.dateOfBirth { profile.dob = draft.dateOfBirth ?? .distantPast }
+            if draft.goal != baseline.goal { profile.primaryGoal = goal }
+            if draft.weeklyWorkouts != baseline.weeklyWorkouts {
+                profile.weeklyTrainingTargetSessions = draft.weeklyWorkouts
+                profile.setMetadata(WeeklyWorkoutGoal.key, value: draft.weeklyWorkouts)
+            }
+            if draft.dailyMinutes != baseline.dailyMinutes {
+                profile.setMetadata(WorkoutPlanningContext.timeBudgetKey, value: draft.dailyMinutes)
+            }
+            if draft.equipment != baseline.equipment { profile.equipmentAccess = draft.equipment }
+            if draft.mascotVariant != baseline.mascotVariant { profile.mascotVariant = draft.mascotVariant }
+            if draft.usesMetric != baseline.usesMetric { profile.usesMetric = draft.usesMetric }
+            try modelContext.save()
+        }
+        // This iPhone's copies, which Today reads before a profile exists.
+        if draft.dailyMinutes != baseline.dailyMinutes {
+            defaults.set(draft.dailyMinutes, forKey: WorkoutPlanningContext.timeBudgetKey)
+        }
+        if draft.weeklyWorkouts != baseline.weeklyWorkouts {
+            defaults.set(draft.weeklyWorkouts, forKey: WeeklyWorkoutGoal.key)
+        }
+    }
+}
+
+extension QuickProfileDraft {
+    /// The profile's current answers, for a second run of setup. A height or
+    /// weight outside the accepted range leaves its field empty, to be typed.
+    @MainActor
+    init(profile: UserProfile, defaults: UserDefaults = .standard) {
+        self.init()
+        name = profile.name
+        usesMetric = profile.usesMetric
+        let inches = profile.heightInches
+        if inches.isFinite, Self.heightRangeInches.contains(inches) {
+            if usesMetric {
+                heightMajor = Self.format(inches * 2.54)
+            } else {
+                // Round the total before splitting, as `changeUnits` does.
+                let rounded = (inches * 100).rounded() / 100
+                heightMajor = Self.format(floor(rounded / 12))
+                heightMinor = Self.format(rounded.truncatingRemainder(dividingBy: 12))
+            }
+        }
+        let pounds = profile.weightLbs
+        if pounds.isFinite, Self.weightRangeLbs.contains(pounds) {
+            weight = Self.format(usesMetric ? pounds / 2.2046226218 : pounds)
+        }
+        sex = profile.sex
+        dateOfBirth = profile.dob == .distantPast ? nil : profile.dob
+        if let stored = profile.primaryGoal?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
+            goal = stored
+        }
+        weeklyWorkouts = WeeklyWorkoutGoal.current(profile: profile)
+        dailyMinutes = WorkoutPlanningContext.timeBudgetMinutes(profile: profile, defaults: defaults)
+        equipment = profile.equipmentAccess
+        mascotVariant = profile.mascotVariant
+    }
+
+    /// The session lengths to offer on a second run: setup's own plus the
+    /// one the profile holds, which Settings and Today can set longer.
+    static func minuteChoices(keeping stored: Int) -> [Int] {
+        minuteOptions.contains(stored) ? minuteOptions : (minuteOptions + [stored]).sorted()
     }
 }
 
