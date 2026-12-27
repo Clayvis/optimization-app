@@ -20,7 +20,7 @@ struct FastingView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Fasting")
+                .navigationTitle(SkinWord.screenFasting.text)
                 .scrollContentBackground(.hidden)
                 .background(DojoBackground())
         }

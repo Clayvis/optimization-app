@@ -26,7 +26,11 @@ struct MascotView: View {
 
     var body: some View {
         let assetName = state.assetName(for: variant)
-        if Self.assetExists(named: assetName) {
+        if GrandLineSkin.isActive {
+            // One Piece skin: the captain sprite for this state (the owner's
+            // PNG frames, or a placeholder until they're added).
+            SpriteAnimationView(slot: GrandLineCaptain.slot(for: state))
+        } else if Self.assetExists(named: assetName) {
             Image(assetName)
                 .resizable()
                 .interpolation(.high)
@@ -74,7 +78,11 @@ struct AnimatedMascotView: View {
 
     var body: some View {
         ZStack {
-            if isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion {
+            if GrandLineSkin.isActive {
+                // One Piece skin: the captain's frames carry their own motion.
+                SpriteAnimationView(slot: GrandLineCaptain.slot(for: state))
+                    .frame(width: size, height: size)
+            } else if isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion {
                 if articulated {
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
                         MascotIllustration(stateName: state.rawValue, palette: .forVariant(variant),

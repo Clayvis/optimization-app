@@ -30,6 +30,8 @@ struct PersonalOptimizationApp: App {
         // Dojo theme chrome (rounded heavy nav titles). Pure appearance, safe
         // under tests; installed before any window exists.
         Theme.installAppearance()
+        // Load the One Piece skin flags before any view reads a Theme color.
+        _ = GrandLineSkin.shared
 
         // Tests build their own services against an in-memory container and
         // must not touch the disk store/HealthKit/BG tasks/the watch bridge.

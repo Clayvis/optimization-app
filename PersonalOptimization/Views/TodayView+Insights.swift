@@ -142,7 +142,7 @@ extension TodayView {
                 .frame(width: 64, height: 64)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionEyebrow(title: "Today's Protocol")
+                    SectionEyebrow(title: SkinWord.todayProtocol.text)
                     Text(tally.displayText)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(Theme.textPrimary)
@@ -151,7 +151,7 @@ extension TodayView {
                     if let one = tally.oneMoreToClose {
                         HStack(spacing: 4) {
                             Image(systemName: "target")
-                            Text("One more to close: \(one.label)")
+                            Text("\(SkinWord.oneMoreToClose.text) \(one.label)")
                         }
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Theme.kin)

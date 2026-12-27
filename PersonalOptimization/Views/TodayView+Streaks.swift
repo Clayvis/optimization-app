@@ -55,7 +55,9 @@ extension TodayView {
                             .font(.caption2)
                             .foregroundStyle(masterStreak > 0 ? Theme.kin : .secondary)
                             .accessibilityHidden(true)
-                        Text("\(masterStreak)-day protocol streak")
+                        Text(GrandLineSkin.isActive
+                             ? String(localized: "\(masterStreak) \(SkinWord.protocolStreakCaption.text)")
+                             : String(localized: "\(masterStreak)-day protocol streak"))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -71,7 +73,7 @@ extension TodayView {
                 let count = Text("\(masterStreak)")
                     .font(.largeTitle.weight(.bold))
                     .monospacedDigit()
-                let caption = Text("day protocol streak")
+                let caption = Text(SkinWord.protocolStreakCaption.text)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 // One line when it fits; at large Dynamic Type the caption
@@ -111,7 +113,9 @@ extension TodayView {
                 Button {
                     protectProtocolStreak()
                 } label: {
-                    Label("Protect today · \(masterFreezes) freeze\(masterFreezes == 1 ? "" : "s") left",
+                    Label(GrandLineSkin.isActive
+                          ? String(localized: "\(SkinWord.protectToday.text) · \(masterFreezes) anchor\(masterFreezes == 1 ? "" : "s") left")
+                          : String(localized: "Protect today · \(masterFreezes) freeze\(masterFreezes == 1 ? "" : "s") left"),
                           systemImage: "shield.lefthalf.filled")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.ai)

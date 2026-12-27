@@ -52,6 +52,13 @@ targets:
       - path: PersonalOptimization
         excludes:
           - "**/.DS_Store"
+          - "GrandLineAssets/**"
+      # One Piece skin sprites and media (owner's drop folder). A folder
+      # reference, so files added in Finder ship without a project edit.
+      # Debug only: Release excludes it through EXCLUDED_SOURCE_FILE_NAMES.
+      - path: PersonalOptimization/GrandLineAssets
+        type: folder
+        buildPhase: resources
       # Shown in Settings > About when AppLinks.privacyPolicy is empty.
       # XcodeGen gives Markdown no build phase by default, so say it.
       - path: docs/PRIVACY_POLICY.md
@@ -134,8 +141,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
       configs:
         Release:
-          # Keeps the DEBUG-only dev key out of every Release build.
-          EXCLUDED_SOURCE_FILE_NAMES: anthropic_key.txt
+          # Keeps the DEBUG-only dev key and the One Piece skin's drop folder
+          # (GrandLineAssets) out of every Release build.
+          EXCLUDED_SOURCE_FILE_NAMES: anthropic_key.txt GrandLineAssets
     dependencies:
       - target: PersonalOptimizationWatch
       - target: PersonalOptimizationLiveActivity
@@ -182,6 +190,9 @@ targets:
           - "FoodDatabase/**"
       - path: PersonalOptimization/Modules/Character/CharacterStateService.swift
         name: SharedCharacter
+      # One Piece skin flag and wording; the Watch mirrors the iPhone's skin.
+      - path: PersonalOptimization/Modules/GrandLine/Shared
+        name: SharedGrandLine
       - path: PersonalOptimization/Modules/Engagement/AdaptiveNotificationTiming.swift
         name: SharedEngagement
       - path: PersonalOptimization/Modules/Engagement/SessionLifecycleService.swift

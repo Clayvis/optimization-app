@@ -20,7 +20,7 @@ struct LearningHubView: View {
 
     private var screen: some View {
         content
-            .navigationTitle("Learning")
+            .navigationTitle(SkinWord.screenLearning.text)
             .scrollContentBackground(.hidden)
             .background(DojoBackground())
             .task { loadService() }

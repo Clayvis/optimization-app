@@ -48,7 +48,7 @@ struct JourneyView: View {
             .padding(.vertical, 8)
         }
         .readableWidth()
-        .navigationTitle("Journey")
+        .navigationTitle(SkinWord.screenJourney.text)
         .scrollContentBackground(.hidden)
         .background(DojoBackground())
     }

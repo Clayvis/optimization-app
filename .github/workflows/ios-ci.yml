@@ -72,6 +72,14 @@ jobs:
             exit 1
           fi
           echo "No anthropic_key file in the Release products."
+          # The One Piece skin's drop folder is the owner's, for Debug builds only.
+          SKIN=$(find "$PRODUCTS" -name 'GrandLineAssets' -print)
+          if test -n "$SKIN"; then
+            echo "$SKIN"
+            echo '::error::The Release build bundles PersonalOptimization/GrandLineAssets (Debug only).'
+            exit 1
+          fi
+          echo "No GrandLineAssets folder in the Release products."
 
       - name: Enforce zero-warning policy
         if: always()
@@ -347,6 +355,70 @@ jobs:
               echo "::endgroup::"
             fi
           done < "$RUNNER_TEMP/failed-ids.txt"
+
+      # Screenshots the One Piece skin test attaches, named by screen, so the
+      # skin can be looked at without downloading the whole result bundle.
+      - name: Export One Piece skin screenshots
+        if: always()
+        run: |
+          RESULT="$RUNNER_TEMP/PersonalOptimization.xcresult"
+          OUT="$RUNNER_TEMP/grand-line-screenshots"
+          mkdir -p "$OUT"
+          test -d "$RESULT" || exit 0
+          xcrun xcresulttool get test-results tests --path "$RESULT" --compact > "$RUNNER_TEMP/skin-tests.json" || exit 0
+          ID=$(python3 - "$RUNNER_TEMP/skin-tests.json" <<'PY'
+          import json, sys
+          def walk(node):
+              ident = node.get("nodeIdentifier") or ""
+              if node.get("nodeType") == "Test Case" and "GrandLineSkinUITests" in ident:
+                  print(ident); sys.exit(0)
+              for child in node.get("children", []):
+                  walk(child)
+          for root in json.load(open(sys.argv[1])).get("testNodes", []):
+              walk(root)
+          PY
+          )
+          test -n "$ID" || { echo "No GrandLineSkinUITests result"; exit 0; }
+          RAW="$RUNNER_TEMP/grand-line-raw"
+          mkdir -p "$RAW"
+          xcrun xcresulttool export attachments --path "$RESULT" --output-path "$RAW" --test-id "$ID" > /dev/null 2>&1 || exit 0
+          python3 - "$RAW" "$OUT" <<'PY' || echo "::warning::Could not name the One Piece skin screenshots"
+          import json, os, shutil, sys
+          raw, out = sys.argv[1], sys.argv[2]
+          manifest = json.load(open(os.path.join(raw, "manifest.json")))
+          for test in manifest:
+              for item in test.get("attachments", []):
+                  name = item.get("suggestedHumanReadableName") or item.get("exportedFileName")
+                  if "grand-line" not in name:
+                      continue
+                  shutil.copy(os.path.join(raw, item["exportedFileName"]), os.path.join(out, name))
+                  print(name)
+          PY
+
+      # Small JPEG copies printed into the log as base64, for readers that can
+      # get the job log but not the artifact (the artifact keeps full size).
+      - name: Print One Piece skin screenshots (small copies)
+        if: always()
+        run: |
+          OUT="$RUNNER_TEMP/grand-line-screenshots"
+          test -d "$OUT" || exit 0
+          for f in "$OUT"/*.png; do
+            test -f "$f" || continue
+            small="$RUNNER_TEMP/$(basename "$f" .png).jpg"
+            sips -s format jpeg -s formatOptions 55 --resampleHeight 900 "$f" --out "$small" > /dev/null 2>&1 || continue
+            echo "=== BEGIN SCREENSHOT $(basename "$small") ==="
+            base64 -i "$small" -b 76
+            echo "=== END SCREENSHOT ==="
+          done
+
+      - name: Upload One Piece skin screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: grand-line-screenshots-${{ matrix.device }}
+          path: ${{ runner.temp }}/grand-line-screenshots
+          if-no-files-found: ignore
+          retention-days: 14
 
       # The filter and its exceptions live in scripts/check_warnings.sh, which
       # the pre-push hook uses too. The Release job checks its own log.

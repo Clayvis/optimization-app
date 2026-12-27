@@ -12,6 +12,9 @@ struct RootView: View {
     var persistenceDiagnostics: String = ""
 
     @State private var selectedTab: AppTab = .today
+    /// The One Piece skin (owner's install only). Read in `tabRoot` so the
+    /// whole tab tree rebuilds with the new colors and wording when it flips.
+    @State private var skin = GrandLineSkin.shared
 
     private enum AppTab: Hashable {
         case today, fasting, hydration, training, dojo
@@ -49,24 +52,35 @@ struct RootView: View {
         // width (the Duo's inner display) the system shows its wide tab bar,
         // which can turn into a sidebar. Same five tabs, same selection.
         TabView(selection: $selectedTab) {
-            Tab("Today", systemImage: "sun.max.fill", value: AppTab.today) {
+            Tab(SkinWord.tabToday.text, systemImage: skin.isActive ? "map.fill" : "sun.max.fill",
+                value: AppTab.today) {
                 TodayView()
             }
-            Tab("Fast", systemImage: "timer", value: AppTab.fasting) {
+            Tab(SkinWord.tabFast.text, systemImage: skin.isActive ? "hourglass" : "timer", value: AppTab.fasting) {
                 FastingView()
             }
-            Tab("Water", systemImage: "drop.fill", value: AppTab.hydration) {
+            Tab(SkinWord.tabWater.text, systemImage: "drop.fill", value: AppTab.hydration) {
                 HydrationView()
             }
-            Tab("Train", systemImage: "figure.run", value: AppTab.training) {
+            Tab(SkinWord.tabTrain.text, systemImage: skin.isActive ? "figure.martial.arts" : "figure.run",
+                value: AppTab.training) {
                 TrainingHubView()
             }
-            // SF Symbols has no torii gate; ToriiGate is a template vector in
-            // Assets.xcassets, so it tints like the others.
-            Tab("Dojo", image: "ToriiGate", value: AppTab.dojo) {
-                DojoHubView()
+            if skin.isActive {
+                Tab(SkinWord.tabHub.text, systemImage: "sailboat.fill", value: AppTab.dojo) {
+                    DojoHubView()
+                }
+            } else {
+                // SF Symbols has no torii gate; ToriiGate is a template vector in
+                // Assets.xcassets, so it tints like the others.
+                Tab(SkinWord.tabHub.text, image: "ToriiGate", value: AppTab.dojo) {
+                    DojoHubView()
+                }
             }
         }
+        // Flipping the skin rebuilds every tab, so colors and wording that
+        // are read once per view (Theme tokens, SkinWord) all change together.
+        .id(skin.isActive)
         .tabViewStyle(.sidebarAdaptable)
         // Global in-the-moment log confirmation banner (identity copy + haptic).
         .logFeedbackOverlay()
@@ -155,54 +169,58 @@ private struct DojoHubView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     dojoHeader
 
-                    SectionEyebrow(title: "Practice halls", tint: Theme.kin)
+                    if GrandLineSkin.isActive {
+                        GrandLineHubCard()
+                    }
+
+                    SectionEyebrow(title: SkinWord.hubSectionTitle.text, tint: Theme.kin)
                     // Two tiles a row on the phone, three to five unfolded.
                     AdaptiveTileGrid(spacing: Theme.Space.m) {
                         dojoTile(
-                            title: "Learning",
-                            subtitle: "Language, guitar, music",
+                            word: .tileLearning,
+                            subtitle: SkinWord.tileLearningSubtitle.text,
                             systemImage: "book.closed.fill",
                             tint: Theme.murasaki,
                             destination: LearningHubView(embedded: true)
                         )
                         dojoTile(
-                            title: "InBody Coach",
-                            subtitle: "Muscle, hydration, training focus",
+                            word: .tileBody,
+                            subtitle: SkinWord.tileBodySubtitle.text,
                             systemImage: "figure.strengthtraining.traditional",
                             tint: Theme.matcha,
                             destination: InBodyProgressView()
                         )
                         dojoTile(
-                            title: "Nutrition",
-                            subtitle: "Meals, macros, targets",
+                            word: .tileNutrition,
+                            subtitle: SkinWord.tileNutritionSubtitle.text,
                             systemImage: "fork.knife",
                             tint: Theme.matcha,
                             destination: NutritionDayView()
                         )
                         dojoTile(
-                            title: "Journey",
-                            subtitle: "Trends, streaks, progress",
+                            word: .tileJourney,
+                            subtitle: SkinWord.tileJourneySubtitle.text,
                             systemImage: "chart.line.uptrend.xyaxis",
                             tint: Theme.matcha,
                             destination: JourneyView(embedded: true)
                         )
                         dojoTile(
-                            title: "Biomarkers",
-                            subtitle: "Labs and health signals",
+                            word: .tileBiomarkers,
+                            subtitle: SkinWord.tileBiomarkersSubtitle.text,
                             systemImage: "testtube.2",
                             tint: Theme.ai,
                             destination: BiomarkersView(embedded: true)
                         )
                         dojoTile(
-                            title: "Achievements",
-                            subtitle: "Earned wins and milestones",
+                            word: .tileAchievements,
+                            subtitle: SkinWord.tileAchievementsSubtitle.text,
                             systemImage: "trophy.fill",
                             tint: Theme.kin,
                             destination: AchievementsView()
                         )
                         dojoTile(
-                            title: "Settings",
-                            subtitle: "Profile, body, devices",
+                            word: .tileSettings,
+                            subtitle: SkinWord.tileSettingsSubtitle.text,
                             systemImage: "gearshape.fill",
                             tint: Theme.textSecondary,
                             destination: SettingsView(embedded: true)
@@ -212,7 +230,7 @@ private struct DojoHubView: View {
                 .padding()
             }
             .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
-            .navigationTitle("The Dojo")
+            .navigationTitle(SkinWord.hubTitle.text)
             .background(DojoBackground())
         }
     }
@@ -245,7 +263,7 @@ private struct DojoHubView: View {
                     .frame(width: 64, height: 64)
                 }
 
-                Text("Sharpen the whole system")
+                Text(SkinWord.hubTagline.text)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
 
@@ -284,13 +302,14 @@ private struct DojoHubView: View {
     }
 
     private func dojoTile<Destination: View>(
-        title: String,
+        word: SkinWord,
         subtitle: String,
         systemImage: String,
         tint: Color,
         destination: Destination
     ) -> some View {
-        NavigationLink {
+        let title = word.text
+        return NavigationLink {
             destination
         } label: {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -327,7 +346,8 @@ private struct DojoHubView: View {
         }
         .buttonStyle(DojoPressStyle())
         .accessibilityLabel("\(title). \(subtitle)")
-        .accessibilityIdentifier("dojo.tile.\(title.lowercased())")
+        // The standard name, so UI tests find a tile whichever skin shows.
+        .accessibilityIdentifier("dojo.tile.\(word.standard.lowercased())")
     }
 }
 

@@ -11,6 +11,8 @@ import SwiftData
 struct AboutView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
+    @State private var skin = GrandLineSkin.shared
+    @State private var skinNotice: String?
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -50,6 +52,10 @@ struct AboutView: View {
         Form {
             Section("App") {
                 LabeledContent("Version", value: "\(appVersion) (\(appBuild))")
+                    // The owner's unlock for the One Piece skin switch. Nothing
+                    // on screen points to it, so other installs never see it.
+                    .onLongPressGesture(minimumDuration: 2) { toggleSkinUnlock() }
+                    .accessibilityIdentifier("about.version")
                 LabeledContent("Schema", value: schemaVersion)
             }
             Section("Usage") {
@@ -77,5 +83,18 @@ struct AboutView: View {
             }
         }
         .navigationTitle("About")
+        .alert(skinNotice ?? "", isPresented: Binding(get: { skinNotice != nil },
+                                                      set: { if !$0 { skinNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func toggleSkinUnlock() {
+        let unlock = !skin.isUnlocked
+        skin.setUnlocked(unlock)
+        skinNotice = unlock
+            ? String(localized: "One Piece skin unlocked on this iPhone. The switch is in Settings.")
+            : String(localized: "One Piece skin hidden on this iPhone.")
+        if !unlock { PhoneSyncCoordinator.shared?.pushNow() }
     }
 }

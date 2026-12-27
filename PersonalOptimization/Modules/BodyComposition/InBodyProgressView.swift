@@ -129,7 +129,7 @@ struct InBodyProgressView: View {
             }
         }
         .readableWidth()
-        .navigationTitle("InBody Coach")
+        .navigationTitle(SkinWord.screenBody.text)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
