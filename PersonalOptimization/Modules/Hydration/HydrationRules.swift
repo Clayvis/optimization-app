@@ -199,6 +199,17 @@ enum WaterUnits {
         metric ? amount / mlPerOz : amount
     }
 
+    static func editAmount(_ ounces: Double, metric: Bool) -> Double {
+        guard metric else { return ounces }
+        return max(1, (ounces * mlPerOz).rounded())
+    }
+
+    /// A beverage-only edit must not change stored ounces due to display rounding.
+    static func editedOunces(_ amount: Double, original: Double, metric: Bool) -> Double {
+        if amount == editAmount(original, metric: metric) { return original }
+        return ounces(fromDisplay: amount, metric: metric)
+    }
+
     /// Quick-log presets for metric users whose preset list is still the
     /// imperial default: common glass and bottle sizes, in ounces.
     static let metricPresetsOz: [Double] = [100, 200, 250, 330, 500, 750, 1000].map { $0 / mlPerOz }

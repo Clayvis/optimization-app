@@ -38,6 +38,7 @@ final class GrandLineAssets {
 
     private let roots: [URL]
     #if canImport(UIKit)
+    @ObservationIgnored private var pictureCache: [String: UIImage] = [:]
     @ObservationIgnored private var frameCache: [String: [UIImage]] = [:]
     #endif
 
@@ -65,6 +66,7 @@ final class GrandLineAssets {
     func reload() {
         #if canImport(UIKit)
         frameCache.removeAll()
+        pictureCache.removeAll()
         #endif
         generation += 1
     }
@@ -119,15 +121,23 @@ final class GrandLineAssets {
 
     /// A picture slot from `Media/`, in any of the accepted formats.
     func image(_ media: GrandLineMedia) -> UIImage? {
-        guard let url = mediaURL(media) else { return nil }
-        return UIImage(contentsOfFile: url.path)
+        _ = generation
+        if let cached = pictureCache[media.rawValue] { return cached }
+        guard let url = mediaURL(media), let picture = UIImage(contentsOfFile: url.path) else { return nil }
+        pictureCache[media.rawValue] = picture
+        return picture
     }
     #endif
 
     func mediaURL(_ media: GrandLineMedia) -> URL? {
         _ = generation
-        for ext in media.kind.extensions {
-            if let url = fileURL("\(media.rawValue).\(ext)", in: Self.mediaFolder) { return url }
+        // A user JPEG must beat a bundled PNG for the same picture.
+        for root in roots {
+            let folder = root.appendingPathComponent(Self.mediaFolder, isDirectory: true)
+            for ext in media.kind.extensions {
+                let url = folder.appendingPathComponent("\(media.rawValue).\(ext)")
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
         }
         return nil
     }

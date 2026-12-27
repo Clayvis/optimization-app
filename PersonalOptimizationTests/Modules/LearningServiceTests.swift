@@ -108,6 +108,48 @@ final class LearningServiceTests: XCTestCase {
         try await super.tearDown()
     }
 
+    private enum SimulatedFailure: Error { case write }
+
+    func test_failedPracticeSaveCanRetryWithoutDoubleCounting() throws {
+        let date = jstDate(2026, 5, 6, 10, 0)
+        try service.logMinutes(module: .guitar, minutes: 5, at: date)
+        let log = try XCTUnwrap(context.fetch(FetchDescriptor<DailyLog>()).first)
+        log.musicMinutes = 7
+        let failing = LearningService(modelContext: context, timezone: jst) { _ in
+            throw SimulatedFailure.write
+        }
+        XCTAssertThrowsError(try failing.logMinutes(module: .guitar, minutes: 10, at: date))
+        XCTAssertEqual(log.guitarMinutes, 5)
+        XCTAssertEqual(log.musicMinutes, 7)
+        try service.logMinutes(module: .guitar, minutes: 10, at: date)
+        XCTAssertEqual(log.guitarMinutes, 15)
+    }
+
+    func test_failedStreakUpdateReportsAlreadySavedMinutes() throws {
+        var saves = 0
+        let failing = LearningService(modelContext: context, timezone: jst) { store in
+            saves += 1
+            if saves == 2 { throw SimulatedFailure.write }
+            try store.save()
+        }
+        do {
+            try failing.logMinutes(module: .music, minutes: 15)
+            XCTFail("Expected a streak refresh failure")
+        } catch LearningService.LogError.streakAfterSave {
+            let reader = ModelContext(container)
+            let logs = try reader.fetch(FetchDescriptor<DailyLog>())
+            XCTAssertEqual(logs.first?.musicMinutes, 15)
+        }
+    }
+
+    func test_invalidMinutesDoNotCreateAnEntry() throws {
+        for value in [0, -1] {
+            XCTAssertThrowsError(try service.logMinutes(module: .music, minutes: value))
+        }
+        let logs = try context.fetch(FetchDescriptor<DailyLog>())
+        XCTAssertTrue(logs.isEmpty)
+    }
+
     func test_logMinutes_japanese_writesToDailyLog() throws {
         let date = jstDate(2026, 5, 6, 10, 0)
         try service.logMinutes(module: .japanese, minutes: 30, at: date)

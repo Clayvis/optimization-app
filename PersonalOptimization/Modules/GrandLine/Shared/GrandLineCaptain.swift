@@ -3,6 +3,14 @@ import Foundation
 /// The companion as a pirate captain while the Grand Line skin is on: which
 /// sprite animation plays for each companion state, and what it is called.
 enum GrandLineCaptain {
+    /// Reflect the same pace and lower target the water screen displays.
+    /// This is a logging cue, not an assessment of hydration.
+    static func waterSlot(intake: Double, goal: Double, expected: Double) -> SpriteSlot {
+        guard goal > 0 else { return .captainIdle }
+        if intake >= goal { return .captainVictory }
+        return intake < expected ? .captainThirsty : .captainIdle
+    }
+
     static func slot(for state: CharacterState) -> SpriteSlot {
         switch state {
         case .neutral: return .captainIdle

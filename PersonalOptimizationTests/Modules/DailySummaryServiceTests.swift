@@ -23,6 +23,25 @@ final class DailySummaryServiceTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func test_dailyGoalsUseProfileUnitsAndCountMixedPractice() throws {
+        let profile = UserProfile()
+        profile.usesMetric = true
+        context.insert(profile)
+        let day = jstDate(2026, 5, 6, 0, 0)
+        let log = DailyLog(date: day, calendar: jstCalendar())
+        log.waterOz = 8
+        log.guitarMinutes = 10
+        log.courseworkMinutes = 10
+        context.insert(log)
+        try context.save()
+
+        let tally = service.todayProtocol(asOf: day)
+        let water = try XCTUnwrap(tally.domains.first { $0.domain == .hydration })
+        XCTAssertTrue(water.detail.contains("237"))
+        XCTAssertTrue(water.detail.contains("mL"))
+        XCTAssertEqual(tally.domains.first { $0.domain == .learning }?.completed, true)
+    }
+
     func test_emptyDay_nothingScheduled_returnsThreeAlwaysOnDomains() {
         // Wednesday 5/6/2026, no blocks seeded, no logs.
         let tally = service.todayProtocol(asOf: jstDate(2026, 5, 6, 14, 0))

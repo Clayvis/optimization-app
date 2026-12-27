@@ -44,7 +44,19 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Grand Line"].waitForExistence(timeout: 15),
                       "The Grand Line screen opens. Screen now:\n\(app.debugDescription)")
         XCTAssertTrue(app.descendants(matching: .any)["grandLine.haki.armament"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["grandLine.today"].waitForExistence(timeout: 5))
         snapshot("05-grand-line-poster", app)
+
+        // The in-memory fixture has no logged water. Use its remaining goal
+        // and return through the same stack without modifying the fixture.
+        let water = app.buttons["grandLine.open.hydration"]
+        XCTAssertTrue(reveal(water, in: app),
+                      "The Grand Line screen lists Water as an open goal. Screen now:\n\(app.debugDescription)")
+        water.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hydration.dayType"].waitForExistence(timeout: 15))
+        snapshot("05b-water-from-grand-line", app)
+        goBack(to: app.navigationBars["Grand Line"], in: app)
+
         let crew = app.descendants(matching: .any)["grandLine.crew.swordsman"]
         for _ in 0..<6 where !crew.exists || !crew.isHittableOnScreen(in: app) { app.swipeUp() }
         XCTAssertTrue(crew.exists, "The crew shows")

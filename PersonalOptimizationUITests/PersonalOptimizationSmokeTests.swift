@@ -672,8 +672,9 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
 
     private let tabSymbols = ["Today": "sun.max.fill", "Fast": "timer", "Water": "drop.fill", "Train": "figure.run"]
 
-    /// Dojo > Settings > the Schedule section's row named `title`. The Dojo's
-    /// own Advanced Setup copy of these rows went in the Dec 2026 cleanup.
+    /// Dojo > Settings > the Schedule section's row named `title`, which opens
+    /// a screen with the same title. The Dojo's own Advanced Setup copy of
+    /// these rows went in the Dec 2026 cleanup.
     private func openScheduleRow(_ title: String, in app: XCUIApplication) {
         let settings = app.buttons["dojo.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
@@ -684,6 +685,13 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<10 where !canTap(row, in: app) { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(row), "\(title) is in Settings > Schedule")
         row.tap()
+        // The Settings list can jump as the tap lands (seen on the iPhone
+        // Duo), so the tap is lost and the row stays on screen. While the row
+        // can still take a tap, send it again, as ScreenWalkTests.open() does.
+        let destination = app.navigationBars[title]
+        for _ in 0..<2 where !destination.waitForExistence(timeout: 8) && canTap(row, in: app) {
+            row.tap()
+        }
     }
 
     /// The navigation back button. In regular width (the Duo's inner display)

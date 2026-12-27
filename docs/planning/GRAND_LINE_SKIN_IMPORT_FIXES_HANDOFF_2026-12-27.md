@@ -8,9 +8,10 @@ and the voyage map. No model, schema, sync or wording change. No new source
 file, so `project.yml` and the checked-in project are untouched.
 
 - Base commit: `659869e` (`claude/grand-line-skin`, PR 55 head).
-- State: committed on `claude/grand-line-skin` on top of `659869e` and pushed
-  on 2026-12-27 with the owner's go-ahead, so CI can run the tests. The PR
-  stays a draft. Merging is the owner's call.
+- State: committed as `107372c` and pushed on 2026-12-27 with the owner's
+  go-ahead. A second agent added `b22914c` (UI test only, see CI results).
+  PR 55 was merged into `main` on 2026-12-27 as `f41a933` on the owner's word,
+  with git from the Mac. The merged tree is the tree CI tested at `b22914c`.
 
 ## Defects and fixes
 
@@ -91,21 +92,70 @@ macOS:
 
 ## Not verified
 
-- Nothing was compiled against the iOS SDK before the push, and the real
-  XCTest run had not happened. CI on this commit is the first real build and
-  test run.
 - Defect 6 (map scroll) and the live redraw after an import were checked by
   reading and typechecking only, not on a device or simulator.
 - Reading a folder that is still in iCloud (stand-in files, or files without
   their data) follows Apple's file coordination rules but was only exercised
   with a stand-in whose file is missing.
 
+## CI results
+
+- `107372c`, run 52021239247: Release build and iPhone 18 Pro (unit and UI
+  tests, zero-warning gate) passed on the first attempt. The iPhone Duo job
+  was cancelled without a runner, then on its re-run failed
+  `GrandLineSkinUITests.test_skinShowsThroughoutAndTurnsOff`: a swipe carried
+  the One Piece skin section past the top of the Settings screen and the test
+  only swiped up.
+- `b22914c` (the other agent's fix: the test swipes up, then back down), run
+  52033115509: Release build and iPhone 18 Pro passed. The iPhone Duo passed
+  the skin test and failed
+  `PersonalOptimizationSmokeTests.testPrimaryNavigationAndScheduleSettings`
+  (the tap on the Time anchors row landed, the screen did not open), then
+  passed everything on its one re-run. All three jobs ended green.
+- That Duo failure is the Settings list jump named in `AGENTS.md` section 7.
+  `ScreenWalkTests` retried the tap; this smoke test did not. See the UI test
+  changes below.
+
+## CI change made after the merge (2026-12-27)
+
+A push to a branch with an open pull request started two full runs for one
+commit, a push run and a pull_request run, and the macOS runner pool cannot
+serve six jobs at once: jobs were cancelled after about 20 minutes without a
+runner on 2026-12-26 and 2026-12-27. The owner asked to stop the duplicates
+and keep both phone jobs.
+
+- `.github/workflows/ios-ci.yml`: the concurrency group is now the branch name
+  for push runs and for pull requests from this repository, so the later of
+  the two runs cancels the other. A pull request from a fork keeps a group
+  keyed by its number.
+- `AGENTS.md`: the note on concurrency in section 5, and the runner shortage
+  message added to the known infrastructure failures in section 6.
+- Checked: the YAML parses and the expression is balanced. Not yet exercised
+  on GitHub. The first push to a branch with an open pull request to `main`
+  should show one run cancelled and one run through.
+
+## Changes that ride on PR 57 (2026-12-27)
+
+The owner asked for PR 57 (`claude/grand-line-daily-feedback`) to be checked,
+updated and run through CI. `main` was merged into its branch, which brings in
+`b22914c`. The CI change above went in with the same push, so one run covers
+both. Two UI test steps were made sturdier, with no assertion removed:
+
+- `PersonalOptimizationSmokeTests.openScheduleRow`: after the tap it waits
+  for the screen the row opens and taps again, up to twice, while the row can
+  still take a tap. This is the lost tap that failed
+  `testPrimaryNavigationAndScheduleSettings` on the Duo.
+- `GrandLineSkinUITests`: the new step that opens Water from the Grand Line
+  screen scrolls with `reveal` (up, then back down) instead of up only, the
+  same weakness `b22914c` fixed for the Settings switch.
+
+Neither edit could be compiled or run on the Mac they were written on (no
+Xcode build there). CI on the push is the first build and run.
+
 ## Next steps
 
-1. Read CI for this commit: the Release build, unit and UI tests on
-   iPhone 18 Pro, and UI tests on iPhone Duo. A job that is cancelled before a
-   runner picks it up is the known runner shortage, not a test failure.
-2. Device checks: import the folder from Files (once from On My iPhone, once
+1. Device checks: import the folder from Files (once from On My iPhone, once
    from iCloud Drive), see the companion on Today change without a relaunch,
    and open the Grand Line screen with more than 14 days logged to see the map
    centered on the ship.
+2. Watch the first run after the CI change for the single-run behavior.

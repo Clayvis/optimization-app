@@ -3,7 +3,7 @@ import SwiftData
 import os
 
 struct ProtocolDomainResult: Identifiable, Sendable {
-    let id = UUID()
+    var id: StreakDomain { domain }
     let domain: StreakDomain
     let label: String
     let scheduled: Bool
@@ -109,6 +109,8 @@ final class DailySummaryService {
         let sickOn = (profile?.sickDayActiveUntil ?? .distantPast) >= asOf
         let graceCovered = travelOn || sickOn
 
+        let metric = profile?.usesMetric == true
+        let fastingScheduled = FastingPlan.read(from: profile).enabled
         var domains: [ProtocolDomainResult] = []
 
         let workoutDetail: String = {
@@ -132,9 +134,9 @@ final class DailySummaryService {
             domain: .fasting,
             label: "Fasting",
             // Not part of the day when the user does not fast.
-            scheduled: FastingPlan.read(from: profile).enabled,
+            scheduled: fastingScheduled,
             completed: fastingDone || graceCovered,
-            detail: fastingDone ? "Window closed" : "Open"
+            detail: fastingDone ? "Window closed" : (fastingScheduled ? "Window not closed" : "Plan off")
         ))
 
         domains.append(ProtocolDomainResult(
@@ -142,7 +144,7 @@ final class DailySummaryService {
             label: "Hydration",
             scheduled: true,
             completed: hydrationDone || graceCovered,
-            detail: "\(Int(waterOz)) of \(Int(hydrationTargetMin)) oz"
+            detail: "\(WaterUnits.value(waterOz, metric: metric)) of \(WaterUnits.text(hydrationTargetMin, metric: metric))"
         ))
 
         domains.append(ProtocolDomainResult(

@@ -58,7 +58,7 @@ Test targets: `PersonalOptimizationTests` (unit) and `PersonalOptimizationUITest
   3. Build and test on `iPhone Duo`: UI tests only (`-skip-testing:PersonalOptimizationTests`). The Duo's inner display is the regular-width iPhone layout.
 - **Zero-warning gate:** `scripts/check_warnings.sh` fails any job whose build log has a warning. It skips XCTest's "Invalid frame dimension (negative or non-finite)" notice for UI tests (caused by keyboard Done toolbars), nothing else.
 - **Two project sources.** The test legs regenerate the project with XcodeGen from `project.yml`; the Release leg builds the checked-in `.pbxproj` as committed. A new or removed source file must be reflected in both `project.yml` (if it changes target membership) and the checked-in `.pbxproj`, or the Release build fails.
-- **Time and concurrency.** A full run takes about 45 minutes. Runners are limited. A push to a PR branch starts both a `push` and a `pull_request` run; cancel the `push` duplicate to save runner time. A newer push cancels the older run for the same branch.
+- **Time and concurrency.** A full run takes about 45 minutes. Runners are limited. A push to a PR branch starts both a `push` and a `pull_request` run for the same commit. They share one concurrency group, keyed by the branch name, so the later one (normally the `pull_request` run) cancels the other by itself; the cancelled run's jobs show as cancelled checks on the commit and are not failures. A newer push cancels the older run for the same branch, and so does a manual run of the workflow on that branch.
 
 ## 6. Before you push, and reading CI
 
@@ -79,6 +79,7 @@ Known infrastructure failures. Each gets one re-run of that job after the run co
 - "does not have a process ID"
 - "Timed out while launching application via Xcode" (seen on the first iPhone 18 Pro UI test)
 - "Activation point invalid"
+- "The job was not acquired by Runner of type hosted even after multiple attempts" (the job is cancelled after about 20 minutes in the queue without ever starting; seen on the iPhone Duo leg on 2026-12-26 and 2026-12-27)
 
 ## 7. Test conventions and quirks
 

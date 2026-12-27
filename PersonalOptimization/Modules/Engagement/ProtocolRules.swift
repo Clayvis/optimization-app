@@ -50,6 +50,8 @@ enum ProtocolRules {
         japanese + guitar + coursework + music
     }
 
+    static let learningGoalMinutes = 20
+
     /// Generalized learning-done rule: any tracked module clears its
     /// threshold, OR total tracked minutes reach 20 (so a different
     /// OptimizationFocus still counts its day).
@@ -58,7 +60,7 @@ enum ProtocolRules {
             || guitar >= 20
             || coursework >= 20
             || music >= 20
-            || learningMinutes(japanese: japanese, guitar: guitar, coursework: coursework, music: music) >= 20
+            || learningMinutes(japanese: japanese, guitar: guitar, coursework: coursework, music: music) >= learningGoalMinutes
     }
 }
 

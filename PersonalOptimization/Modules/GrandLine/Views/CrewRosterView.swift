@@ -9,7 +9,12 @@ struct CrewRosterView: View {
     /// Today's tracks that are scheduled at all.
     let scheduledTracks: Set<String>
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: Theme.Space.m)]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        if typeSize.isAccessibilitySize { return [GridItem(.flexible())] }
+        return [GridItem(.adaptive(minimum: 170), spacing: Theme.Space.m)]
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Theme.Space.m) {
@@ -27,12 +32,11 @@ struct CrewRosterView: View {
                 Text(role.title)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(role.duty)
                     .font(.caption2)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let status = status(for: role) {
                     Label(status.text, systemImage: status.done ? "checkmark.circle.fill" : "circle")
                         .font(.caption2.weight(.semibold))

@@ -1,7 +1,44 @@
 import SwiftUI
+import SwiftData
+
+/// Both dashboards lead into the existing logging flows. The enclosing stack
+/// owns Back, so logging never creates another tab or duplicates a session.
+enum DailyGoalRoute {
+    static func domain(for track: String) -> StreakDomain? {
+        switch track {
+        case "Train": return .workout
+        case "Fast": return .fasting
+        case "Water": return .hydration
+        case "Learn": return .learning
+        default: return nil
+        }
+    }
+
+    @MainActor @ViewBuilder
+    static func destination(_ domain: StreakDomain) -> some View {
+        switch domain {
+        case .workout: TrainingHubView(embedded: true)
+        case .fasting: FastingView(embedded: true)
+        case .hydration: HydrationView(embedded: true)
+        case .learning: LearningHubView(embedded: true)
+        case .protocolAdherence: EmptyView()
+        }
+    }
+}
 
 struct ProtocolDetailView: View {
-    let tally: ProtocolAdherenceTally
+    @Environment(\.modelContext) private var modelContext
+    @State private var tally: ProtocolAdherenceTally
+
+    init(tally: ProtocolAdherenceTally) {
+        _tally = State(initialValue: tally)
+    }
+
+    private func reload() {
+        // MARK: try? justified - the shared 64 oz floor applies without a config.
+        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(modelContext: modelContext)
+        tally = DailySummaryService(modelContext: modelContext, hydrationTargets: targets).todayProtocol()
+    }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -14,11 +51,19 @@ struct ProtocolDetailView: View {
 
                 Section("Per-domain detail") {
                     ForEach(tally.domains) { domain in
-                        domainRow(domain)
+                        NavigationLink {
+                            DailyGoalRoute.destination(domain.domain)
+                        } label: {
+                            domainRow(domain)
+                        }
+                        .accessibilityIdentifier("protocol.open.\(domain.domain.rawValue)")
                     }
                 }
             }
-            .navigationTitle("Today's Protocol")
+            .navigationTitle(SkinWord.todayProtocol.text)
+            .onAppear { reload() }
+            .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in reload() }
+            .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in reload() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -31,7 +76,7 @@ struct ProtocolDetailView: View {
     private func domainRow(_ domain: ProtocolDomainResult) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon(for: domain))
-                .foregroundStyle(domain.completed ? Color.green : Color.secondary)
+                .foregroundStyle(domain.scheduled && domain.completed ? Color.green : Color.secondary)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(domain.label)
@@ -58,8 +103,8 @@ struct ProtocolDetailView: View {
     }
 
     private func icon(for domain: ProtocolDomainResult) -> String {
-        if domain.completed { return "checkmark.circle.fill" }
         if !domain.scheduled { return "minus.circle" }
+        if domain.completed { return "checkmark.circle.fill" }
         return "circle"
     }
 }

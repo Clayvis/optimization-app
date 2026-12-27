@@ -22,6 +22,14 @@ final class GrandLineSkinTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempRoot) // MARK: try? justified - temp cleanup only.
     }
 
+    func test_openTracksLeadToLoggingDomains() {
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Water"), .hydration)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Train"), .workout)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Fast"), .fasting)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Learn"), .learning)
+        XCTAssertNil(DailyGoalRoute.domain(for: "Unknown"))
+    }
+
     // MARK: - Switch
 
     func test_skin_startsLockedAndOff() {
@@ -236,6 +244,40 @@ final class GrandLineSkinTests: XCTestCase {
         XCTAssertEqual(inputs.learningMinutes, 90)
         XCTAssertEqual(inputs.longestStreak, 5)
         XCTAssertEqual(inputs.currentStreak, 2)
+    }
+
+    func test_waterCaptainReflectsPaceAndGoal() {
+        XCTAssertEqual(GrandLineCaptain.waterSlot(intake: 0, goal: 80, expected: 0), .captainIdle)
+        XCTAssertEqual(GrandLineCaptain.waterSlot(intake: 39, goal: 80, expected: 40), .captainThirsty)
+        XCTAssertEqual(GrandLineCaptain.waterSlot(intake: 40, goal: 80, expected: 40), .captainIdle)
+        XCTAssertEqual(GrandLineCaptain.waterSlot(intake: 80, goal: 80, expected: 70), .captainVictory)
+        XCTAssertEqual(GrandLineCaptain.waterSlot(intake: 0, goal: 0, expected: 0), .captainIdle)
+        XCTAssertEqual(GrandLineCaptain.slot(for: .fasting), .captainHungry)
+    }
+
+    func test_importedPhotoWinsAcrossFormats() throws {
+        let owner = tempRoot.appendingPathComponent("Owner")
+        let bundled = tempRoot.appendingPathComponent("Bundled")
+        try touch("Media/banner.jpg", in: owner)
+        try touch("Media/banner.png", in: bundled)
+        let assets = GrandLineAssets(roots: [owner, bundled], animates: false)
+        XCTAssertEqual(assets.mediaURL(.banner)?.lastPathComponent, "banner.jpg")
+    }
+
+    func test_badGroupsKeepExistingSpritesAndOtherGroupsInstall() throws {
+        let source = tempRoot.appendingPathComponent("Pack")
+        let root = tempRoot.appendingPathComponent("Imported")
+        try touch("Sprites/captain_hungry.png", in: root, bytes: [5])
+        for name in ["captain_hungry_01", "captain_hungry_03", "captain_idle", "captain_idle_01",
+                     "a/captain_wave_01", "b/captain_wave_01", "captain_thirsty_02", "flag_wave_01"] {
+            try touch("\(name).png", in: source)
+        }
+        let result = try GrandLineImporter.importFolder(source, into: root)
+        XCTAssertEqual(result.sprites, 1)
+        XCTAssertEqual(result.invalidSlots, ["captain_hungry", "captain_idle", "captain_thirsty", "captain_wave"])
+        XCTAssertTrue(GrandLineSettingsSection.message(for: result).contains("captain_hungry"))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Sprites/captain_hungry.png")), Data([5]))
+        XCTAssertEqual(try fileNames(in: root.appendingPathComponent("Sprites")), ["captain_hungry.png", "flag_wave_01.png"])
     }
 
     // MARK: - Sprite folder

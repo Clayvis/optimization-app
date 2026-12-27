@@ -9,10 +9,16 @@ on:
     branches: [main, 'claude/**']
   workflow_dispatch:
 
-# A newer push supersedes an older run for the same PR/branch. This avoids
-# burning macOS runner time on code that can no longer be merged.
+# One run at a time per branch. A push to a branch with an open pull request
+# starts a push run and a pull_request run for the same commit. Both resolve to
+# the same group (the branch name), so the later one, normally the
+# pull_request run, cancels the other instead of both waiting for macOS
+# runners. A newer push supersedes an older run the same way, which avoids
+# burning runner time on code that can no longer be merged. A pull request
+# from a fork is keyed by its number instead, so a fork branch named like one
+# of ours (main, for example) can never cancel this repository's runs.
 concurrency:
-  group: ios-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ios-ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || format('pr-{0}', github.event.pull_request.number)) || github.ref_name }}
   cancel-in-progress: true
 
 permissions:

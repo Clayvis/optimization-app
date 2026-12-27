@@ -33,6 +33,7 @@ enum GrandLineImporter {
         var unrecognized: [String] = []
         /// Files that couldn't be copied, for example still in iCloud with no network.
         var failed: [String] = []
+        var invalidSlots: [String] = []
     }
 
     static let spriteExtensions: Set<String> = ["png"]
@@ -69,6 +70,7 @@ enum GrandLineImporter {
 
         // 1. What the folder holds: sprite files by slot, media files by name.
         var summary = Summary()
+        var collisions = Set<String>()
         var spritesBySlot: [String: [String: URL]] = [:]
         var media: [String: URL] = [:]
         while let found = walker.nextObject() as? URL {
@@ -79,6 +81,9 @@ enum GrandLineImporter {
                 media[name] = file
             case GrandLineAssets.spritesFolder:
                 if let slot = SpriteSlot.slotBaseName(forFileName: name) {
+                    if let other = spritesBySlot[slot]?[name], other != file {
+                        collisions.insert(slot)
+                    }
                     spritesBySlot[slot, default: [:]][name] = file
                 }
             default:
@@ -105,6 +110,15 @@ enum GrandLineImporter {
         }
 
         for (slot, files) in spritesBySlot.sorted(by: { $0.key < $1.key }) {
+            // Validate the group before touching the installed animation.
+            // The loader stops at the first gap. Never let a partial or
+            // ambiguous folder silently wipe a complete sequence.
+            guard !collisions.contains(slot),
+                  let definition = SpriteSlot.all.first(where: { $0.baseName == slot }),
+                  isComplete(Set(files.keys), for: definition) else {
+                summary.invalidSlots.append(slot)
+                continue
+            }
             var staged: [String] = []
             var failed = false
             for (name, source) in files.sorted(by: { $0.key < $1.key }) {
@@ -120,8 +134,12 @@ enum GrandLineImporter {
             // A slot with a frame missing would play a short loop: keep the earlier import instead.
             guard !failed else { continue }
             removeImportedFrames(ofSlot: slot, in: sprites)
-            for name in staged where move(staging.appendingPathComponent(name), to: sprites.appendingPathComponent(name)) {
-                summary.sprites += 1
+            for name in staged {
+                if move(staging.appendingPathComponent(name), to: sprites.appendingPathComponent(name)) {
+                    summary.sprites += 1
+                } else {
+                    summary.failed.append(name)
+                }
             }
         }
 
@@ -135,10 +153,20 @@ enum GrandLineImporter {
                 continue
             }
             removeImportedMedia(replacedBy: name, in: mediaFolder)
-            if move(stagedFile, to: mediaFolder.appendingPathComponent(name)) { summary.media += 1 }
+            if move(stagedFile, to: mediaFolder.appendingPathComponent(name)) {
+                summary.media += 1
+            } else {
+                summary.failed.append(name)
+            }
         }
         summary.failed.sort()
         return summary
+    }
+
+    private static func isComplete(_ names: Set<String>, for slot: SpriteSlot) -> Bool {
+        if names == [slot.stillFileName] { return true }
+        guard (1...SpriteSlot.maxFrames).contains(names.count) else { return false }
+        return (1...names.count).allSatisfy { names.contains(slot.fileName(frame: $0)) }
     }
 
     /// Removes everything imported (the bundled Debug folder stays).

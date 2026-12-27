@@ -165,6 +165,8 @@ extension TodayView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tally.displayText)
+        .accessibilityHint("Review goals and open a log")
+        .accessibilityIdentifier("today.protocolDetails")
         .sheet(isPresented: $showingProtocolDetail, onDismiss: { presentDeferredCelebration() }) {
             ProtocolDetailView(tally: tally)
         }

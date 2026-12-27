@@ -8,25 +8,58 @@ final class LearningService {
     private let timezone: TimeZone
     private let logger = Logger.app
 
-    init(modelContext: ModelContext, timezone: TimeZone = TimeZone.current) {
+    private let save: @MainActor (ModelContext) throws -> Void
+
+    init(modelContext: ModelContext, timezone: TimeZone = TimeZone.current,
+         save: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() }) {
+        self.save = save
         self.modelContext = modelContext
         self.timezone = timezone
     }
 
-    /// Adds `minutes` to today's DailyLog (Japanese or Guitar field) and recomputes the
+    enum LogError: LocalizedError {
+        case invalidMinutes
+        case streakAfterSave
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidMinutes: return String(localized: "Enter a positive number of minutes.")
+            case .streakAfterSave: return String(localized: "Minutes saved. The streak could not refresh. No need to log again.")
+            }
+        }
+    }
+
+    /// Adds `minutes` to today's DailyLog (selected practice field) and recomputes the
     /// LearningStreak entity for the module. Returns the updated streak.
     @discardableResult
     func logMinutes(module: LearningModule, minutes: Int, at date: Date = Date()) throws -> LearningStreak {
+        guard minutes > 0 else { throw LogError.invalidMinutes }
         let log = upsertDailyLog(for: date)
+        let field: ReferenceWritableKeyPath<DailyLog, Int>
         switch module {
-        case .japanese: log.japaneseMinutes += minutes
-        case .guitar:   log.guitarMinutes += minutes
-        case .music:    log.musicMinutes += minutes
+        case .japanese: field = \.japaneseMinutes
+        case .guitar: field = \.guitarMinutes
+        case .music: field = \.musicMinutes
         }
-        try modelContext.save()
+        let before = log[keyPath: field]
+        let (updated, overflow) = before.addingReportingOverflow(minutes)
+        guard !overflow else { throw LogError.invalidMinutes }
+        log[keyPath: field] = updated
+        do {
+            try save(modelContext)
+        } catch {
+            // Keep a retry from double-counting. Other edits share this context.
+            log[keyPath: field] = before
+            throw error
+        }
         SyncHooks.minutes(module.rawValue, minutes, at: date)
         CompletionHistoryWriter.record(domain: .learning, at: date, modelContext: modelContext)
-        return try recomputeStreak(module: module, asOf: date)
+        do {
+            return try recomputeStreak(module: module, asOf: date)
+        } catch {
+            logger.error("Learning streak refresh failed after saving minutes: \(error.localizedDescription, privacy: .private)")
+            throw LogError.streakAfterSave
+        }
     }
 
     /// Recomputes currentStreak and longestStreak for the module using all DailyLog
@@ -53,7 +86,7 @@ final class LearningService {
         streak.longestStreak = max(streak.longestStreak, longest)
         streak.totalMinutesAllTime = totalMinutesAllTime
         streak.lastCompletedDate = mostRecentQualifyingDay(history: history, threshold: threshold)
-        try modelContext.save()
+        try save(modelContext)
         logger.info("\(module.rawValue, privacy: .public) streak current=\(current, privacy: .public) longest=\(streak.longestStreak, privacy: .public)")
         return streak
     }
