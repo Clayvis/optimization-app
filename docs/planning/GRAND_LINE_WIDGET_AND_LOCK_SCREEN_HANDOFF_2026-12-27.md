@@ -77,3 +77,18 @@ test arguments, so the result has to be checked on the phone:
 1. If the owner wants it, the Dynamic Island and the Watch's mascot
    complication can take the captain the same way.
 2. The fasting and workout Lock Screen activities are not skinned.
+
+## Follow-up from the first CI run (2026-12-27, run 52082627792)
+
+Two defects, both fixed on `claude/settings-sounds-reminders-widget`:
+
+1. `GrandLineSettingsSection.swift` declared the environment model context
+   without importing SwiftData. The Release build compiled and the
+   zero-warning check failed on it. The import was added.
+2. `test_widgetBridge_clearsThePublishedFrameWhileTheSkinIsOff` failed on the
+   iPhone 18 Pro: the published names were still set. The CI test host is
+   unsigned, so the App Group has no folder there, and
+   `GrandLineWidgetBridge.sync(state:)` returned before clearing anything.
+   The names are now cleared whether or not the folder exists; only the file
+   copy needs the folder. The test also checks the third name and removes
+   what it wrote.

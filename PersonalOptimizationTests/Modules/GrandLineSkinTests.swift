@@ -75,9 +75,18 @@ final class GrandLineSkinTests: XCTestCase {
         XCTAssertFalse(GrandLineSkin.isActive, "Unit tests run with the standard look")
         defaults.set("captain_idle.png", forKey: GrandLineWidgetBridge.fileNameKey)
         defaults.set("THE SHIP", forKey: GrandLineWidgetBridge.titleKey)
+        defaults.set("Setting sail", forKey: GrandLineWidgetBridge.stateNameKey)
+        // Whatever the assertions find, nothing stays behind for other tests.
+        defer {
+            for key in [GrandLineWidgetBridge.fileNameKey, GrandLineWidgetBridge.titleKey,
+                        GrandLineWidgetBridge.stateNameKey] {
+                defaults.removeObject(forKey: key)
+            }
+        }
         XCTAssertNil(GrandLineWidgetBridge.sync(state: .neutral))
         XCTAssertNil(defaults.string(forKey: GrandLineWidgetBridge.fileNameKey))
         XCTAssertNil(defaults.string(forKey: GrandLineWidgetBridge.titleKey))
+        XCTAssertNil(defaults.string(forKey: GrandLineWidgetBridge.stateNameKey))
     }
 
     func test_skin_watchMirrorsThePhone() {

@@ -49,11 +49,13 @@ enum GrandLineWidgetBridge {
     @discardableResult
     static func sync(state: CharacterState?) -> String? {
         let group = AppGroupContainer.identifier
-        guard let defaults = UserDefaults(suiteName: group),
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-        else { return nil }
-        let folder = container.appendingPathComponent(folderName, isDirectory: true)
-        guard GrandLineSkin.isActive, let state else {
+        guard let defaults = UserDefaults(suiteName: group) else { return nil }
+        // The App Group has no folder where the running process is not
+        // entitled to it (an unsigned test host). Nothing can be published
+        // there, and the names are still cleared.
+        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent(folderName, isDirectory: true)
+        guard GrandLineSkin.isActive, let state, let folder else {
             clear(defaults: defaults, folder: folder)
             return nil
         }
@@ -89,12 +91,12 @@ enum GrandLineWidgetBridge {
         return fileName
     }
 
-    private static func clear(defaults: UserDefaults, folder: URL) {
+    private static func clear(defaults: UserDefaults, folder: URL?) {
         defaults.removeObject(forKey: fileNameKey)
         defaults.removeObject(forKey: titleKey)
         defaults.removeObject(forKey: stateNameKey)
         let manager = FileManager.default
-        guard manager.fileExists(atPath: folder.path) else { return }
+        guard let folder, manager.fileExists(atPath: folder.path) else { return }
         do {
             try manager.removeItem(at: folder)
         } catch {
