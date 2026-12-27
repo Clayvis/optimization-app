@@ -50,8 +50,8 @@ final class GrandLineSkinUITests: XCTestCase {
         // The in-memory fixture has no logged water. Use its remaining goal
         // and return through the same stack without modifying the fixture.
         let water = app.buttons["grandLine.open.hydration"]
-        for _ in 0..<4 where !water.exists || !water.isHittableOnScreen(in: app) { app.swipeUp() }
-        XCTAssertTrue(waitUntilHittable(water))
+        XCTAssertTrue(reveal(water, in: app),
+                      "The Grand Line screen lists Water as an open goal. Screen now:\n\(app.debugDescription)")
         water.tap()
         XCTAssertTrue(app.descendants(matching: .any)["hydration.dayType"].waitForExistence(timeout: 15))
         snapshot("05b-water-from-grand-line", app)

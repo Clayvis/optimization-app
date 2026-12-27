@@ -112,9 +112,9 @@ macOS:
   `PersonalOptimizationSmokeTests.testPrimaryNavigationAndScheduleSettings`
   (the tap on the Time anchors row landed, the screen did not open), then
   passed everything on its one re-run. All three jobs ended green.
-- Open: that Duo failure is the Settings list jump named in `AGENTS.md`
-  section 7. `ScreenWalkTests` retries the tap; this smoke test does not. It
-  has failed once and is not on the known infrastructure list.
+- That Duo failure is the Settings list jump named in `AGENTS.md` section 7.
+  `ScreenWalkTests` retried the tap; this smoke test did not. See the UI test
+  changes below.
 
 ## CI change made after the merge (2026-12-27)
 
@@ -134,12 +134,28 @@ and keep both phone jobs.
   on GitHub. The first push to a branch with an open pull request to `main`
   should show one run cancelled and one run through.
 
+## Changes that ride on PR 57 (2026-12-27)
+
+The owner asked for PR 57 (`claude/grand-line-daily-feedback`) to be checked,
+updated and run through CI. `main` was merged into its branch, which brings in
+`b22914c`. The CI change above went in with the same push, so one run covers
+both. Two UI test steps were made sturdier, with no assertion removed:
+
+- `PersonalOptimizationSmokeTests.openScheduleRow`: after the tap it waits
+  for the screen the row opens and taps again, up to twice, while the row can
+  still take a tap. This is the lost tap that failed
+  `testPrimaryNavigationAndScheduleSettings` on the Duo.
+- `GrandLineSkinUITests`: the new step that opens Water from the Grand Line
+  screen scrolls with `reveal` (up, then back down) instead of up only, the
+  same weakness `b22914c` fixed for the Settings switch.
+
+Neither edit could be compiled or run on the Mac they were written on (no
+Xcode build there). CI on the push is the first build and run.
+
 ## Next steps
 
 1. Device checks: import the folder from Files (once from On My iPhone, once
    from iCloud Drive), see the companion on Today change without a relaunch,
    and open the Grand Line screen with more than 14 days logged to see the map
    centered on the ship.
-2. Give `testPrimaryNavigationAndScheduleSettings` the same re-reveal and
-   second tap that `ScreenWalkTests.open()` uses, if the owner wants it.
-3. Watch the first run after the CI change for the single-run behavior.
+2. Watch the first run after the CI change for the single-run behavior.
