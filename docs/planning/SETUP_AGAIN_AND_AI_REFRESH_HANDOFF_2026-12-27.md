@@ -154,6 +154,52 @@ Owner's ask on 2026-12-27, the three items left from the Settings cleanup:
   used. The first real call on a current model is the first test of
   `output_config.effort` and the larger `max_tokens` from this app.
 
+## CI on this branch
+
+Commit `c18f19a` (the two feature commits), read through the public API; the
+logs and the result bundle cannot be read without a GitHub sign-in.
+
+1. Run 52121223044: Release build passed. iPhone 18 Pro failed one test,
+   `test_recentWholeMealLogsFromHomeInTwoTaps`, with "Timed out while
+   launching application via Xcode" (a known infrastructure failure); every
+   other test passed. iPhone Duo: the test step ended after 4 minutes with no
+   test result.
+2. Runs 52129092890 and 52131536352 (the same commit on
+   `claude/setup-again-and-ai-refresh-rerun`): GitHub assigned no runner
+   ("The job was not acquired by Runner of type hosted even after multiple
+   attempts") to all three jobs, then to the Release build and the Duo. In the
+   second, iPhone 18 Pro ran and passed in full.
+3. Run 52137396534 (same commit, same temporary branch): iPhone 18 Pro passed
+   in full again. Release build got no runner. iPhone Duo ran and failed one
+   test, `testNutritionFirstFoodLogsFromTodayWithoutSetup`: "The nutrition
+   card opens the day view".
+
+That Duo failure is the one the widget branch met on `8716a65`, before this
+branch existed, and it has passed on the Duo twice since (`96cd146`). This
+branch does not change that path. It is an assertion, not an infrastructure
+failure, so it was not run again as it stood.
+
+What the failure says: the test taps the card again while the card can still
+take a tap, so a plainly lost tap is covered. It failed anyway, which means
+that after the first tap the card could not be tapped and the day view was not
+there. The app was running (a crash is reported differently). **The cause is
+not proven.** The working guess: on the Duo's inner display the card is on
+screen the moment Today appears, Today is still laying out, and the tap,
+aimed at a frame read a moment earlier, lands on a neighbour ("Quick add
+meal" is 8 points under the card and opens a sheet over it).
+
+Test-only change in the third commit:
+
+- `waitUntilStill`: the test taps the card only after its frame reads the
+  same twice, 0.75 s apart.
+- `screenSummary`: the assertion's message now names, on one line, the
+  navigation bars, alerts, sheets, selected tab and nutrition controls on
+  screen. CI's failure list shows only a message's first line, so the
+  multi-line `debugDescription` other helpers attach never reaches it. If
+  this fails again, that line is the evidence the guess lacks.
+
+No assertion was removed or loosened.
+
 ## Follow-ups not done here
 
 - Streaming the reply, which would remove the long silent wait on plans.

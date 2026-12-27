@@ -131,16 +131,26 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         for _ in 0..<4 where !card.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(card.exists, "Today shows the nutrition card")
         for _ in 0..<4 where !canTap(card, in: app) { app.swipeUp() }
+        // On the iPhone Duo's inner display the card is on screen the moment
+        // Today appears, while Today is still laying out. A tap is aimed at
+        // the frame read just before it, so a late shift sends it to a
+        // neighbour (Quick add meal sits right under the card). Tap only
+        // once the card has stopped moving.
+        _ = waitUntilStill(card)
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
-        // Today can still be settling as the tap lands (seen on the iPhone
-        // Duo), so the tap is lost and the card stays on screen. While the
-        // card can still take a tap, send it again, as openScheduleRow does.
+        // A tap can also be lost outright, leaving the card on screen. While
+        // the card can still take a tap, send it again, as openScheduleRow
+        // does.
         for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && canTap(card, in: app) {
+            _ = waitUntilStill(card, timeout: 5)
             card.tap()
         }
-        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10), "The nutrition card opens the day view")
+        // This step has failed on the Duo with the card no longer tappable
+        // and no day view. The message names what was on screen instead.
+        XCTAssertTrue(addBreakfast.waitForExistence(timeout: 10),
+                      "The nutrition card opens the day view. On screen: \(screenSummary(app))")
         addBreakfast.tap()
 
         let name = app.textFields["nutrition.newFood.name"]
@@ -913,6 +923,45 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
         return false
+    }
+
+    /// True once `element`'s frame reads the same twice, `quiet` apart: the
+    /// screen around it has stopped laying out or scrolling. False if it
+    /// never settles in `timeout`; the caller's own checks then decide.
+    private func waitUntilStill(_ element: XCUIElement, quiet: TimeInterval = 0.75,
+                                timeout: TimeInterval = 10) -> Bool {
+        guard element.waitForExistence(timeout: timeout) else { return false }
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = element.frame
+        repeat {
+            Thread.sleep(forTimeInterval: quiet)
+            guard element.exists else { return false }
+            let frame = element.frame
+            if frame == last, !frame.isEmpty { return true }
+            last = frame
+        } while Date() < deadline
+        return false
+    }
+
+    /// What is on screen, on one line, for a failure message: the navigation
+    /// bars, alerts, sheets and popovers, the selected tab, and the
+    /// nutrition controls. CI's failure list shows only a message's first
+    /// line, so the full `debugDescription` (many lines) never reaches it.
+    /// Built only when an assertion fails.
+    private func screenSummary(_ app: XCUIApplication) -> String {
+        let wanted = ["NavigationBar,", "Alert,", "Sheet,", "Popover,", "Selected",
+                      "identifier: 'nutrition.", "identifier: 'today.nutritionCard'",
+                      "identifier: 'today.quickAddMeal'"]
+        let lines = app.debugDescription.split(separator: "\n").compactMap { line -> String? in
+            guard wanted.contains(where: { line.contains($0) }) else { return nil }
+            // Drop the element's address ("0x105f0a2c0, "); it says nothing.
+            return line.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.hasPrefix("0x") }
+                .joined(separator: ", ")
+        }
+        let summary = lines.isEmpty ? "nothing recognised" : lines.joined(separator: " | ")
+        return String(summary.prefix(1_800))
     }
 
     /// `isHittable` without the trap. A lazy list or form can list a row that
