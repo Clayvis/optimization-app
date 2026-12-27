@@ -79,6 +79,7 @@ final class DailyGoalLiveActivityController {
         focusTitle: String? = nil,
         focusStart: Date? = nil,
         focusEnd: Date? = nil,
+        spriteFile: String? = nil,
         asOf: Date = Date(),
         calendar: Calendar = DailyGoalLiveActivityController.deviceCalendar()
     ) async {
@@ -90,6 +91,7 @@ final class DailyGoalLiveActivityController {
                                        statusMessage: statusMessage, freshUntil: freshUntil,
                                        openTracks: openTracks, focusTitle: focusTitle,
                                        focusStart: focusStart, focusEnd: focusEnd,
+                                       spriteFile: spriteFile,
                                        asOf: asOf, calendar: calendar)
         }
         queueTail = job
@@ -141,6 +143,7 @@ final class DailyGoalLiveActivityController {
         focusTitle: String?,
         focusStart: Date?,
         focusEnd: Date?,
+        spriteFile: String?,
         asOf: Date,
         calendar: Calendar
     ) async {
@@ -152,7 +155,7 @@ final class DailyGoalLiveActivityController {
             totalDomains: totalDomains,
             streak: streak, statusMessage: statusMessage, updatedAt: asOf,
             openTracks: openTracks, focusTitle: focusTitle,
-            focusStart: focusStart, focusEnd: focusEnd
+            focusStart: focusStart, focusEnd: focusEnd, spriteFile: spriteFile
         )
 
         // In-memory rollover (process survived past midnight).

@@ -339,6 +339,33 @@ final class DailyGoalLiveActivityControllerTests: XCTestCase {
         let old = #"{"completedDomains":1,"totalDomains":4,"streak":2}"#
         let state = try JSONDecoder().decode(DailyGoalActivityAttributes.State.self, from: Data(old.utf8))
         XCTAssertNil(state.openTracks)
+        XCTAssertNil(state.spriteFile, "A status from before the One Piece skin reached the Lock Screen has no frame")
         XCTAssertEqual(state.compactLabel, "3 left")
+    }
+
+    /// The One Piece skin's frame name travels in the content state, so a
+    /// change of pose is a change of content and the Lock Screen redraws.
+    func test_spriteFileRoundTripsAndChangesTheState() throws {
+        typealias State = DailyGoalActivityAttributes.State
+        let plain = State(completedDomains: 1, totalDomains: 4, streak: 2)
+        let skinned = State(completedDomains: 1, totalDomains: 4, streak: 2, spriteFile: "captain_idle.png")
+        let decoded = try JSONDecoder().decode(State.self, from: JSONEncoder().encode(skinned))
+        XCTAssertEqual(decoded.spriteFile, "captain_idle.png")
+        XCTAssertEqual(decoded, skinned)
+        XCTAssertNotEqual(decoded, plain)
+    }
+
+    func test_refreshPassesTheSpriteFileToTheActivity() async {
+        var started: [DailyGoalActivityAttributes.State] = []
+        let controller = DailyGoalLiveActivityController(
+            start: { _, state, _ in started.append(state); return "id-1" },
+            update: { _, _, _ in },
+            end: { _ in },
+            endAll: { },
+            existing: { [] }
+        )
+        await controller.refreshInstance(completedDomains: 1, totalDomains: 4, streak: 0, startIfNeeded: true,
+                                         spriteFile: "captain_idle.png")
+        XCTAssertEqual(started.first?.spriteFile, "captain_idle.png")
     }
 }

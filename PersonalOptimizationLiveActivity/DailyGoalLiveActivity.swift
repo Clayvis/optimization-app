@@ -1,6 +1,7 @@
 import ActivityKit
 import WidgetKit
 import SwiftUI
+import UIKit
 
 /// The daily protocol goal as a glanceable shape on the lock screen and Dynamic
 /// Island. A ring fills as the day's tracks close; the streak sits at the center.
@@ -181,6 +182,16 @@ struct LockScreenDailyGoalView: View {
                         .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 0)
+                // One Piece skin: the captain in today's pose. Pixel art, so
+                // nearest-neighbour keeps the edges sharp.
+                if let sprite = WidgetSkinSprite.image(named: state.spriteFile) {
+                    Image(uiImage: sprite)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(width: 56, height: 56)
+                        .accessibilityHidden(true)
+                }
             }
             if let countdown {
                 HStack(spacing: 6) {

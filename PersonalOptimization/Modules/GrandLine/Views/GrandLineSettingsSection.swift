@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Settings > Look > One Piece skin. Shown only on an install where the skin was
 /// unlocked from Settings > Data and about > About (hold the Version row for two seconds).
 struct GrandLineSettingsSection: View {
+    @Environment(\.modelContext) private var modelContext
     @State private var skin = GrandLineSkin.shared
     @State private var importing = false
     @State private var working = false
@@ -60,6 +61,7 @@ struct GrandLineSettingsSection: View {
                 Button("Hide this switch") {
                     skin.setUnlocked(false)
                     PhoneSyncCoordinator.shared?.pushNow()
+                    refreshOutsideTheApp()
                 }
                 .foregroundStyle(.secondary)
             } header: {
@@ -86,6 +88,16 @@ struct GrandLineSettingsSection: View {
         skin.setEnabled(enabled)
         // The Watch takes the skin from the next snapshot.
         PhoneSyncCoordinator.shared?.pushNow()
+        refreshOutsideTheApp()
+    }
+
+    /// The Home Screen widget and the Lock Screen status show the captain
+    /// with the skin on and the standard mascot and ring with it off. They
+    /// are drawn outside the app, so they are told as soon as the switch or
+    /// the imported files change.
+    private func refreshOutsideTheApp() {
+        GrandLineWidgetBridge.sync(modelContext: modelContext, reloadWidget: true)
+        Task { await ActiveStatusService.refresh(context: modelContext, startIfNeeded: false) }
     }
 
     private func handleImport(_ result: Result<URL, Error>) {
@@ -108,6 +120,7 @@ struct GrandLineSettingsSection: View {
                 Result { try GrandLineImporter.importFolder(folder, into: root) }
             }.value
             GrandLineAssets.shared.reload()
+            refreshOutsideTheApp()
             working = false
             switch outcome {
             case .success(let summary): feedback = Self.message(for: summary)
@@ -141,6 +154,7 @@ struct GrandLineSettingsSection: View {
         do {
             try GrandLineImporter.removeImported(at: root)
             GrandLineAssets.shared.reload()
+            refreshOutsideTheApp()
             feedback = String(localized: "Imported files removed.")
         } catch {
             feedback = error.localizedDescription

@@ -24,10 +24,14 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
         public var focusTitle: String?
         public var focusStart: Date?
         public var focusEnd: Date?
+        /// One Piece skin: the file name of the captain's frame the app
+        /// copied into the App Group, nil with the skin off. The image is
+        /// read from that folder when the status is drawn.
+        public var spriteFile: String?
 
         public init(completedDomains: Int, totalDomains: Int, streak: Int, statusMessage: String? = nil,
                     updatedAt: Date? = nil, openTracks: [String]? = nil, focusTitle: String? = nil,
-                    focusStart: Date? = nil, focusEnd: Date? = nil) {
+                    focusStart: Date? = nil, focusEnd: Date? = nil, spriteFile: String? = nil) {
             self.statusMessage = statusMessage
             self.updatedAt = updatedAt
             self.completedDomains = completedDomains
@@ -37,6 +41,7 @@ public struct DailyGoalActivityAttributes: ActivityAttributes {
             self.focusTitle = focusTitle
             self.focusStart = focusStart
             self.focusEnd = focusEnd
+            self.spriteFile = spriteFile
         }
 
         /// 0...1 completion fraction, guarded against a zero denominator.
