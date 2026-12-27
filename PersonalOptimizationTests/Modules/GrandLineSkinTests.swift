@@ -22,6 +22,14 @@ final class GrandLineSkinTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempRoot) // MARK: try? justified - temp cleanup only.
     }
 
+    func test_openTracksLeadToLoggingDomains() {
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Water"), .hydration)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Train"), .workout)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Fast"), .fasting)
+        XCTAssertEqual(DailyGoalRoute.domain(for: "Learn"), .learning)
+        XCTAssertNil(DailyGoalRoute.domain(for: "Unknown"))
+    }
+
     // MARK: - Switch
 
     func test_skin_startsLockedAndOff() {

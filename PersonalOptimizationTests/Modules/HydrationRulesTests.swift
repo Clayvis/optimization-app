@@ -223,6 +223,14 @@ final class HydrationRulesTests: XCTestCase {
 
     // MARK: - Display units (WaterUnits)
 
+    func test_waterEditorPreservesStorageUntilAmountChanges() {
+        XCTAssertEqual(WaterUnits.editAmount(8, metric: true), 237)
+        XCTAssertEqual(WaterUnits.editedOunces(237, original: 8, metric: true), 8)
+        XCTAssertEqual(WaterUnits.editedOunces(12, original: 8, metric: false), 12)
+        let changed = WaterUnits.editedOunces(500, original: 8, metric: true)
+        XCTAssertEqual(WaterUnits.editAmount(changed, metric: true), 500)
+    }
+
     func test_waterUnits_convertsBothWays() {
         XCTAssertEqual(WaterUnits.text(16, metric: false), "16 oz")
         XCTAssertEqual(WaterUnits.text(16, metric: true), "473 mL")

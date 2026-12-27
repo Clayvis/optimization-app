@@ -17,12 +17,18 @@ struct FastingView: View {
     /// at once rather than at its next scheduled refresh.
     @State private var snapshotRequest = 0
 
+    var embedded = false
+
+    private var screen: some View {
+        content
+            .navigationTitle(SkinWord.screenFasting.text)
+            .scrollContentBackground(.hidden)
+            .background(DojoBackground())
+    }
+
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(SkinWord.screenFasting.text)
-                .scrollContentBackground(.hidden)
-                .background(DojoBackground())
+        Group {
+            if embedded { screen } else { NavigationStack { screen } }
         }
         .task {
             await loadService()

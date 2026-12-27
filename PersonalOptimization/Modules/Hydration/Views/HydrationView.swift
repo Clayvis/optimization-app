@@ -7,6 +7,7 @@ import UIKit
 /// when the app comes back to the foreground, so the tab never shows
 /// yesterday as today. The day's queries are built for that day.
 struct HydrationView: View {
+    var embedded = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var day = Calendar.current.startOfDay(for: Date())
     /// Bumped each time the app becomes active, so the pace and totals are
@@ -14,7 +15,7 @@ struct HydrationView: View {
     @State private var wake = 0
 
     var body: some View {
-        HydrationDayView(wake: wake)
+        HydrationDayView(wake: wake, embedded: embedded)
             // A new day rebuilds the screen and its day-bounded queries.
             .id(day)
             .onChange(of: scenePhase) { _, phase in
@@ -72,7 +73,10 @@ private struct HydrationDayView: View {
 
     @State private var showAllEntries = false
 
-    init(wake: Int) {
+    let embedded: Bool
+
+    init(wake: Int, embedded: Bool) {
+        self.embedded = embedded
         self.wake = wake
         let since = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? .distantPast
         _recentLogs = Query(filter: #Predicate<DailyLog> { $0.date >= since })
@@ -105,12 +109,16 @@ private struct HydrationDayView: View {
         return HydrationService.parseQuickPicksCSV(csv)
     }
 
+    private var screen: some View {
+        content
+            .navigationTitle(SkinWord.screenHydration.text)
+            .scrollContentBackground(.hidden)
+            .background(DojoBackground())
+    }
+
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(SkinWord.screenHydration.text)
-                .scrollContentBackground(.hidden)
-                .background(DojoBackground())
+        Group {
+            if embedded { screen } else { NavigationStack { screen } }
         }
         .task {
             loadService()
@@ -119,7 +127,7 @@ private struct HydrationDayView: View {
         .sensoryFeedback(.increase, trigger: celebrationTrigger)
         .sheet(item: $editingEntry) { entry in
             if let service {
-                HydrationEntryEditSheet(entry: entry, service: service) {
+                HydrationEntryEditSheet(entry: entry, service: service, metric: metric) {
                     refreshTrigger += 1
                 }
                 .presentationSizing(.form)
@@ -151,7 +159,10 @@ private struct HydrationDayView: View {
                 progressCard(service: service, intake: snap.intake, target: snap.target, dayType: snap.dayType,
                              choice: snap.choice, trainingNote: snap.trainingNote, electrolytes: snap.electrolytes)
 
-                paceCard(intake: snap.intake, target: snap.target, now: snap.now)
+                // A clock tick must not fetch the seven-day history again.
+                TimelineView(.periodic(from: .now, by: 60)) { tick in
+                    paceCard(intake: snap.intake, target: snap.target, now: tick.date)
+                }
 
                 quickLogCard(service: service)
 
@@ -164,7 +175,10 @@ private struct HydrationDayView: View {
             .padding()
         }
         .readableWidth()
-        .task(id: HydrationRefreshKey(trigger: refreshTrigger, wake: wake, signature: syncSignature)) {
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
+            refreshTrigger &+= 1
+        }
+        .task(id: HydrationRefreshKey(trigger: refreshTrigger, wake: wake, signature: syncSignature, metric: metric)) {
             snapshot = HydrationSnapshot.make(service: service, at: Date(), metric: metric)
         }
     }
@@ -206,7 +220,7 @@ private struct HydrationDayView: View {
                 }
             }
 
-            ProgressView(value: min(intake / target.upperBound, 1.0))
+            ProgressView(value: min(max(0, intake) / max(1, target.lowerBound), 1.0))
                 .tint(progressTint(intake: intake, target: target))
 
             if let trainingNote {
@@ -611,12 +625,12 @@ private struct HydrationRefreshKey: Hashable {
     let trigger: Int
     let wake: Int
     let signature: [Double]
+    let metric: Bool
 }
 
 /// What the hydration screen shows for one moment: the same service reads
 /// the screen made on every render, taken once per change.
 private struct HydrationSnapshot {
-    let now: Date
     let dayType: DayType
     let choice: DailyLogStore.DayChoice?
     let target: ClosedRange<Double>
@@ -636,8 +650,7 @@ private struct HydrationSnapshot {
             raisedTarget: target.lowerBound > service.dayTypeRange(for: now).lowerBound,
             metric: metric
         )
-        return HydrationSnapshot(now: now,
-                                 dayType: service.dayType(for: now),
+        return HydrationSnapshot(dayType: service.dayType(for: now),
                                  choice: service.dayChoice(for: now),
                                  target: target,
                                  trainingNote: trainingNote,
@@ -660,11 +673,14 @@ private struct HydrationEntryEditSheet: View {
     @State private var draftBeverage: BeverageType
     @State private var error: String?
 
-    init(entry: HydrationEntry, service: HydrationService, onChange: @escaping () -> Void) {
+    private let metric: Bool
+
+    init(entry: HydrationEntry, service: HydrationService, metric: Bool, onChange: @escaping () -> Void) {
+        self.metric = metric
         self.entry = entry
         self.service = service
         self.onChange = onChange
-        _draftAmount = State(initialValue: entry.amountOz)
+        _draftAmount = State(initialValue: WaterUnits.editAmount(entry.amountOz, metric: metric))
         _draftBeverage = State(initialValue: entry.beverageType)
     }
 
@@ -675,9 +691,10 @@ private struct HydrationEntryEditSheet: View {
                     HStack {
                         DecimalField("Amount", value: $draftAmount)
                             .keyboardType(.decimalPad)
-                        Text("oz").foregroundStyle(.secondary)
+                        Text(WaterUnits.unit(metric: metric)).foregroundStyle(.secondary)
                     }
-                    Stepper("Adjust by 1 oz", value: $draftAmount, in: 0...200, step: 1)
+                    Stepper(metric ? "Adjust by 25 mL" : "Adjust by 1 oz", value: $draftAmount,
+                            in: 0...(metric ? 200 * WaterUnits.mlPerOz : 200), step: metric ? 25 : 1)
                         .labelsHidden()
                 }
                 Section("Beverage") {
@@ -716,7 +733,9 @@ private struct HydrationEntryEditSheet: View {
                     Button("Save") {
                         do {
                             try service.updateEntry(entry,
-                                                    newAmountOz: draftAmount,
+                                                    newAmountOz: WaterUnits.editedOunces(
+                                                        draftAmount, original: entry.amountOz, metric: metric
+                                                    ),
                                                     newBeverageType: draftBeverage)
                             onChange()
                             dismiss()
@@ -724,7 +743,7 @@ private struct HydrationEntryEditSheet: View {
                             self.error = error.localizedDescription
                         }
                     }
-                    .disabled(draftAmount <= 0)
+                    .disabled(!draftAmount.isFinite || draftAmount <= 0)
                 }
             }
         }

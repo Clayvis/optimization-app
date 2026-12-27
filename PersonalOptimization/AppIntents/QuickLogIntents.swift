@@ -160,11 +160,22 @@ struct LogLearningIntent: AppIntent {
                 // the minutes and the learning domain directly.
                 let cal = UserCalendar.current(modelContext: context)
                 let log = DailyLogStore(modelContext: context, calendar: cal).upsertToday()
-                log.courseworkMinutes += minutes
-                try context.save()
+                let before = log.courseworkMinutes
+                let (updated, overflow) = before.addingReportingOverflow(minutes)
+                guard !overflow else { return .result(dialog: "Check the number of minutes.") }
+                log.courseworkMinutes = updated
+                do {
+                    try context.save()
+                } catch {
+                    log.courseworkMinutes = before
+                    throw error
+                }
                 SyncHooks.minutes("coursework", minutes, at: Date())
                 CompletionHistoryWriter.record(domain: .learning, at: Date(), modelContext: context)
             }
+        } catch LearningService.LogError.streakAfterSave {
+            NotificationCenter.default.post(name: .userStateChanged, object: nil)
+            return .result(dialog: "Practice saved. The streak could not refresh. No need to log again.")
         } catch {
             Logger.app.error("LogLearningIntent save failed: \(error.localizedDescription, privacy: .public)")
             return .result(dialog: "Couldn't log the minutes: \(error.localizedDescription)")

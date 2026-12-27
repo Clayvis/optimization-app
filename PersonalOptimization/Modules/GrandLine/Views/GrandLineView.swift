@@ -13,6 +13,7 @@ struct GrandLineView: View {
     @State private var progress = GrandLineProgress(inputs: GrandLineInputs())
     @State private var today = ProtocolGoalSnapshot(streak: 0, completedDomains: 0, totalDomains: 0)
     @State private var scheduledTracks: Set<String> = []
+    @State private var selectedGoal: StreakDomain?
     @State private var playing: GrandLineClip?
     @AppStorage("grandLine.introShown") private var introShown = false
     private let assets = GrandLineAssets.shared
@@ -86,8 +87,15 @@ struct GrandLineView: View {
         .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
         .background { background }
         .navigationTitle("Grand Line")
+        // Completing a goal removes its row. Keep the destination on the
+        // screen until the user chooses Back, even during a Watch sync.
+        .navigationDestination(item: $selectedGoal) { domain in
+            DailyGoalRoute.destination(domain)
+        }
         .accessibilityIdentifier("grandLine.screen")
         .task { load() }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in refreshDay() }
+        .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in refreshDay() }
         .refreshable { await MainActor.run { load() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { load() }
@@ -107,7 +115,30 @@ struct GrandLineView: View {
 
     private var dailyOrders: some View {
         let complete = today.completedDomains == today.totalDomains
-        return HStack(spacing: Theme.Space.m) {
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            dailySummary(complete: complete)
+            ForEach(today.openTracks, id: \.self) { track in
+                if let domain = DailyGoalRoute.domain(for: track) {
+                    Button {
+                        selectedGoal = domain
+                    } label: {
+                        HStack {
+                            Text(track)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("grandLine.open.\(domain.rawValue)")
+                }
+            }
+        }
+    }
+
+    private func dailySummary(complete: Bool) -> some View {
+        HStack(spacing: Theme.Space.m) {
             SpriteAnimationView(slot: complete ? .chestOpen : .flagWave)
                 .frame(width: 48, height: 48)
                 .accessibilityHidden(true)
@@ -119,9 +150,6 @@ struct GrandLineView: View {
                     .accessibilityHidden(true)
                 if complete {
                     Text("All goals covered").foregroundStyle(Theme.matcha)
-                } else {
-                    Text("Remaining · \(today.openTracks.joined(separator: ", "))")
-                        .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
         }
@@ -194,6 +222,10 @@ struct GrandLineView: View {
 
     private func load() {
         progress = GrandLineProgress(inputs: GrandLineSnapshot.inputs(modelContext: modelContext))
+        refreshDay()
+    }
+
+    private func refreshDay() {
         today = ProtocolGoalSnapshot.make(modelContext: modelContext)
         scheduledTracks = Set(today.scheduledTracks)
     }

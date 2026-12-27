@@ -6,7 +6,7 @@ import SwiftUI
 /// Grand Line screen. When every goal of the day is done it plays the owner's
 /// victory clip once that day, if one is in place.
 struct GrandLineHubCard: View {
-    /// The caller's clock; the card re-reads history when it changes.
+    /// Clock ticks only refresh today's bounded queries.
     var now: Date = Date()
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -15,6 +15,8 @@ struct GrandLineHubCard: View {
     @State private var daily = ProtocolGoalSnapshot(streak: 0, completedDomains: 0, totalDomains: 0)
     @Query private var profiles: [UserProfile]
     @State private var progress = GrandLineProgress(inputs: GrandLineInputs())
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var revision = 0
     @State private var victory: GrandLineClip?
     @AppStorage("grandLine.lastVictoryDay") private var lastVictoryDay = ""
     private let assets = GrandLineAssets.shared
@@ -85,14 +87,28 @@ struct GrandLineHubCard: View {
         }
         .buttonStyle(DojoPressStyle())
         .accessibilityIdentifier("grandLine.card")
-        .task(id: now) { load() }
+        .onChange(of: now) { _, date in loadDay(asOf: date) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { revision += 1 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in revision += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in revision += 1 }
+        .task(id: revision) {
+            // One log can trigger several notifications. Cancel superseded reads.
+            if revision > 0 {
+                do { try await Task.sleep(for: .milliseconds(150)) }
+                catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            progress = GrandLineProgress(inputs: GrandLineSnapshot.inputs(modelContext: modelContext))
+            loadDay(asOf: revision == 0 ? now : Date())
+        }
         .fullScreenCover(item: $victory) { clip in
             GrandLineClipPlayer(url: clip.url)
         }
     }
 
-    private func load() {
-        progress = GrandLineProgress(inputs: GrandLineSnapshot.inputs(modelContext: modelContext))
+    private func loadDay(asOf now: Date) {
         let today = ProtocolGoalSnapshot.make(modelContext: modelContext, asOf: now)
         daily = today
         let parts = UserCalendar.current(modelContext: modelContext).dateComponents([.year, .month, .day], from: now)

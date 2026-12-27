@@ -60,10 +60,10 @@ struct LearningHubView: View {
 
 // MARK: - Hero
 
-/// Master metric for the tab: today's practice adherence across all modules.
-/// Progress is capped per module so overshooting Japanese cannot mask a
-/// skipped Guitar session.
+/// The daily protocol counts combined minutes, including coursework.
+/// Each practice card keeps its own target and streak.
 private struct DailyPracticeHero: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.modelContext) private var modelContext
     @Query private var logs: [DailyLog]
 
@@ -78,46 +78,45 @@ private struct DailyPracticeHero: View {
 
     var body: some View {
         let todayLog = todaysLog
-        let perModule: [(module: LearningModule, minutes: Int)] = LearningModule.allCases.map {
-            ($0, minutes(for: $0, in: todayLog))
-        }
-        let targetTotal = LearningModule.allCases.reduce(0) { $0 + $1.defaultDailyTargetMinutes }
-        let cappedTotal = perModule.reduce(0) { $0 + min($1.minutes, $1.module.defaultDailyTargetMinutes) }
-        let loggedTotal = perModule.reduce(0) { $0 + $1.minutes }
-        let metCount = perModule.filter { $0.minutes >= $0.module.defaultDailyTargetMinutes }.count
-        let progress = targetTotal > 0 ? Double(cappedTotal) / Double(targetTotal) : 0
+        let logged = ProtocolRules.learningMinutes(log: todayLog)
+        let goal = ProtocolRules.learningGoalMinutes
+        let left = max(0, goal - logged)
+        let covered = ProtocolRules.learningDone(log: todayLog)
 
-        HStack(spacing: Theme.Space.l) {
-            CrestRing(progress: progress,
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+            : AnyLayout(HStackLayout(spacing: Theme.Space.l))
+        layout {
+            CrestRing(progress: min(1, Double(logged) / Double(goal)),
                       gradient: AngularGradient(colors: [Theme.murasaki, Theme.ai, Theme.matcha],
                                                 center: .center)) {
-                VStack(spacing: 0) {
-                    Text("\(Int((progress * 100).rounded()))")
-                        .font(Theme.numeral(26))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("%")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                if covered {
+                    Image(systemName: "checkmark").font(.title.bold()).foregroundStyle(Theme.matcha)
+                } else {
+                    Text("\(logged)/\(goal)").font(Theme.numeral(18)).foregroundStyle(Theme.textPrimary)
                 }
             }
             .frame(width: 88, height: 88)
-
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 SectionEyebrow(title: "Daily practice", tint: Theme.murasaki)
-                Text("\(loggedTotal) min logged")
+                Text("\(logged) min logged")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
-                StatChip(systemImage: "checkmark.seal.fill",
-                         text: "\(metCount)/\(LearningModule.allCases.count) targets met",
-                         tint: metCount == LearningModule.allCases.count ? Theme.matcha : Theme.textSecondary)
+                if covered {
+                    Text("Daily goal reached").foregroundStyle(Theme.matcha)
+                } else {
+                    Text("\(left) min left across any practice").foregroundStyle(Theme.kin)
+                }
+                Text("Each skill has its own streak target.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Spacer(minLength: 0)
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .dojoCardSurface()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Daily practice \(Int((progress * 100).rounded())) percent. \(loggedTotal) minutes logged, \(metCount) of \(LearningModule.allCases.count) targets met.")
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("learning.dailyGoal")
     }
 
     private var todaysLog: DailyLog? {

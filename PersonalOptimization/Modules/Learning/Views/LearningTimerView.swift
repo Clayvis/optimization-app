@@ -38,6 +38,7 @@ struct LearningTimerView: View {
         get { startedAtStamp > 0 ? Date(timeIntervalSince1970: startedAtStamp) : nil }
         nonmutating set { startedAtStamp = newValue?.timeIntervalSince1970 ?? 0 }
     }
+    @State private var logMessage: String?
     @State private var celebrationTrigger = 0
 
     private let quickPicks = [5, 10, 15, 20, 30, 45]
@@ -45,6 +46,9 @@ struct LearningTimerView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Space.l) {
+                if let logMessage {
+                    ErrorBanner(message: logMessage) { self.logMessage = nil }
+                }
                 progressCard
                 quickLogCard
                 streakCard
@@ -97,8 +101,8 @@ struct LearningTimerView: View {
                 }
                 Button {
                     let minutes = max(1, Int(Date().timeIntervalSince(startedAt) / 60))
-                    log(minutes: minutes)
-                    self.startedAt = nil
+                    guard self.startedAt == startedAt else { return }
+                    if log(minutes: minutes) { self.startedAt = nil }
                 } label: {
                     Label("Stop and log", systemImage: "stop.fill")
                 }
@@ -158,7 +162,7 @@ struct LearningTimerView: View {
             LazyVGrid(columns: columns, spacing: Theme.Space.s) {
                 ForEach(quickPicks, id: \.self) { minutes in
                     Button {
-                        log(minutes: minutes)
+                        _ = log(minutes: minutes)
                     } label: {
                         VStack(spacing: 2) {
                             Text("+\(minutes)")
@@ -269,10 +273,22 @@ struct LearningTimerView: View {
 
     // MARK: - Actions
 
-    private func log(minutes: Int) {
-        _ = try? service.logMinutes(module: module, minutes: minutes)  // MARK: try? justified - best-effort; failure logged inside the called function.
+    @discardableResult
+    private func log(minutes: Int) -> Bool {
+        logMessage = nil
+        do {
+            try service.logMinutes(module: module, minutes: minutes)
+        } catch LearningService.LogError.streakAfterSave {
+            logMessage = LearningService.LogError.streakAfterSave.localizedDescription
+            NotificationCenter.default.post(name: .userStateChanged, object: nil)
+            return true
+        } catch {
+            logMessage = String(localized: "Could not save your practice. \(error.localizedDescription)")
+            return false
+        }
         celebrationTrigger += 1
         LogFeedbackCenter.shared.confirm(IdentityCopy.learningLogged)
+        return true
     }
 
     private func openPimsleur() {
