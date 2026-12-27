@@ -267,6 +267,11 @@ struct CustomActivitySessionView: View {
 
     private func beginLiveMetrics(from start: Date) {
         WorkoutPresenceService.shared.start(type: template.name, at: start)
+        // Like Lift, Swim and Basketball: the Lock Screen and Dynamic Island
+        // show the running activity, so it can't run unseen after the app
+        // closes. Asking again on resume keeps the same activity.
+        let name = template.name
+        Task { _ = await WorkoutLiveActivityController.start(workoutType: name, startDate: start) }
         liveMetrics?.end()
         let metrics = LiveWorkoutMetrics(
             healthKit: LiveHealthKitService.shared,
@@ -312,6 +317,7 @@ struct CustomActivitySessionView: View {
             )
             liveMetrics?.end()
             WorkoutPresenceService.shared.end()
+            await WorkoutLiveActivityController.endAll()
             completionCount &+= 1
             LogFeedbackCenter.shared.confirm(IdentityCopy.workoutLogged)
             dismiss()

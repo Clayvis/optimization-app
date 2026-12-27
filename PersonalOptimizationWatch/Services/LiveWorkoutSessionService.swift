@@ -78,8 +78,10 @@ struct EndedLiveWorkout {
 ///   running after a relaunch, and `restorePendingResult` brings back one
 ///   that ended before it was saved; `recoveredContext` tells the UI which
 ///   screen to reopen, and that screen attaches (`hasAttachableWorkout`).
-/// - Battery: no timers. Screens read `elapsedTime(at:)` from a TimelineView
-///   that ticks once a minute while Always On dims the display.
+/// - Battery: no timers here. Screens read `elapsedTime(at:)` from a
+///   TimelineView that ticks once a minute while Always On dims the display.
+///   `ForgottenWorkoutMonitor` checks once a minute whether the workout looks
+///   forgotten (fed from here: start, recovery, readings, pause, teardown).
 @Observable
 @MainActor
 final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
@@ -231,6 +233,7 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
             throw LiveWorkoutError.startFailed(error.localizedDescription)
         }
         startedAt = now
+        ForgottenWorkoutMonitor.shared.begin(start: now, activityType: activityType, profile: profile)
         logger.info("Live session started type=\(activityType.rawValue, privacy: .public)")
     }
 
@@ -450,6 +453,9 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         let stored = storedContext()
         startedAt = recovered.startDate ?? stored?.start ?? Date()
         phase = recovered.state == .paused ? .paused : .running
+        ForgottenWorkoutMonitor.shared.begin(start: startedAt ?? Date(), activityType: activityType,
+                                             profile: cachedProfile())
+        if phase == .paused { ForgottenWorkoutMonitor.shared.paused(at: Date()) }
         let restored = stored ?? LiveWorkoutContext(kind: Self.kind(for: activityType),
                                                     workoutID: UUID(),
                                                     title: Self.title(for: activityType),
@@ -488,6 +494,7 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
     }
 
     private func teardown() {
+        ForgottenWorkoutMonitor.shared.stop()
         resumeStopped()
         session = nil
         builder = nil
@@ -671,11 +678,13 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
         case .running:
             if phase == .paused {
                 accumulator.resume(at: date)
+                ForgottenWorkoutMonitor.shared.resumed(at: date)
                 phase = .running
             }
         case .paused:
             if phase == .running {
                 accumulator.pause(at: date)
+                ForgottenWorkoutMonitor.shared.paused(at: date)
                 phase = .paused
             }
         case .stopped, .ended:
@@ -720,8 +729,12 @@ final class LiveWorkoutSessionService: NSObject, HKWorkoutSessionDelegate, HKLiv
             if let heartReading {
                 self.heartRate = heartReading.bpm
                 self.accumulator.add(heartReading)
+                ForgottenWorkoutMonitor.shared.heartRate(heartReading)
             }
-            if let energy { self.activeCaloriesKcal = energy }
+            if let energy {
+                self.activeCaloriesKcal = energy
+                ForgottenWorkoutMonitor.shared.energyTotal(energy)
+            }
             if let distance { self.distanceMeters = distance }
         }
     }

@@ -9,6 +9,9 @@ import os
 
 /// One workout screen's life on the watch, shared by Lift, Basketball, Swim
 /// and custom activities:
+/// 0. Countdown: 3, 2, 1 with a tap each and Cancel, so a stray tap on the
+///    Train page can be undone before anything records (a HIIT workout once
+///    ran for days after a start nobody noticed).
 /// 1. Start: Health access (asked if still undecided), the live Health
 ///    workout, then the typed session. A failure shows its message with Retry
 ///    (and Start without Health when only Health failed); nothing is silent.
@@ -31,6 +34,8 @@ import os
 @MainActor
 final class WatchWorkoutFlow {
     enum Stage: Equatable {
+        /// Seconds left before a fresh start records anything.
+        case countdown(Int)
         case starting
         case failed(message: String, canStartWithoutHealth: Bool)
         case active
@@ -106,6 +111,29 @@ final class WatchWorkoutFlow {
     }
 
     // MARK: - Start
+
+    /// Seconds counted down before a fresh start.
+    static let countdownSeconds = 3
+
+    /// Counts down before a fresh start, with a tap each second and a start
+    /// haptic at the end. Returns false when the screen closed meanwhile
+    /// (Cancel), so nothing starts. A reopened workout attaches without it.
+    func countdown(seconds: Int = WatchWorkoutFlow.countdownSeconds) async -> Bool {
+        guard stage == .starting else { return true }
+        for remaining in stride(from: seconds, to: 0, by: -1) {
+            stage = .countdown(remaining)
+            WKInterfaceDevice.current().play(.click)
+            do {
+                try await Task.sleep(for: .seconds(1))
+            } catch {
+                return false
+            }
+        }
+        guard !Task.isCancelled else { return false }
+        stage = .starting
+        WKInterfaceDevice.current().play(.start)
+        return true
+    }
 
     /// Starts the live Health workout (when `withHealth`), then the typed
     /// session through `create`, which returns the workout's id (the lift's

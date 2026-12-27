@@ -28,8 +28,13 @@ final class WorkoutPresenceService {
     /// Ended session ids remembered so a late start is ignored.
     private let endedMemory = 20
 
+    /// Only the app's shared instance schedules "Still working out?"
+    /// questions; test instances with their own defaults don't.
+    private let schedulesForgottenWorkoutQuestions: Bool
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.schedulesForgottenWorkoutQuestions = defaults === UserDefaults.standard
         let savedStart = defaults.object(forKey: startKey) as? Date
         if defaults.bool(forKey: activeKey),
            let savedStart,
@@ -74,6 +79,11 @@ final class WorkoutPresenceService {
         defaults.set(date, forKey: startKey)
         if let sessionID { defaults.set(sessionID, forKey: sessionKey) } else { defaults.removeObject(forKey: sessionKey) }
         NotificationCenter.default.post(name: .workoutPresenceChanged, object: nil)
+        // A workout started on this iPhone is asked about if it's still open
+        // two hours in. The Watch asks about its own workouts.
+        if sessionID == nil, schedulesForgottenWorkoutQuestions {
+            ForgottenWorkoutReminder.workoutStarted(title: type, start: date)
+        }
     }
 
     private var endedSessionIDs: [String] {
@@ -89,6 +99,7 @@ final class WorkoutPresenceService {
     func end() {
         clear()
         NotificationCenter.default.post(name: .workoutPresenceChanged, object: nil)
+        if schedulesForgottenWorkoutQuestions { ForgottenWorkoutReminder.workoutEnded() }
     }
 
     /// Long-running foreground sessions can outlive the restoration check.

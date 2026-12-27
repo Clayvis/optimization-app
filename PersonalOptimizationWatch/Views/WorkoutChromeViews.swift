@@ -61,11 +61,15 @@ struct WorkoutStatsHeader: View {
 }
 
 /// Pause or Resume (with a live Health session), End, and Discard (confirmed).
+/// Also asks "Still working out?" when `ForgottenWorkoutMonitor` thinks the
+/// workout was forgotten: End workout ends it the same way as End (and so
+/// does End workout on the notification), Keep going closes the question.
 struct WorkoutControls: View {
     let flow: WatchWorkoutFlow
     let onEnd: () -> Void
     let onDiscard: () -> Void
     @State private var live = LiveWorkoutSessionService.shared
+    @State private var monitor = ForgottenWorkoutMonitor.shared
     @State private var confirmDiscard = false
 
     var body: some View {
@@ -110,6 +114,25 @@ struct WorkoutControls: View {
                     .multilineTextAlignment(.center)
             }
         }
+        .alert(monitor.prompt?.title ?? "",
+               isPresented: Binding(get: { monitor.prompt != nil }, set: { _ in }),
+               presenting: monitor.prompt) { _ in
+            Button(GrandLineSkin.isActive ? "Drop anchor" : "End workout", role: .destructive) {
+                monitor.requestEnd()
+            }
+            .accessibilityHint("Saves the workout, then asks how hard it was")
+            Button(GrandLineSkin.isActive ? "Keep sailing" : "Keep going", role: .cancel) {
+                monitor.keepGoing()
+            }
+            .accessibilityHint("Keeps recording. You're asked again later only if it still looks over.")
+        } message: { prompt in
+            Text(prompt.body)
+        }
+        .onChange(of: monitor.endRequested, initial: true) { _, requested in
+            guard requested else { return }
+            monitor.consumeEndRequest()
+            onEnd()
+        }
     }
 }
 
@@ -127,6 +150,8 @@ struct WorkoutStageContainer<Content: View>: View {
     var body: some View {
         Group {
             switch flow.stage {
+            case .countdown(let seconds):
+                WorkoutCountdownView(seconds: seconds, onCancel: onCancel)
             case .starting:
                 ProgressView("Starting")
             case .failed(let message, let canStartWithoutHealth):
@@ -154,6 +179,25 @@ struct WorkoutStageContainer<Content: View>: View {
         .navigationBarBackButtonHidden(true)
         .onChange(of: flow.stage) { _, stage in
             if stage == .finished { onFinished() }
+        }
+    }
+}
+
+/// 3, 2, 1 before a workout starts recording, with Cancel.
+struct WorkoutCountdownView: View {
+    let seconds: Int
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("\(seconds)")
+                .font(.system(size: 56, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.tint)
+                .contentTransition(.numericText())
+                .accessibilityLabel("Starting in \(seconds)")
+            Button("Cancel", role: .cancel, action: onCancel)
+                .accessibilityHint("Closes without starting the workout")
         }
     }
 }

@@ -261,6 +261,7 @@ struct LiftWatchView: View {
             flow.attach(workoutID: id, start: resumed.date)
             return
         }
+        guard await flow.countdown() else { return }
         await begin(withHealth: true)
     }
 

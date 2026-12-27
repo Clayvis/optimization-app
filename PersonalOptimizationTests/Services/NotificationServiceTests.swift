@@ -69,7 +69,8 @@ final class NotificationServiceTests: XCTestCase {
             NotificationIdentifier.reminderFastEndCategory,
             NotificationIdentifier.reminderWorkoutCategory,
             NotificationIdentifier.reminderWaterCategory,
-            NotificationIdentifier.reminderPracticeCategory
+            NotificationIdentifier.reminderPracticeCategory,
+            ForgottenWorkoutReminder.category
         ])
     }
 

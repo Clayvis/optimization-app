@@ -87,6 +87,7 @@ struct SwimWatchView: View {
             flow.attach(workoutID: live.context?.workoutID ?? UUID(), start: resume.date)
             return
         }
+        guard await flow.countdown() else { return }
         await begin(withHealth: true)
     }
 
