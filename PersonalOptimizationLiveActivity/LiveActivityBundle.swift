@@ -8,5 +8,6 @@ struct LiveActivityBundle: WidgetBundle {
         WorkoutLiveActivity()
         DailyGoalLiveActivity()
         MascotHomeWidget()
+        PartnerWidget()
     }
 }

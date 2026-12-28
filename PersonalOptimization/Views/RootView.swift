@@ -11,6 +11,7 @@ struct RootView: View {
     var persistenceMode: PersistenceMode = .full
     var persistenceDiagnostics: String = ""
 
+    @State private var showingPartners = false
     @State private var selectedTab: AppTab = .today
     /// The One Piece skin (owner's install only). Read in `tabRoot` so the
     /// whole tab tree rebuilds with the new colors and wording when it flips.
@@ -89,7 +90,18 @@ struct RootView: View {
         .tint(Theme.kurenai)
         // The companion belongs to every tab. Today disappearing must not
         // stop reactions in the Dojo or during a workout.
-        .onAppear { startCharacterService() }
+        .onAppear {
+            startCharacterService()
+            PartnerStore.shared.start(modelContext)
+        }
+        .sheet(isPresented: $showingPartners) {
+            NavigationStack {
+                TrainingPartnersView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { showingPartners = false } }
+                    }
+            }
+        }
         .task {
             if let route = NotificationActionHandler.shared.takePendingRoute() { open(route: route) }
             FastingService.recordFinishedFast(modelContext: modelContext)
@@ -100,19 +112,31 @@ struct RootView: View {
         // so a burst of notifications (a water log posts several) runs one
         // refresh plus at most one more, never overlapping ones.
         .onReceive(NotificationCenter.default.publisher(for: .dailyLogsRecomputed)) { _ in
+            PartnerStore.shared.scheduleRefresh()
             Task { await refreshStatus(startIfNeeded: false) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .userStateChanged)) { _ in
+            PartnerStore.shared.scheduleRefresh()
             Task { await refreshStatus(startIfNeeded: scenePhase == .active) }
         }
-        .onDisappear { CharacterStateService.shared.stop() }
+        .onDisappear {
+            CharacterStateService.shared.stop()
+            PartnerStore.shared.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            PartnerStore.shared.scheduleRefresh()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 startCharacterService()
+                PartnerStore.shared.start(modelContext)
                 FastingService.recordFinishedFast(modelContext: modelContext)
                 Task { await refreshStatus(startIfNeeded: true) }
             }
-            else if phase == .background { CharacterStateService.shared.stop() }
+            else if phase == .background {
+                CharacterStateService.shared.stop()
+                PartnerStore.shared.stop()
+            }
         }
         .onChange(of: selectedTab) { _, _ in
             CharacterStateService.shared.recompute(force: true)
@@ -136,6 +160,7 @@ struct RootView: View {
         case "water": selectedTab = .hydration
         case "train": selectedTab = .training
         case "dojo": selectedTab = .dojo
+        case "partners": selectedTab = .dojo; showingPartners = true
         default: selectedTab = .today
         }
     }
@@ -174,6 +199,7 @@ private struct DojoHubView: View {
                         dojoHeader
                     }
 
+                    PartnerDoor()
                     SectionEyebrow(title: SkinWord.hubSectionTitle.text, tint: Theme.kin)
                     // Two tiles a row on the phone, three to five unfolded.
                     AdaptiveTileGrid(spacing: Theme.Space.m) {

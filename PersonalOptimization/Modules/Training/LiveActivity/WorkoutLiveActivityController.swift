@@ -93,7 +93,7 @@ final class WorkoutLiveActivityController {
     /// True when a lift, swim, basketball or custom session started in the
     /// last day is still unfinished. A failed fetch counts as under way, so
     /// nothing is ended on a guess.
-    static func hasSessionUnderWay(modelContext: ModelContext, now: Date = Date()) -> Bool {
+    static func hasSessionUnderWay(modelContext: ModelContext, now: Date = Date(), onFailure: Bool = true) -> Bool {
         let since = now.addingTimeInterval(-24 * 3600)
         do {
             let lifts = try modelContext.fetchCount(FetchDescriptor<LiftSession>(
@@ -107,7 +107,7 @@ final class WorkoutLiveActivityController {
             return lifts + swims + games + custom > 0
         } catch {
             Logger.app.error("Unfinished workouts not read: \(error.localizedDescription, privacy: .public)")
-            return true
+            return onFailure
         }
     }
 
@@ -115,7 +115,8 @@ final class WorkoutLiveActivityController {
 
     @discardableResult
     static func start(workoutType: String, startDate: Date = Date()) async -> String? {
-        await shared.startInstance(workoutType: workoutType, startDate: startDate)
+        PartnerStore.shared.scheduleRefresh()
+        return await shared.startInstance(workoutType: workoutType, startDate: startDate)
     }
 
     static func update(elapsedSeconds: Int, primaryMetric: String) async {
@@ -124,6 +125,7 @@ final class WorkoutLiveActivityController {
 
     static func endAll() async {
         await shared.endAllInstance()
+        PartnerStore.shared.scheduleRefresh()
     }
 
     /// Synchronous dismissal helper for service callers.

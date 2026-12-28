@@ -19,6 +19,9 @@ struct ResetAppSheet: View {
             Form {
                 Section {
                     Text("This erases your profile, schedule, logs, workouts, streaks and coach history on this iPhone and your watch, then takes you to setup.")
+                    if PartnerStore.shared.journal != nil {
+                        Text("Reset disconnects your training partner and erases your local partnership. The backup excludes partner history.")
+                    }
                     Text("Your API key and your Apple Health data stay. A backup is saved first in Files > On My iPhone > PersonalOptimization > Backups.")
                         .foregroundStyle(.secondary)
                 }

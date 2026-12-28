@@ -6,6 +6,8 @@
     <false/>
     <key>NSPrivacyTrackingDomains</key>
     <array/>
+    <!-- Partner updates are exchanged directly between consenting users. No developer or service
+         has access to the contents. The local Watch glance uses the existing preferences category. -->
     <key>NSPrivacyCollectedDataTypes</key>
     <array>
         <dict>

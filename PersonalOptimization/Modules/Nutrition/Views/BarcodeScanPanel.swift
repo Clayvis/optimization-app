@@ -193,13 +193,14 @@ struct BarcodeScanPanel: View {
 
 /// VisionKit's live barcode scanner. Delivers the first retail barcode once.
 struct BarcodeScannerView: UIViewControllerRepresentable {
+    var invitationOnly = false
     let onScan: (String, Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce, .code128])],
+            recognizedDataTypes: [.barcode(symbologies: invitationOnly ? [.qr] : [.ean13, .ean8, .upce, .code128])],
             qualityLevel: .balanced,
             recognizesMultipleItems: false,
             isHighFrameRateTrackingEnabled: false,

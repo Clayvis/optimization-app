@@ -7,6 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3183D8AC9FD21CE821C3B0F6 /* PartnerFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DE7B4F6D23DA1893161B8D4 /* PartnerFeed.swift */; };
+		31D5403B7832878141FA42FD /* PartnerGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134A8A40A7F6C0970978E4F1 /* PartnerGlance.swift */; };
+		532524D05AF802C9DC9DB332 /* TrainingPartnersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3842A38DAC0B86B45C7923B8 /* TrainingPartnersView.swift */; };
+		56D3979628C585D5A814139B /* PartnerRivals.swift in Sources */ = {isa = PBXBuildFile; fileRef = B663410C72F1C9387654782E /* PartnerRivals.swift */; };
+		760F93DD57C1F1BF3A6C4F74 /* PartnerSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3139C0D46B033F725C0341B /* PartnerSharing.swift */; };
+		A65A97AFC2B5379F32572904 /* PartnerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6175DF643EFD952AD127F9D3 /* PartnerStore.swift */; };
+		AB1DA2A7A3AD88864C719C4B /* PartnerNearby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F48EE76C958590CA9BA642E /* PartnerNearby.swift */; };
+		B42E9BC91C2C56E2DAEC7628 /* PartnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F664DC7F05B40A501D406F30 /* PartnerTests.swift */; };
+		D1E30B31920F680ADF40649F /* PartnerWatchCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB50A1B7F169F8DA6C4663A /* PartnerWatchCard.swift */; };
+		DC02C350E1302B4EB4BC0A44 /* PartnerSeason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42599411EBE209A8C95F1231 /* PartnerSeason.swift */; };
+		DF58E17F4926E3A14DF4CDCB /* PartnerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A161FF81154B0C4632531DE /* PartnerWidget.swift */; };
+		E20E0AE8D36F0E946C311DC3 /* PartnerJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44636D34CF137B6609A3BC31 /* PartnerJournal.swift */; };
+		E8D03EAF2E2749FAC74379EF /* PartnerArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF576BF96122BFFB426A8B5 /* PartnerArt.swift */; };
+		F5ADD21FDA78D3DD88D11BDD /* PartnerGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134A8A40A7F6C0970978E4F1 /* PartnerGlance.swift */; };
+		F8C792FE6ECF8F66BA9519CD /* PartnerGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 134A8A40A7F6C0970978E4F1 /* PartnerGlance.swift */; };
 		7024788882070EC19CB6AF7F /* Kohaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA0D2543D109C69611C170B /* Kohaku.swift */; };
 		87AC2E871CCD10D33DC71C98 /* MascotAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C942A3B6AA926D8BA6E755B7 /* MascotAssets.xcassets */; };
 		94E43047B5E6E142F7ABD507 /* Kohaku.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA0D2543D109C69611C170B /* Kohaku.swift */; };
@@ -860,6 +875,19 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		134A8A40A7F6C0970978E4F1 /* PartnerGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerGlance.swift; sourceTree = "<group>"; };
+		2F48EE76C958590CA9BA642E /* PartnerNearby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerNearby.swift; sourceTree = "<group>"; };
+		3842A38DAC0B86B45C7923B8 /* TrainingPartnersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingPartnersView.swift; sourceTree = "<group>"; };
+		42599411EBE209A8C95F1231 /* PartnerSeason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerSeason.swift; sourceTree = "<group>"; };
+		44636D34CF137B6609A3BC31 /* PartnerJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerJournal.swift; sourceTree = "<group>"; };
+		4BB50A1B7F169F8DA6C4663A /* PartnerWatchCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerWatchCard.swift; sourceTree = "<group>"; };
+		4CF576BF96122BFFB426A8B5 /* PartnerArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerArt.swift; sourceTree = "<group>"; };
+		4DE7B4F6D23DA1893161B8D4 /* PartnerFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerFeed.swift; sourceTree = "<group>"; };
+		6175DF643EFD952AD127F9D3 /* PartnerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerStore.swift; sourceTree = "<group>"; };
+		6A161FF81154B0C4632531DE /* PartnerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerWidget.swift; sourceTree = "<group>"; };
+		B663410C72F1C9387654782E /* PartnerRivals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerRivals.swift; sourceTree = "<group>"; };
+		F3139C0D46B033F725C0341B /* PartnerSharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerSharing.swift; sourceTree = "<group>"; };
+		F664DC7F05B40A501D406F30 /* PartnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerTests.swift; sourceTree = "<group>"; };
 		8FA0D2543D109C69611C170B /* Kohaku.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kohaku.swift; sourceTree = "<group>"; };
 		00706BB90BB75A496A3D1606 /* LearningTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningTimerView.swift; sourceTree = "<group>"; };
 		024B1F01A601848F25B0409D /* WatchWorkoutRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutRecovery.swift; sourceTree = "<group>"; };
@@ -1396,6 +1424,23 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		6B2697465E9EBCB081AC3018 /* Partners */ = {
+			isa = PBXGroup;
+			children = (
+				4CF576BF96122BFFB426A8B5 /* PartnerArt.swift */,
+				4DE7B4F6D23DA1893161B8D4 /* PartnerFeed.swift */,
+				134A8A40A7F6C0970978E4F1 /* PartnerGlance.swift */,
+				44636D34CF137B6609A3BC31 /* PartnerJournal.swift */,
+				2F48EE76C958590CA9BA642E /* PartnerNearby.swift */,
+				B663410C72F1C9387654782E /* PartnerRivals.swift */,
+				42599411EBE209A8C95F1231 /* PartnerSeason.swift */,
+				F3139C0D46B033F725C0341B /* PartnerSharing.swift */,
+				6175DF643EFD952AD127F9D3 /* PartnerStore.swift */,
+				3842A38DAC0B86B45C7923B8 /* TrainingPartnersView.swift */,
+			);
+			path = Partners;
+			sourceTree = "<group>";
+		};
 		0E61DFB7DCE7011B5EFA15D4 /* Fixtures */ = {
 			isa = PBXGroup;
 			children = (
@@ -1525,6 +1570,7 @@
 				8A4D3A0E54100E756D6D53B1 /* CustomActivityWatchView.swift */,
 				476F48D9D87CCC605C712ABE /* HydrationWatchView.swift */,
 				5FB639E6D56C06448613F60C /* IdleHomeWatchView.swift */,
+				4BB50A1B7F169F8DA6C4663A /* PartnerWatchCard.swift */,
 				4A978B10DB6D2FDF4FDEE48D /* LearningWatchView.swift */,
 				721999476D4D17EFDA7366B7 /* LiftAddExerciseWatchView.swift */,
 				C88BB849AC0FE3325473D3B1 /* LiftSetEntryWatchView.swift */,
@@ -1558,6 +1604,7 @@
 			children = (
 				9ECD6AA3DC5EA3D087A29048 /* Schedule */,
 				767C441A50BCAE7B2F4A48BE /* AchievementServiceTests.swift */,
+				F664DC7F05B40A501D406F30 /* PartnerTests.swift */,
 				F8DEDB3FB184903112B33139 /* AdaptiveLayoutTests.swift */,
 				ADD6AE4177CF18D51EC8EA5E /* AdaptiveNotificationTimingTests.swift */,
 				9B079DFFC25D2F13F5D7F8B0 /* BarcodeLookupTests.swift */,
@@ -1692,6 +1739,7 @@
 				C70A73F43D115EF06D2B6348 /* FastingLiveActivity.swift */,
 				F6B0B7A3633B51BD8E9A8CAF /* Info.plist */,
 				424CC7EBA7731934A798C2B9 /* LiveActivityBundle.swift */,
+				6A161FF81154B0C4632531DE /* PartnerWidget.swift */,
 				6B738302B36D188439DF8FE6 /* MascotHomeWidget.swift */,
 				7A52017AF0403E7BFD35E053 /* PersonalOptimizationLiveActivity.entitlements */,
 				73CC45FCDD2CC5B064F3D065 /* PrivacyInfo.xcprivacy */,
@@ -1754,6 +1802,7 @@
 				A0DE2C70A75B547A5CB3329A /* BodyComposition */,
 				70A344B0AD6080FDAB3BB18E /* Character */,
 				A38941293336A77C3F492D94 /* Engagement */,
+				6B2697465E9EBCB081AC3018 /* Partners */,
 				83490179F5D1A1B2CA5412E0 /* SharedFasting */,
 				9E1668E11E5753E6600B2D4A /* SharedHydration */,
 				F7DE5F50836E6EFB85F771FE /* SharedLearning */,
@@ -2693,6 +2742,7 @@
 				2259003ED0ADCE44A10942BA /* PrivacyPolicyTests.swift in Sources */,
 				2BEDE81F3BD04AF276C453C6 /* AppFeedbackTests.swift in Sources */,
 				0A6998F783C4E9E5B8CAAFF8 /* AchievementServiceTests.swift in Sources */,
+				B42E9BC91C2C56E2DAEC7628 /* PartnerTests.swift in Sources */,
 				D6F7B356DE3F4BE27C099AF8 /* ActiveStatusServiceTests.swift in Sources */,
 				486AEA43F8F038099A271298 /* AdaptiveLayoutTests.swift in Sources */,
 				237030E260483256E4AACAB1 /* AdaptiveNotificationTimingTests.swift in Sources */,
@@ -3030,6 +3080,16 @@
 				2AC8B16D8BD8D99638220FCC /* WatchMetricGuide.swift in Sources */,
 				6EC0A2082A8A627A1B2086DB /* RecoveryGate.swift in Sources */,
 				86CE01A81BD8C89A0F0920B6 /* RootView.swift in Sources */,
+				E8D03EAF2E2749FAC74379EF /* PartnerArt.swift in Sources */,
+				3183D8AC9FD21CE821C3B0F6 /* PartnerFeed.swift in Sources */,
+				F8C792FE6ECF8F66BA9519CD /* PartnerGlance.swift in Sources */,
+				E20E0AE8D36F0E946C311DC3 /* PartnerJournal.swift in Sources */,
+				AB1DA2A7A3AD88864C719C4B /* PartnerNearby.swift in Sources */,
+				56D3979628C585D5A814139B /* PartnerRivals.swift in Sources */,
+				DC02C350E1302B4EB4BC0A44 /* PartnerSeason.swift in Sources */,
+				760F93DD57C1F1BF3A6C4F74 /* PartnerSharing.swift in Sources */,
+				A65A97AFC2B5379F32572904 /* PartnerStore.swift in Sources */,
+				532524D05AF802C9DC9DB332 /* TrainingPartnersView.swift in Sources */,
 				F82A93D2BB566F425A9AECF3 /* RoutineRotation.swift in Sources */,
 				108B3C450B47A1ED54943082 /* SavedMeal.swift in Sources */,
 				CE52C2638478B24A49D2F88E /* ScheduleAIService.swift in Sources */,
@@ -3326,6 +3386,8 @@
 				0C364893F4A4FE44982DA800 /* HypertrophyRules.swift in Sources */,
 				24A2BE7A67599E2BE26BDF1E /* IdentityCopy.swift in Sources */,
 				AAB86F631E7C5DCF5154CB60 /* IdleHomeWatchView.swift in Sources */,
+				31D5403B7832878141FA42FD /* PartnerGlance.swift in Sources */,
+				D1E30B31920F680ADF40649F /* PartnerWatchCard.swift in Sources */,
 				E5BF778FB155880B48833900 /* ImplementationIntention.swift in Sources */,
 				3A9320C024D9886BD965D2CC /* InBodyScan.swift in Sources */,
 				BA5B73DA32E92AD6BB29F1F2 /* InBodyValues.swift in Sources */,
@@ -3472,6 +3534,8 @@
 				9917F8765CFAF3D69DB3FC23 /* FastingActivityAttributes.swift in Sources */,
 				9D1E68AD1664E20E23A2A895 /* FastingLiveActivity.swift in Sources */,
 				D7679AEA78367E5C772D5CFA /* LiveActivityBundle.swift in Sources */,
+				F5ADD21FDA78D3DD88D11BDD /* PartnerGlance.swift in Sources */,
+				DF58E17F4926E3A14DF4CDCB /* PartnerWidget.swift in Sources */,
 				F678BF18C09C57D067965B12 /* MascotHomeWidget.swift in Sources */,
 				2B492A4A6E6C4A841C721A97 /* MascotIllustration.swift in Sources */,
 				653B00B8BF5FF2BFCC33BABB /* WorkoutActivityAttributes.swift in Sources */,

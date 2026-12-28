@@ -46,6 +46,7 @@ struct IdleHomeWatchView: View {
                     fastingBlock
                     quickLogRow
                     streakRow
+                    PartnerWatchCard()
                 }
             }
             .padding(.horizontal, 4)

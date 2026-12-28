@@ -22,6 +22,14 @@ final class PrivacyPolicyTests: XCTestCase {
         XCTAssertFalse(text.contains("stay in sync"), "The policy must not say iCloud keeps the devices in sync")
     }
 
+    func test_policyExplainsTrainingPartnerConsentAndRetention() throws {
+        let text = try XCTUnwrap(PrivacyPolicyView.bundledText())
+        XCTAssertTrue(text.contains("## Training partners (optional)"))
+        XCTAssertTrue(text.contains("only after you confirm"))
+        XCTAssertTrue(text.contains("Both people keep a local copy"))
+        XCTAssertTrue(text.contains("pause, change permissions, or disconnect"))
+    }
+
     func test_parse_readsTitleHeadingsBulletsAndParagraphs() {
         let blocks = PrivacyPolicyView.parse("""
         # Policy
