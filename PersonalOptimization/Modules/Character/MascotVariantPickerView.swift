@@ -165,7 +165,7 @@ struct MascotReactionsGallery: View {
         }
         .navigationTitle(GrandLineSkin.isActive ? "Captain’s reactions" : variant == "kohaku" ? "Kohaku" : "Your companion")
         .navigationBarTitleDisplayMode(.inline)
-        .background(DojoBackground())
+        .dojoBackground()
     }
 
     private var preview: some View {

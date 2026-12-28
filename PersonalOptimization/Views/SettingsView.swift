@@ -150,7 +150,7 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .scrollContentBackground(.hidden)
-        .background(DojoBackground())
+        .dojoBackground()
         .fullScreenCover(isPresented: $showingSetupAgain, onDismiss: { refreshAPIKeyStatus() }) {
             OnboardingView(rerun: true)
         }
@@ -206,7 +206,7 @@ struct SettingsView: View {
         }
         .navigationTitle(group.title)
         .scrollContentBackground(.hidden)
-        .background(DojoBackground())
+        .dojoBackground()
         // Number pads have no return key; Done closes whichever field is open.
         .modifier(KeyboardDoneToolbar {
             focusedField = nil

@@ -29,10 +29,45 @@ struct DojoBackground: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var artworkPaused = false
+}
+
+/// Observe phase transitions, never the per-frame scroll offset. Only
+/// decorative artwork subscribes. Timers, charts and controls stay live.
+private struct ScrollArtworkModifier: ViewModifier {
+    @State private var scrolling = false
+    @State private var paused = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.artworkPaused, paused)
+            .onScrollPhaseChange { _, phase in
+                guard scrolling != phase.isScrolling else { return }
+                scrolling = phase.isScrolling
+                if scrolling { paused = true }
+            }
+            .task(id: scrolling) {
+                // A quick second swipe cancels the restart. Rebuilding all
+                // sprite timelines between flicks costs more than a frame.
+                guard paused && !scrolling else { return }
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                paused = false
+            }
+            .onDisappear {
+                scrolling = false
+                paused = false
+            }
+    }
+}
+
 extension View {
-    /// Paint the dojo ground behind a screen's content.
+    func pauseArtworkWhileScrolling() -> some View {
+        modifier(ScrollArtworkModifier())
+    }
+
     func dojoBackground() -> some View {
-        background(DojoBackground())
+        background(DojoBackground()).pauseArtworkWhileScrolling()
     }
 }
 
@@ -54,12 +89,22 @@ struct DojoLandscape: View {
     }
     var region: Region = .terrace
 
-    private static let sheet = UIImage(named: "DojoLandscape")?.cgImage
+    // Reuse six cropped images across screens and layout changes. The
+    // crops share the original atlas storage.
+    private static let scenes: [Region: [ColorScheme: CGImage]] = {
+        guard let sheet = UIImage(named: "DojoLandscape")?.cgImage else { return [:] }
+        var result: [Region: [ColorScheme: CGImage]] = [:]
+        for region in [Region.terrace, .maple, .valley] {
+            result[region, default: [:]][.light] = sheet.cropping(to: region.rect)
+            result[region, default: [:]][.dark] = sheet.cropping(to: region.rect.offsetBy(dx: 0, dy: 514))
+        }
+        return result
+    }()
 
     var body: some View {
-        let rect = region.rect.offsetBy(dx: 0, dy: scheme == .dark ? 514 : 0)
+        let rect = region.rect
         GeometryReader { proxy in
-            if let scene = Self.sheet?.cropping(to: rect) {
+            if let scene = Self.scenes[region]?[scheme] {
                 let size = proxy.size
                 let scale = max(size.width / rect.width, size.height / rect.height)
                 let anchor: CGFloat = region == .terrace ? 0.84 : 0.5
@@ -251,18 +296,17 @@ struct StatChip: View {
 extension View {
     /// The lacquer panel as a drop-in replacement for the ad-hoc
     /// `.background(Color(.secondarySystemBackground)) + .clipShape(...)`
-    /// card pattern: rounded raised fill, hairline inlay, soft shadow.
+    /// card pattern: rounded raised fill, hairline inlay, low relief.
     /// Content keeps its own padding; this only swaps the chrome.
     func dojoCardSurface(cornerRadius: CGFloat = Theme.Radius.card) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Theme.inkRaised)
-                .shadow(color: .black.opacity(GrandLineSkin.isActive ? 0.18 : 0.08), radius: 7, y: 3)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Theme.hairline, lineWidth: 1)
-        )
+        // An offset fill gives the edge depth without a blur pass for
+        // every card, nested button and tile moving through the viewport.
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background {
+            shape.fill(.black.opacity(GrandLineSkin.isActive ? 0.14 : 0.06)).offset(y: 2)
+            shape.fill(Theme.inkRaised)
+        }
+        .overlay(shape.stroke(Theme.hairline, lineWidth: 1))
     }
 }
 

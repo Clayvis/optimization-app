@@ -5,6 +5,7 @@ import SwiftUI
 struct SeaBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mascotReducedMotion) private var appReduceMotion
+    @Environment(\.artworkPaused) private var artworkPaused
     @Environment(\.scenePhase) private var scenePhase
     var animates: Bool = GrandLineAssets.shared.animates
 
@@ -13,7 +14,7 @@ struct SeaBackground: View {
             LinearGradient(colors: [SeaPalette.skyTop, SeaPalette.skyHorizon],
                            startPoint: .top, endPoint: .bottom)
             if animates && !reduceMotion && !appReduceMotion && scenePhase == .active {
-                TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: artworkPaused)) { context in
                     waves(phase: context.date.timeIntervalSinceReferenceDate)
                 }
             } else {

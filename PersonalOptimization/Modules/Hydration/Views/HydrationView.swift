@@ -113,7 +113,7 @@ private struct HydrationDayView: View {
         content
             .navigationTitle(SkinWord.screenHydration.text)
             .scrollContentBackground(.hidden)
-            .background(DojoBackground())
+            .dojoBackground()
     }
 
     var body: some View {

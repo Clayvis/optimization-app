@@ -29,13 +29,47 @@ struct AchievementProgress: Sendable {
         return Array(ordered.filter { seen.insert($0.metric).inserted }.prefix(limit))
     }
 
-    @MainActor
-    static func read(from context: ModelContext, asOf date: Date, calendar: Calendar) throws -> Self {
+    /// Capture preferences and the calendar once on the UI actor. A history
+    /// scan passes values between actors, never live SwiftData objects.
+    struct Request: Sendable {
+        let calendar: Calendar
+        let date: Date
+        let trainingGoal: Int
+        let targets: HydrationTargetsOz?
+        let dailyOz: Double?
+
+        @MainActor
+        init(context: ModelContext, date: Date, timezone: TimeZone) throws {
+            var calendar = UserCalendar.current(modelContext: context)
+            calendar.timeZone = timezone
+            self.calendar = calendar
+            self.date = date
+            let profile = try context.fetch(FetchDescriptor<UserProfile>()).first
+            let localGoal = UserDefaults.standard.object(forKey: WeeklyWorkoutGoal.key) as? Int
+            trainingGoal = WeeklyWorkoutGoal.clamped(profile?.metadata(WeeklyWorkoutGoal.key, as: Int.self)
+                ?? localGoal ?? profile?.weeklyTrainingTargetSessions ?? 3)
+            // MARK: try? justified - ProtocolRules supplies the fallback for unavailable bundled targets.
+            targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz
+            dailyOz = profile.flatMap { HydrationGoal.dailyOz(for: $0) }
+        }
+    }
+
+    /// Serialize overlapping board and Today scans. Each read gets its own
+    /// context so it sees saves made since the previous visit.
+    actor HistoryReader {
+        static let shared = HistoryReader()
+
+        func read(container: ModelContainer, request: Request) throws -> AchievementProgress {
+            try Task.checkCancellation()
+            return try AchievementProgress.read(from: ModelContext(container), request: request)
+        }
+    }
+
+    static func read(from context: ModelContext, request: Request) throws -> Self {
+        let calendar = request.calendar
+        let date = request.date
         var result = Self()
-        let profile = try context.fetch(FetchDescriptor<UserProfile>()).first
-        let localGoal = UserDefaults.standard.object(forKey: WeeklyWorkoutGoal.key) as? Int
-        result.trainingGoal = WeeklyWorkoutGoal.clamped(profile?.metadata(WeeklyWorkoutGoal.key, as: Int.self)
-            ?? localGoal ?? profile?.weeklyTrainingTargetSessions ?? 3)
+        result.trainingGoal = request.trainingGoal
         let calendarWeek = DailyWorkoutProgress(workoutDates: [], exerciseMinutes: 0, sessionMinutes: 0,
             goalMinutes: 1, weeklyGoal: result.trainingGoal, asOf: date, calendar: calendar)
         result.week = calendarWeek.weekDays
@@ -54,9 +88,7 @@ struct AchievementProgress: Sendable {
         let mealDays = Set(food.filter { $0.servings > 0 }.map { calendar.startOfDay(for: $0.date) })
 
         // Match the Water screen, including personal targets and recorded training.
-        // MARK: try? justified - ProtocolRules uses the shared fallback when the bundled schedule is unavailable.
-        let targets = try? ScheduleConfigLoader.loadCached().hydrationTargetsOz.followingSchedule(blocks: blocks)
-            .personalized(dailyOz: profile.flatMap { HydrationGoal.dailyOz(for: $0) })
+        let targets = request.targets?.followingSchedule(blocks: blocks).personalized(dailyOz: request.dailyOz)
         let efforts = try context.fetch(FetchDescriptor<WorkoutEffortRecord>(
             predicate: #Predicate { $0.supersededAt == nil && $0.startDate <= date && $0.createdAt <= date }))
         let adjustment = HydrationRules.dailyTrainingAdjustments(HydrationTrainingAdjustment.sessions(from: efforts),
@@ -108,6 +140,7 @@ struct AchievementProgress: Sendable {
         values[.balancedWeeks] = balanced.count
         values[.activities] = Set(workouts.map(\.source).filter(DailyWorkoutProgress.earnsWorkoutCredit)).count
 
+        try Task.checkCancellation()
         let lifts = try context.fetch(FetchDescriptor<LiftSession>(predicate: #Predicate { $0.date <= date }))
         let swims = try context.fetch(FetchDescriptor<SwimSession>(predicate: #Predicate { $0.date <= date }))
         values[.lifts] = lifts.count

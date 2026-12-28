@@ -238,7 +238,7 @@ private struct NutritionDayContent: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DojoBackground())
+        .dojoBackground()
     }
 }
 

@@ -40,6 +40,41 @@ final class AchievementServiceTests: XCTestCase {
 
     // MARK: - Evaluation
 
+    func test_displayRefreshMatchesLocalProgressAndSeesLaterSaves() async throws {
+        let now = Date()
+        context.insert(LiftSession(date: now, template: "Lift A"))
+        try context.save()
+        let first = try await service.refreshForDisplay(asOf: now)
+        let expected = try service.evaluateProgress(asOf: now).progress
+        XCTAssertEqual(first.totals, expected.totals)
+        XCTAssertEqual(first.daysThisWeek, expected.daysThisWeek)
+        XCTAssertEqual(first.week, expected.week)
+        XCTAssertEqual(first.voyage, expected.voyage)
+        context.insert(LiftSession(date: now, template: "Lift B"))
+        try context.save()
+        let updated = try await service.refreshForDisplay(asOf: now)
+        XCTAssertEqual(updated.totals[.lifts], 2)
+    }
+
+    func test_displayRefreshKeepsPendingEditsVisible() async throws {
+        context.insert(LiftSession(date: Date(), template: "Lift A"))
+        XCTAssertTrue(context.hasChanges)
+        let progress = try await service.refreshForDisplay()
+        XCTAssertEqual(progress.totals[.lifts], 1)
+    }
+
+    func test_overlappingRefreshesAwardEachWinOnce() async throws {
+        context.insert(LiftSession(date: Date(), template: "Lift A"))
+        try context.save()
+        let checker = try XCTUnwrap(service)
+        async let today = checker.refreshForDisplay()
+        async let board = checker.refreshForDisplay()
+        _ = try await (today, board)
+        let rows = try context.fetch(FetchDescriptor<Achievement>())
+        XCTAssertEqual(rows.filter { $0.identifier == "first_lift" }.count, 1)
+        XCTAssertEqual(rows.count, Set(rows.map(\.identifier)).count)
+    }
+
     func test_evaluate_emptyState_unlocksNothing() throws {
         let unlocked = try service.evaluate()
         XCTAssertTrue(unlocked.isEmpty)

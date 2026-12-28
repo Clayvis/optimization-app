@@ -205,11 +205,30 @@ final class AchievementService {
 
     /// A single scan supplies the board and the permanent unlock decisions.
     func evaluateProgress(asOf date: Date = Date()) throws -> (progress: AchievementProgress, newlyEarned: [Achievement]) {
+        let request = try AchievementProgress.Request(context: modelContext, date: date, timezone: timezone)
+        let progress = try AchievementProgress.read(from: modelContext, request: request)
+        return (progress, try unlock(progress, at: date))
+    }
+
+    /// Keep the historical scan off the scrolling thread. An unsaved edit
+    /// is only visible on its original context, so retain that path too.
+    func refreshForDisplay(asOf date: Date = Date()) async throws -> AchievementProgress {
+        try Task.checkCancellation()
+        if modelContext.hasChanges { return try evaluateProgress(asOf: date).progress }
+        let request = try AchievementProgress.Request(context: modelContext, date: date, timezone: timezone)
+        let progress = try await AchievementProgress.HistoryReader.shared.read(
+            container: modelContext.container, request: request
+        )
+        try Task.checkCancellation()
+        _ = try unlock(progress, at: date)
+        return progress
+    }
+
+    private func unlock(_ progress: AchievementProgress, at date: Date) throws -> [Achievement] {
+        // Re-read the ledger after any suspension to prevent duplicate wins
+        // if another screen awarded one while this query was running.
         let alreadyUnlocked = try modelContext.fetch(FetchDescriptor<Achievement>())
         let earned = Set(alreadyUnlocked.map(\.identifier))
-        var calendar = UserCalendar.current(modelContext: modelContext)
-        calendar.timeZone = timezone
-        let progress = try AchievementProgress.read(from: modelContext, asOf: date, calendar: calendar)
         var unlocked: [Achievement] = []
         for definition in AchievementRegistry.allAchievements where !earned.contains(definition.id) {
             guard progress.value(for: definition) >= definition.target else { continue }
@@ -221,7 +240,7 @@ final class AchievementService {
             try modelContext.save()
             logger.info("Unlocked \(unlocked.count) achievements")
         }
-        return (progress, unlocked)
+        return unlocked
     }
 
     /// Most recent unlock that hasn't fired its toast yet.

@@ -24,7 +24,7 @@ struct FastingView: View {
         content
             .navigationTitle(SkinWord.screenFasting.text)
             .scrollContentBackground(.hidden)
-            .background(DojoBackground())
+            .dojoBackground()
     }
 
     var body: some View {

@@ -232,7 +232,7 @@ private struct DojoHubView: View {
             }
             .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
             .navigationTitle(SkinWord.hubTitle.text)
-            .background(DojoBackground())
+            .dojoBackground()
         }
     }
 

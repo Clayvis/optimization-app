@@ -80,6 +80,7 @@ struct GrandLineView: View {
         }
         .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
         .background { background }
+        .pauseArtworkWhileScrolling()
         .navigationTitle("Grand Line")
         .navigationBarTitleDisplayMode(.inline)
         // Completing a goal removes its row. Keep the destination on the

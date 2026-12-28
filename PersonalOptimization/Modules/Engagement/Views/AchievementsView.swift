@@ -38,7 +38,7 @@ struct AchievementsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
                     if failed {
-                        Button("Couldn’t refresh progress. Try again") { refresh() }
+                        Button("Couldn’t refresh progress. Try again") { revision += 1 }
                     }
                     if tab == .goals {
                         summary(earned: count)
@@ -61,10 +61,10 @@ struct AchievementsView: View {
             }
             .id(tab)
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { await MainActor.run { refresh() } }
+            .refreshable { await refresh() }
         }
         .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
-        .background(DojoBackground())
+        .dojoBackground()
         .navigationTitle(SkinWord.screenAchievements.text)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
@@ -86,14 +86,16 @@ struct AchievementsView: View {
                 do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             }
             guard !Task.isCancelled else { return }
-            refresh()
+            await refresh()
         }
     }
 
-    private func refresh() {
+    private func refresh() async {
         do {
-            progress = try AchievementService(modelContext: context).evaluateProgress().progress
+            progress = try await AchievementService(modelContext: context).refreshForDisplay()
             failed = false
+        } catch is CancellationError {
+            return
         } catch {
             failed = true
             Logger.app.error("Failed to refresh achievements: \(error.localizedDescription, privacy: .public)")

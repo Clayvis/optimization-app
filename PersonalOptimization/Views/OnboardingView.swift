@@ -119,7 +119,7 @@ struct OnboardingView: View {
                 }
                 .padding(16)
             }
-            .background(DojoBackground())
+            .dojoBackground()
             .navigationTitle(Self.titles[min(step, Self.titles.count - 1)])
             .navigationBarTitleDisplayMode(.large)
             .modifier(KeyboardDoneToolbar { editingField = nil })

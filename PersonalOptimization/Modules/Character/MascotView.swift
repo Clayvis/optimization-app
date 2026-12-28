@@ -59,6 +59,7 @@ struct MascotView: View {
 struct AnimatedMascotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mascotReducedMotion) private var appReduceMotion
+    @Environment(\.artworkPaused) private var artworkPaused
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
     @State private var greeting = false
@@ -100,16 +101,18 @@ struct AnimatedMascotView: View {
                     }
             } else if variant == "kohaku" {
                 DojoFox(state: state, interactionCount: interactionCount,
-                        moving: isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion)
+                        moving: isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion && !artworkPaused)
                     .frame(width: size, height: size)
             } else if isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion {
                 if articulated {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: artworkPaused)) { tick in
                         MascotIllustration(stateName: state.rawValue, palette: .forVariant(variant),
                             motion: .sample(state: state.rawValue,
                                             elapsed: max(0, tick.date.timeIntervalSince(sequenceStart))))
                             .frame(width: size, height: size)
                     }
+                } else if artworkPaused {
+                    art
                 } else {
                     art
                         .phaseAnimator([false, true]) { content, raised in
