@@ -69,7 +69,7 @@ extension SettingsView {
         } header: {
             Text("Data")
         } footer: {
-            Text("Your data stays on this iPhone and your Apple Watch, which sync with each other directly, not through iCloud. Deleting the app deletes it, so keep an export to move to a new iPhone or reinstall.")
+            Text("Your iPhone and Apple Watch sync directly. Keep an export before reinstalling. Training partner sharing is optional. Partner history and keys stay outside this export.")
         }
         .task {
             await loadDataSectionState()

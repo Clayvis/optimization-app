@@ -1,12 +1,12 @@
 # Optimization Privacy Policy
 
-Last updated: December 18, 2026
+Last updated: December 28, 2026
 
 Optimization is a personal health and habit tracker for iPhone and Apple Watch. It has no accounts, no sign-in and no server of its own. This policy explains what the app stores, where it goes and how to remove it.
 
 ## What the app stores and where
 
-- Everything you log (schedule, workouts, meals, water, fasts, lab results, body scans, notes and settings) is stored only on your iPhone and Apple Watch. The iPhone holds all of it. The Watch keeps what the Watch app needs, such as your profile, schedule, streaks and recent days.
+- Your personal logs (schedule, workouts, meals, water, fasts, lab results, body scans, notes and settings) are stored only on your iPhone and Apple Watch by default. Optional sharing is explained below. The iPhone holds all of it. The Watch keeps what the Watch app needs, such as your profile, schedule, streaks and recent days.
 - Your iPhone and Apple Watch pass this data directly to each other over Apple's encrypted Watch connection. The app does not store your data on a server or in iCloud.
 - Deleting the app deletes the data you logged. To keep a copy, for example to move to a new iPhone, use the export described below.
 - If you back up your iPhone with iCloud Backup or to a computer, iOS includes the app's data in that backup, as it does for most apps. You control backups in iOS Settings.
@@ -23,7 +23,16 @@ With your permission, the app reads from Apple Health: workouts, heart rate, res
 
 It uses them to set daily targets, show trends, plan workouts and fill in your daily log. With your permission it writes to Apple Health: workouts and their energy, effort ratings, water, body weight, and the calories and macros of meals you log.
 
-Data from Apple Health is never used for advertising or sold, and never shared with anyone except as described under the AI coach below.
+Data from Apple Health is never used for advertising or sold, and never shared with anyone except as described under Training partners and the AI coach below.
+
+## Training partners (optional)
+
+You can pair with one other person. Exchange public invitations and compare the same verification code on both iPhones before confirming. Scanning an invitation processes the camera image on your phone. Partner sharing starts only after you confirm.
+
+- Your partner receives your nickname, weekly training target, days trained, workout counts, whether a week is protected, and any posts, challenges, responses and workout invitations you send. Totals start on the pairing day and can include workouts imported from Apple Health. You can also share daily completion percentages, status, weekly training minutes, training weekdays and achievement counts. Each is optional. Records such as weight, biomarker readings, meals, personal notes, heart rate and individual Health samples are outside the partner update. Only type information you want your partner to keep.
+- Nearby sync uses your local network while both apps are open. A pair-specific service identifier is visible on the network. The app encrypts partner updates for the other phone. You can also send an encrypted update using a sharing app of your choice. That app handles delivery under its own policy. An illustrated weekly recap is an ordinary image. Check the preview before sharing it.
+- Both people keep a local copy of shared history. The partner file and pairing keys are separate from the health export and excluded from iCloud Backup. Optional widgets and Watch cards can show the latest nickname, score, level, update time and high fives. Your Watch can send high fives through your iPhone. Optional notifications arrive when updates are received.
+- Use Training partners > Sharing to pause, change permissions, or disconnect and erase your local partnership. Pausing stops updates. Restoring a health export pauses an active partnership. Resetting the app also removes the partnership on this phone. Neither phone can take back copies already shared with the other person or third-party apps.
 
 ## The AI coach (optional)
 
@@ -48,12 +57,12 @@ When you scan a food barcode, the app sends only the barcode number to Open Food
 
 - No tracking and no advertising.
 - No analytics, no crash-reporting services and no third-party SDKs.
-- No selling or sharing of your data with data brokers or anyone else.
+- No selling or sharing with data brokers.
 - Notifications are scheduled on your device. No push server is involved.
 
 ## Export your data
 
-Settings > Data and about > Prepare export creates a JSON file of everything the app stores. You can share it to Files or anywhere you choose, and restore it later with Restore from export.
+Settings > Data and about > Prepare export creates a JSON file of your personal tracking data. It excludes partner history and keys. You can share it to Files or anywhere you choose, and restore it later with Restore from export.
 
 ## Delete your data
 

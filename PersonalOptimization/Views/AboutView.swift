@@ -77,9 +77,7 @@ struct AboutView: View {
                     .accessibilityIdentifier("about.privacyPolicy")
                 }
             } footer: {
-                // The AI coach (after consent) and barcode lookups are the
-                // only things that leave the iPhone and the watch.
-                Text("Data stays on your iPhone and Apple Watch, which sync directly with each other. Nothing leaves them unless you allow the AI coach to send data to Anthropic, or scan a barcode (only the number is looked up).")
+                Text("Your iPhone and Watch sync directly. You choose whether to share summaries with a training partner or data with the AI coach. Barcode lookups send only the number.")
             }
         }
         .navigationTitle("About")

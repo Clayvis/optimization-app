@@ -275,6 +275,24 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
 
     // MARK: - Direct sync
 
+    /// Independent of the app context so a cheer never overwrites a workout snapshot.
+    @discardableResult
+    func sendPartner(_ data: Data, key: String) -> Bool {
+        guard let transport, transport.isActivated, transport.hasCounterpart else { return false }
+        let payload: [String: Any] = [key: data]
+        if key == PartnerGlance.key {
+            transport.transferLatestUserInfo(payload, replacingKey: key)
+        } else {
+            transport.transferUserInfo(payload)
+        }
+        if transport.isReachable {
+            transport.sendMessage(payload, replyHandler: nil) { [logger] _ in
+                logger.info("Partner message queued for later delivery")
+            }
+        }
+        return true
+    }
+
     /// iPhone: publishes the latest snapshot for the Watch. A snapshot over
     /// the budget goes as a file instead, since the application context
     /// is meant for small payloads.
@@ -332,6 +350,9 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     /// Tells the sync coordinators the session is ready, so what they sent
     /// before activation (and was dropped) goes again.
     func noteSessionActivated() {
+        #if os(iOS)
+        Task { @MainActor in PartnerStore.shared.resendWatch() }
+        #endif
         syncContinuation?.yield(.sessionActivated)
     }
 
@@ -339,6 +360,22 @@ final class WatchConnectivityService: NSObject, @unchecked Sendable {
     /// the dictionary is not a sync payload.
     @discardableResult
     func receiveSync(_ dictionary: [String: Any]) -> Bool {
+        #if os(watchOS)
+        if let data = dictionary[PartnerGlance.key] as? Data, let next = PartnerGlance.decode(data) {
+            Task { @MainActor in
+                let previous = PartnerGlance.decode(UserDefaults.standard.data(forKey: PartnerGlance.key))
+                if next.stamp > (previous?.stamp ?? .distantPast) {
+                    UserDefaults.standard.set(data, forKey: PartnerGlance.key)
+                }
+            }
+            return true
+        }
+        #elseif os(iOS)
+        if let data = dictionary[PartnerGlance.fiveKey] as? Data {
+            Task { @MainActor in PartnerStore.shared.receiveFive(data) }
+            return true
+        }
+        #endif
         if let data = dictionary[SyncWire.envelopeKey] as? Data {
             syncContinuation?.yield(.envelope(data))
         } else if let data = dictionary[SyncWire.snapshotKey] as? Data {

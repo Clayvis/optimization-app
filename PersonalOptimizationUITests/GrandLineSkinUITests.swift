@@ -202,6 +202,67 @@ final class GrandLineSkinUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    func testPartnerInvitationNeedsConfirmation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        tapTab("Dojo", symbol: nil, in: app)
+        let door = app.buttons["partners.open"].firstMatch
+        XCTAssertTrue(reveal(door, in: app))
+        door.tap()
+        let name = app.textFields["partners.nickname"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        snapshot("partner-welcome", app)
+        name.tap()
+        name.typeText("Pine\n")
+        let create = app.buttons["partners.create"]
+        XCTAssertTrue(waitUntilHittable(create))
+        create.tap()
+        XCTAssertTrue(app.textFields["partners.invitation"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["partners.confirm"].exists)
+        XCTAssertFalse(app.buttons["partners.five"].exists)
+    }
+
+    func testPartnerDojo() { walkPartners(sea: false) }
+    func testPartnerShip() { walkPartners(sea: true) }
+
+    private func walkPartners(sea: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-mascot", "--ui-testing-partners"]
+        if sea { app.launchArguments.append("--ui-testing-grand-line") }
+        app.launch()
+        tapTab(sea ? "Ship" : "Dojo", symbol: sea ? "sailboat.fill" : nil, in: app)
+        let door = app.buttons["partners.open"].firstMatch
+        XCTAssertTrue(reveal(door, in: app))
+        door.tap()
+        XCTAssertTrue(app.navigationBars["Training partners"].waitForExistence(timeout: 12))
+        let expected = sea ? "Starlight galleon" : "Moonrise castle"
+        XCTAssertTrue(app.staticTexts[expected].waitForExistence(timeout: 8), screen(app))
+        snapshot(sea ? "partner-ship" : "partner-dojo", app)
+        let control = app.segmentedControls.firstMatch
+        XCTAssertTrue(control.buttons["Rivals"].waitForExistence(timeout: 5))
+        control.buttons["Rivals"].tap()
+        let recap = app.buttons["partners.currentRecap"]
+        XCTAssertTrue(recap.waitForExistence(timeout: 6))
+        recap.tap()
+        XCTAssertTrue(app.navigationBars["Sunday recap"].waitForExistence(timeout: 6))
+        snapshot("partner-recap", app)
+        app.navigationBars["Sunday recap"].buttons["Done"].tap()
+        XCTAssertTrue(control.buttons["Feed"].waitForExistence(timeout: 6))
+        control.buttons["Feed"].tap()
+        XCTAssertTrue(app.staticTexts["Training calendar"].waitForExistence(timeout: 6))
+        snapshot("partner-feed", app)
+        control.buttons["Awards"].tap()
+        XCTAssertTrue(app.switches["Matching outfits"].waitForExistence(timeout: 6))
+        snapshot("partner-awards", app)
+        app.buttons["partners.sharing"].tap()
+        XCTAssertTrue(app.navigationBars["Partner sharing"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.switches["partners.pause"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["partners.export"].exists)
+    }
+
     private func snapshot(_ name: String, _ app: XCUIApplication) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "grand-line-\(name)"

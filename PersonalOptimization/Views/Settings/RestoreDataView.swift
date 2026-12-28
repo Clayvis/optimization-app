@@ -117,6 +117,9 @@ struct RestoreDataView: View {
                 if summary.showsSetupAfterRestore {
                     Text("The file does not mark setup as done, so setup shows after the restore.")
                 }
+                if PartnerStore.shared.journal?.confirmed == true {
+                    Text("Partner sharing will pause. Your local partner history stays separate.")
+                }
                 Text("A backup of your current data is saved first in Files > On My iPhone > PersonalOptimization > Backups. Your API key and your Apple Health data are not touched.")
                     .foregroundStyle(.secondary)
             } header: {
@@ -192,6 +195,10 @@ struct RestoreDataView: View {
             return
         }
         do {
+            if PartnerStore.shared.journal?.confirmed == true {
+                PartnerStore.shared.change { $0.pause(true, day: PartnerCalendar.day()) }
+                guard PartnerStore.shared.journal?.paused == true else { throw PartnerError.paused }
+            }
             try JSONImportService.restore(data: file.data, modelContext: modelContext)
             // Same as Reset: reminders, Live Activities and widgets were built
             // from the replaced data. This touches no stored data. The app

@@ -27,6 +27,7 @@ enum DataResetService {
                                 backupDirectory: URL? = defaultBackupDirectory(),
                                 now: Date = Date()) throws -> Outcome {
         let backupURL = try writeBackup(modelContext: modelContext, to: backupDirectory, now: now)
+        if defaults === UserDefaults.standard { try PartnerStore.shared.erase() }
         let deleted = try eraseStore(modelContext: modelContext)
         clearSettings(in: defaults)
         if let sharedDefaults { clearSettings(in: sharedDefaults) }
