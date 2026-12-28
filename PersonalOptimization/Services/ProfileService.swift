@@ -45,7 +45,7 @@ struct QuickProfileDraft {
     var weeklyWorkouts = 3
     var dailyMinutes = 10
     var equipment = "bodyweight"
-    var mascotVariant = "ninja_male"
+    var mascotVariant = "kohaku"
 
     static let unspecifiedSex = "unspecified"
     static let sexOptions = ["female", "male", unspecifiedSex]
@@ -60,7 +60,7 @@ struct QuickProfileDraft {
     /// The session lengths setup offers.
     static let minuteOptions = [5, 10, 20]
     static let equipmentOptions = ["gym", "home_full", "home_minimal", "bodyweight", "outdoor"]
-    static let mascotOptions = ["ninja_male", "ninja_female"]
+    static let mascotOptions = ["kohaku", "ninja_male", "ninja_female"]
     /// Accepted body ranges (inches, pounds). Wide on purpose: the check
     /// only catches typos such as centimetres typed into the feet field.
     static let heightRangeInches: ClosedRange<Double> = 24...108
@@ -190,7 +190,7 @@ extension ProfileService {
             profile.primaryGoal = goal
             profile.weeklyTrainingTargetSessions = draft.weeklyWorkouts
             profile.equipmentAccess = draft.equipment
-            profile.mascotVariant = draft.mascotVariant
+            profile.dojoCompanion = draft.mascotVariant
             profile.mascotEnabled = true
             profile.timezone = TimeZone.current.identifier
             profile.setMetadata("quickProfile.completed", value: true)
@@ -247,7 +247,7 @@ extension ProfileService {
                 profile.setMetadata(WorkoutPlanningContext.timeBudgetKey, value: draft.dailyMinutes)
             }
             if draft.equipment != baseline.equipment { profile.equipmentAccess = draft.equipment }
-            if draft.mascotVariant != baseline.mascotVariant { profile.mascotVariant = draft.mascotVariant }
+            if draft.mascotVariant != baseline.mascotVariant { profile.dojoCompanion = draft.mascotVariant }
             if draft.usesMetric != baseline.usesMetric { profile.usesMetric = draft.usesMetric }
             try modelContext.save()
         }
@@ -292,7 +292,7 @@ extension QuickProfileDraft {
         weeklyWorkouts = WeeklyWorkoutGoal.current(profile: profile)
         dailyMinutes = WorkoutPlanningContext.timeBudgetMinutes(profile: profile, defaults: defaults)
         equipment = profile.equipmentAccess
-        mascotVariant = profile.mascotVariant
+        mascotVariant = profile.dojoCompanion
     }
 
     /// The session lengths to offer on a second run: setup's own plus the

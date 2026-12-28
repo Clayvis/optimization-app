@@ -132,7 +132,7 @@ struct GrandLineSettingsSection: View {
 
     /// What the import did, with the names of files that need attention.
     static func message(for summary: GrandLineImporter.Summary) -> String {
-        var lines = [String(localized: "Imported \(summary.sprites) sprite frames and \(summary.media) pictures or clips.")]
+        var lines = [String(localized: "Imported \(summary.sprites) sprite frames and \(summary.media) media files.")]
         if !summary.unrecognized.isEmpty {
             lines.append(String(localized: "\(summary.unrecognized.count) PNG files fit no slot name and were left out: \(shortList(summary.unrecognized))."))
         }
@@ -185,6 +185,13 @@ struct GrandLineAssetChecklistView: View {
             Section {
                 ForEach(GrandLineMedia.allCases, id: \.self) { media in
                     HStack {
+                        if media.kind == .picture, let picture = assets.image(media) {
+                            Image(uiImage: picture)
+                                .resizable().interpolation(.none).scaledToFill()
+                                .frame(width: 54, height: 34)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .accessibilityHidden(true)
+                        }
                         Text(media.title)
                         Spacer()
                         if let url = assets.mediaURL(media) {
@@ -194,6 +201,12 @@ struct GrandLineAssetChecklistView: View {
                         }
                     }
                     .font(.subheadline)
+                }
+                if assets.fileURL("visitors.json", in: GrandLineAssets.mediaFolder) != nil {
+                    let sheets = GrandLineProgress.islands.filter { island in
+                        assets.fileURL("visitor_\(island.daysNeeded).png", in: GrandLineAssets.mediaFolder) != nil
+                    }
+                    LabeledContent("Port guide", value: "\(sheets.count) visitor sheets")
                 }
             } header: {
                 Text("Media")

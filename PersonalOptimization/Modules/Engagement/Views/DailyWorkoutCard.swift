@@ -114,20 +114,43 @@ struct DailyWorkoutCard: View {
         let coach = DailyWorkoutCoach.make(progress: snapshot, resting: showRest,
                                            easing: recovery == .downgrade, calendar: calendar)
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            HStack(alignment: .top, spacing: Theme.Space.m) {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    SectionEyebrow(title: "YOUR DAILY WIN", tint: Theme.matcha)
-                    Text(coach.title)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if GrandLineSkin.isActive {
+                HStack(alignment: .top, spacing: Theme.Space.m) {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        SectionEyebrow(title: "YOUR DAILY WIN", tint: Theme.matcha)
+                        Text(coach.title)
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if profiles.first?.mascotEnabled == true && !dynamicTypeSize.isAccessibilitySize {
+                        DeckSprite(slot: .crew(showRest ? .doctor : .swordsman), size: 72)
+                    }
                 }
-                Spacer(minLength: 0)
-                if profiles.first?.mascotEnabled == true && !dynamicTypeSize.isAccessibilitySize {
-                    AnimatedMascotView(state: showRest ? .recovering : CharacterStateService.shared.currentState,
-                                       variant: profiles.first?.mascotVariant ?? "ninja_male", size: 64)
-                        .accessibilityHidden(true)
+            } else {
+                DojoBanner {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("YOUR DAILY WIN")
+                            .font(.caption.bold()).tracking(1.4)
+                            .foregroundStyle(Color(red: 1, green: 0.83, blue: 0.51))
+                        Text(coach.title)
+                            .font(.system(.title2, design: .serif, weight: .bold))
+                        Text("Level \(snapshot.level) · \(snapshot.xpToNextLevel) XP to go")
+                            .font(.caption.weight(.medium))
+                    }
+                } art: {
+                    if let profile = profiles.first, profile.mascotEnabled {
+                        AnimatedMascotView(state: showRest ? .recovering : snapshot.trainedToday ? .celebrating
+                                            : CharacterStateService.shared.currentState,
+                                           variant: profile.dojoCompanion, size: 98)
+                    } else {
+                        DojoItem.summit.icon(68)
+                    }
                 }
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.card, topTrailingRadius: Theme.Radius.card))
+                .padding(.horizontal, -Theme.Space.l)
+                .padding(.top, -Theme.Space.l)
             }
             Text(coach.message)
                 .font(.subheadline)
@@ -288,7 +311,7 @@ struct DailyWorkoutCard: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Theme.kurenai)
+                    .tint(Theme.actionFill)
                     .accessibilityIdentifier("today.startPlan")
                 }
             }
@@ -389,7 +412,7 @@ struct DailyWorkoutCard: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.matcha)
+                .tint(Theme.skin(Theme.actionFill, Theme.matcha))
                 .accessibilityIdentifier("today.startWorkout")
             } else {
                 NavigationLink("Choose a workout") { TrainingHubView(embedded: true) }
@@ -403,7 +426,7 @@ struct DailyWorkoutCard: View {
 
     private func rings(_ snapshot: DailyWorkoutProgress) -> some View {
         ZStack {
-            ring(progress: snapshot.movementProgress, tint: Theme.kurenai, inset: 0)
+            ring(progress: snapshot.movementProgress, tint: Theme.movement, inset: 0)
             ring(progress: snapshot.trainedToday ? 1 : 0, tint: Theme.matcha, inset: 14)
             ring(progress: snapshot.weeklyProgress, tint: Theme.ai, inset: 28)
             VStack(spacing: 0) {
@@ -428,7 +451,7 @@ struct DailyWorkoutCard: View {
 
     private func ringLegend(_ snapshot: DailyWorkoutProgress) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            legend("Exercise", value: "\(snapshot.movementMinutes)/\(snapshot.goalMinutes) min", tint: Theme.kurenai)
+            legend("Exercise", value: "\(snapshot.movementMinutes)/\(snapshot.goalMinutes) min", tint: Theme.movement)
             if let kcal = todayLog?.activeEnergyBurnedKcal {
                 legend("Move", value: "\(Int(kcal.rounded())) kcal", tint: Theme.kin)
             } else {

@@ -190,6 +190,8 @@ targets:
           - "FoodDatabase/**"
       - path: PersonalOptimization/Modules/Character/CharacterStateService.swift
         name: SharedCharacter
+      - path: PersonalOptimization/Modules/Character/Kohaku.swift
+      - path: PersonalOptimization/MascotAssets.xcassets
       # One Piece skin flag and wording; the Watch mirrors the iPhone's skin.
       - path: PersonalOptimization/Modules/GrandLine/Shared
         name: SharedGrandLine
@@ -232,9 +234,6 @@ targets:
       - path: PersonalOptimizationWatch/Assets.xcassets
         optional: true
       - path: PersonalOptimizationWatch/PrivacyInfo.xcprivacy
-      - path: PersonalOptimization/MascotAssets.xcassets
-        name: SharedMascotAssets
-        optional: true
       - path: PersonalOptimization/Resources
         name: SharedResources
     info:
@@ -291,12 +290,11 @@ targets:
       # optional PNG catalog. Dependency-free by design (no models, no Theme).
       - path: PersonalOptimization/Modules/Character/MascotIllustration.swift
         name: SharedCharacter
+      - path: PersonalOptimization/Modules/Character/Kohaku.swift
+      - path: PersonalOptimization/MascotAssets.xcassets
       # BuildConfig.appGroupID for the Home Screen widget's App Group.
       - path: PersonalOptimization/Services/BuildConfig.swift
     resources:
-      - path: PersonalOptimization/MascotAssets.xcassets
-        name: SharedMascotAssets
-        optional: true
       - path: PersonalOptimizationLiveActivity/PrivacyInfo.xcprivacy
     info:
       path: PersonalOptimizationLiveActivity/Info.plist
@@ -345,6 +343,8 @@ targets:
           - "Views/**"
       - path: PersonalOptimization/Modules/Character/CharacterStateService.swift
         name: SharedCharacter
+      - path: PersonalOptimization/Modules/Character/Kohaku.swift
+      - path: PersonalOptimization/MascotAssets.xcassets
       - path: PersonalOptimization/Modules/Engagement/AdaptiveNotificationTiming.swift
         name: SharedEngagement
       - path: PersonalOptimization/Modules/Engagement/ProtocolGoalSnapshot.swift
@@ -364,9 +364,6 @@ targets:
       - path: PersonalOptimization/Services/DailyLogStore.swift
       - path: PersonalOptimization/Services/SyncHooks.swift
     resources:
-      - path: PersonalOptimization/MascotAssets.xcassets
-        name: SharedMascotAssets
-        optional: true
       - path: PersonalOptimization/Resources
         name: SharedResources
       - path: PersonalOptimizationWatchComplications/PrivacyInfo.xcprivacy

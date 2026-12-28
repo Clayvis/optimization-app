@@ -213,6 +213,44 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         XCTAssertTrue(rest.waitForExistence(timeout: 10), "Train today turns the rest day back into a training day")
     }
 
+    func testDojoCompanionAcrossStandardTabs() {
+        continueAfterFailure = false
+        let app = launchApp(mascot: true)
+        XCTAssertTrue(waitForTab("Today", in: app, timeout: 20))
+        XCTAssertTrue(app.staticTexts["today.dailyCoach"].waitForExistence(timeout: 15))
+        capture("dojo-01-today", app: app)
+        for (tab, title, shot) in [("Fast", "Fasting", "02"), ("Water", "Hydration", "03"),
+                                   ("Train", "Training", "04"), ("Dojo", "The Dojo", "05")] {
+            tapTab(tab, in: app)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+            capture("dojo-\(shot)-\(tab)", app: app)
+        }
+        let companion = app.buttons["mascot.companion"]
+        XCTAssertTrue(waitUntilHittable(companion))
+        companion.tap()
+        let gallery = app.buttons["mascot.reactionsGallery"]
+        XCTAssertTrue(waitUntilHittable(gallery))
+        gallery.tap()
+        XCTAssertTrue(app.buttons["mascot.preview.training"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Kohaku"].waitForExistence(timeout: 5))
+        capture("dojo-06-gallery", app: app)
+        let trophy = app.buttons["mascot.preview.achievement"]
+        for _ in 0..<3 where !canTap(trophy, in: app) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(trophy))
+        trophy.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: trophy)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        goBack(in: app)
+        XCTAssertTrue(app.buttons["dojo.goals"].waitForExistence(timeout: 5))
+        let awards = app.buttons["dojo.tile.achievements"]
+        for _ in 0..<5 where !canTap(awards, in: app) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(awards))
+        capture("dojo-07-tiles", app: app)
+        awards.tap()
+        XCTAssertTrue(app.buttons["achievements.edit"].waitForExistence(timeout: 10))
+        capture("dojo-08-goals", app: app)
+    }
+
     func testMascotPreviewsDoNotChangeLiveStateOrEarnWorkoutCredit() {
         continueAfterFailure = false
         let app = launchApp(mascot: true)
@@ -294,6 +332,7 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         capture("Quick profile, goals", app: app)
         let female = app.buttons["onboarding.ninja_female"]
         for _ in 0..<3 where !canTap(female, in: app) { app.swipeUp() }
+        XCTAssertTrue(app.buttons["onboarding.kohaku"].isSelected)
         female.tap()
         next.tap()
         // Your day step: wake time, bedtime and reminders. Someone who fasts

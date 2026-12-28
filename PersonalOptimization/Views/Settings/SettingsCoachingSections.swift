@@ -37,7 +37,7 @@ extension SettingsView {
                 HStack {
                     Label("Variant", systemImage: "person.2.fill")
                     Spacer()
-                    Text(MascotVariant(rawValue: profile.mascotVariant)?.displayName ?? "Ninja (male)")
+                    Text(MascotVariant(rawValue: profile.dojoCompanion)?.displayName ?? "Ninja (male)")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -223,7 +223,7 @@ extension SettingsView {
     private func feedbackMailtoURL(profile: UserProfile?) -> URL? {
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let variant = profile?.mascotVariant ?? "ninja_male"
+        let variant = profile?.dojoCompanion ?? "kohaku"
         let dateFmt = DateFormatter()
         dateFmt.dateFormat = "yyyy-MM-dd"
         let today = dateFmt.string(from: Date())

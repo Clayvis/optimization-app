@@ -5,7 +5,10 @@ import UserNotifications
 // MARK: - Service tests with fake center
 
 final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Sendable {
-    var addedRequests: [UNNotificationRequest] = []
+    // Overlapping workout reminder tasks can add and cancel requests concurrently.
+    private let requestLock = NSLock()
+    private var requests: [UNNotificationRequest] = []
+    var addedRequests: [UNNotificationRequest] { requestLock.withLock { requests } }
     var registeredCategories: Set<UNNotificationCategory> = []
     var authorizationRequestCount = 0
     var grantAuthorization = true
@@ -16,7 +19,7 @@ final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Senda
     }
 
     func add(_ request: sending UNNotificationRequest) async throws {
-        addedRequests.append(request)
+        requestLock.withLock { requests.append(request) }
     }
 
     func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
@@ -24,7 +27,7 @@ final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Senda
     }
 
     func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
-        addedRequests.removeAll { identifiers.contains($0.identifier) }
+        requestLock.withLock { requests.removeAll { identifiers.contains($0.identifier) } }
     }
 
     func pendingNotificationRequests() async -> [UNNotificationRequest] {

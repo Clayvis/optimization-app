@@ -186,6 +186,8 @@ private struct InProgressBanner: View {
 /// the dots just show which days actually had work. Below them, the training
 /// load of the last 7 days against the user's usual, in plain words.
 private struct WeekAtAGlanceCard: View {
+    @Query private var profiles: [UserProfile]
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.modelContext) private var modelContext
     @Query private var lifts: [LiftSession]
     @Query private var bball: [BasketballSession]
@@ -282,6 +284,16 @@ private struct WeekAtAGlanceCard: View {
                     .font(.title3)
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
+                if !GrandLineSkin.isActive && !typeSize.isAccessibilitySize {
+                    if let profile = profiles.first, profile.mascotEnabled {
+                        MascotView(state: sessionCount > 0 ? .proud : .training, variant: profile.dojoCompanion)
+                            .frame(width: 84, height: 62)
+                            .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+                            .accessibilityHidden(true)
+                    } else {
+                        DojoItem.uniform.icon(60)
+                    }
+                }
             }
 
             WeekDayDots(trainedDays: trainedDays, weekStart: week.start, calendar: cal)

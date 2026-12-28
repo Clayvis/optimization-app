@@ -68,6 +68,23 @@ final class GrandLineSkinUITests: XCTestCase {
         snapshot("05b-water-from-grand-line", app)
         goBack(to: app.navigationBars["Grand Line"], in: app)
 
+        // Browsing ahead changes only the port guide. The ship stays put.
+        let next = app.buttons["grandLine.port.3"]
+        XCTAssertTrue(reveal(next, in: app), "Shells Town is available to preview")
+        snapshot("05c-port-guide", app)
+        next.tap()
+        let guide = app.descendants(matching: .any)["grandLine.portGuide"]
+        let showingNext = NSPredicate(format: "label CONTAINS %@", "Shells Town")
+        let preview = XCTNSPredicateExpectation(predicate: showingNext, object: guide)
+        XCTAssertEqual(XCTWaiter.wait(for: [preview], timeout: 5), .completed)
+        snapshot("05d-next-port", app)
+        let center = app.buttons["grandLine.voyage.center"]
+        XCTAssertTrue(reveal(center, in: app))
+        center.tap()
+        let home = NSPredicate(format: "label CONTAINS %@", "Dawn Island")
+        let backAtShip = XCTNSPredicateExpectation(predicate: home, object: guide)
+        XCTAssertEqual(XCTWaiter.wait(for: [backAtShip], timeout: 5), .completed)
+
         let crew = app.descendants(matching: .any)["grandLine.crew.swordsman"]
         for _ in 0..<6 where !crew.exists || !crew.isHittableOnScreen(in: app) { app.swipeUp() }
         XCTAssertTrue(crew.exists, "The crew shows")
@@ -115,6 +132,76 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Voyage")).firstMatch.exists)
         snapshot("08-skin-off", app)
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func test_bountiesShowGoalsAndLetYouPinAndEdit() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-grand-line", "--ui-testing-mascot", "--ui-testing-goals"]
+        app.launch()
+        XCTAssertTrue(waitForTab("Ship", symbol: "sailboat.fill", in: app, timeout: 20))
+        tapTab("Ship", symbol: "sailboat.fill", in: app)
+        let link = app.buttons["ship.bounties"]
+        XCTAssertTrue(waitUntilHittable(link))
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Bounties"].waitForExistence(timeout: 10))
+        let edit = app.buttons["achievements.edit"]
+        XCTAssertTrue(waitUntilHittable(edit))
+        snapshot("09-goals", app)
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Weekly goals"].waitForExistence(timeout: 8))
+        let meals = app.switches["achievements.toggle.nutrition"]
+        XCTAssertTrue(waitUntilHittable(meals))
+        meals.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: meals)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        snapshot("10-week", app)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["achievements.week.nutrition"].waitForExistence(timeout: 8))
+
+        let tabs = app.segmentedControls["achievements.tabs"]
+        let all = tabs.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All'")).firstMatch
+        XCTAssertTrue(waitUntilHittable(all))
+        all.tap()
+        let search = app.textFields["achievements.search"]
+        XCTAssertTrue(waitUntilHittable(search))
+        search.tap()
+        search.typeText("Iron Grip")
+        let pin = app.buttons["achievements.pin.lifts_35"]
+        XCTAssertTrue(waitUntilHittable(pin))
+        pin.tap()
+        tabs.buttons["Goals"].tap()
+        XCTAssertTrue(pin.waitForExistence(timeout: 8))
+        XCTAssertTrue(pin.label.contains("Unpin"))
+        snapshot("11-pinned", app)
+        tabs.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earned'")).firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(search))
+        XCTAssertTrue(app.descendants(matching: .any)["achievements.new"].waitForExistence(timeout: 5))
+        snapshot("12-earned", app)
+        search.tap()
+        search.typeText("Body and Mind")
+        let earned = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Body and Mind' AND label CONTAINS 'workout'")).firstMatch
+        XCTAssertTrue(earned.waitForExistence(timeout: 8))
+    }
+
+    func test_standardGoalsOpenWaterAndReturnToAchievements() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-goals"]
+        app.launch()
+        tapTab("Dojo", symbol: nil, in: app)
+        let tile = app.buttons["dojo.tile.achievements"]
+        XCTAssertTrue(reveal(tile, in: app))
+        tile.tap()
+        let board = app.navigationBars["Achievements"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        let water = app.buttons["achievements.week.water"]
+        XCTAssertTrue(waitUntilHittable(water))
+        snapshot("13-standard-goals", app)
+        water.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hydration.dayType"].waitForExistence(timeout: 12))
+        goBack(to: board, in: app)
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
     }
 
     // MARK: - Helpers

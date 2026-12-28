@@ -58,7 +58,7 @@ struct MascotTimelineProvider: TimelineProvider {
         // Variant-aware: read the user's chosen mascot variant so the
         // complication renders the female ninja for the wife test profile
         // without code changes per variant.
-        let variant = inputs.profile?.mascotVariant ?? "ninja_male"
+        let variant = inputs.profile?.dojoCompanion ?? "kohaku"
         // Same rules as the phone's master metric and the watch home ring.
         let snap = ProtocolGoalSnapshot.make(modelContext: container.mainContext, asOf: date)
         return MascotEntry(date: date,
@@ -106,20 +106,14 @@ struct MascotComplicationView: View {
                 AccessoryWidgetBackground()
                 Gauge(value: progress) { EmptyView() }
                     .gaugeStyle(.accessoryCircularCapacity)
-                Image(entry.assetName)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
+                WatchCompanion(asset: entry.assetName, state: entry.stateRaw)
                     .frame(width: 30, height: 30)
                     .clipShape(Circle())
             }
         case .accessoryRectangular:
             // Smart Stack card: mascot beside today's goals.
             HStack(spacing: 8) {
-                Image(entry.assetName)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
+                WatchCompanion(asset: entry.assetName, state: entry.stateRaw)
                     .frame(width: 44, height: 44)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {

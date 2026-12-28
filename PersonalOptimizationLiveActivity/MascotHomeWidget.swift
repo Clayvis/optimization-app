@@ -107,7 +107,7 @@ private struct MascotHomeProvider: TimelineProvider {
         // The same character ("NinjaMale_Proud" becomes "NinjaMale_Neutral").
         let character = assetName.split(separator: "_").first.map(String.init) ?? "NinjaMale"
         return MascotHomeEntry(
-            date: date, state: "neutral", assetName: "\(character)_Neutral",
+            date: date, state: "neutral", assetName: character == KohakuPose.asset ? character : "\(character)_Neutral",
             reason: "Open Optimization to update", completedGoals: 0, totalGoals: 0, streak: 0,
             needsUpdate: true
         )
@@ -175,6 +175,8 @@ private struct WidgetMascot: View {
                 .resizable()
                 .interpolation(.none)
                 .scaledToFit()
+        } else if assetName == KohakuPose.asset {
+            KohakuSprite(pose: KohakuPose(rawValue: state) ?? .neutral)
         } else if UIImage(named: assetName) != nil {
             Image(assetName)
                 .resizable()

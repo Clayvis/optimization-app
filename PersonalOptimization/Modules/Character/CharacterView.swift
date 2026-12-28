@@ -21,9 +21,24 @@ struct CharacterView: View {
             Button {
                 interactionCount += 1
             } label: {
-                AnimatedMascotView(state: service.currentState,
-                                   variant: profiles.first?.mascotVariant ?? "ninja_male",
-                                   size: size, interactionCount: interactionCount)
+                if GrandLineSkin.isActive {
+                    HStack(alignment: .bottom, spacing: -6) {
+                        DeckSprite(slot: .crew(.swordsman), size: size * 0.76)
+                        companion
+                        DeckSprite(slot: .crew(.navigator), size: size * 0.76)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 16)
+                    .padding(.bottom, 10)
+                    .background { PortBackdrop(scenery: .sunset) }
+                    .contentShape(Rectangle())
+                } else {
+                    companion
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .background { DojoLandscape() }
+                        .contentShape(Rectangle())
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(GrandLineCaptain.displayName(for: service.currentState))
@@ -32,17 +47,33 @@ struct CharacterView: View {
             .accessibilityIdentifier("mascot.companion")
 
             if showsReason {
-                Text(GrandLineCaptain.displayName(for: service.currentState))
-                    .font(.subheadline.weight(.semibold))
+                Text(heading)
+                    .font(GrandLineSkin.isActive ? .subheadline.weight(.semibold) : .system(.title3, design: .serif, weight: .bold))
                     .accessibilityIdentifier("mascot.state")
                 Text(displayReason)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
                     .accessibilityHidden(true)
             }
         }
         .appHaptic(.impact(weight: .light), trigger: interactionCount)
+    }
+
+    private var heading: String {
+        if GrandLineSkin.isActive { return GrandLineCaptain.displayName(for: service.currentState) }
+        return service.currentState == .neutral ? companionName : "\(companionName) · \(service.currentState.displayName)"
+    }
+
+    private var companionName: String {
+        MascotVariant(rawValue: profiles.first?.dojoCompanion ?? "kohaku")?.displayName ?? "Companion"
+    }
+
+    private var companion: some View {
+        AnimatedMascotView(state: service.currentState,
+                           variant: profiles.first?.dojoCompanion ?? "kohaku",
+                           size: size, interactionCount: interactionCount)
     }
 
     private var displayReason: String {

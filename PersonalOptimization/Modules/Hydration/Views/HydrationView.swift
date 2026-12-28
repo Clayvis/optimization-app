@@ -268,16 +268,31 @@ private struct HydrationDayView: View {
                 }
                 .accessibilityIdentifier("grandLine.water")
             } else {
-                Text("Pace")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    if let profile = profiles.first, profile.mascotEnabled {
+                        MascotView(state: intake >= target.lowerBound ? .proud : delta < 0 ? .thirsty : .neutral,
+                                   variant: profile.dojoCompanion)
+                            .frame(width: 60, height: 60).accessibilityHidden(true)
+                    } else {
+                        DojoItem.water.icon(48)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        SectionEyebrow(title: "Water pace", tint: Theme.ai)
+                        if intake >= target.lowerBound {
+                            Text("Daily goal reached").font(.headline)
+                        } else {
+                            Text("\(WaterUnits.text(target.lowerBound - intake, metric: metric)) to goal")
+                                .font(.headline).monospacedDigit()
+                        }
+                    }
+                }
             }
 
             HStack {
                 Text(delta >= 0 ? "Ahead by \(WaterUnits.text(abs(delta), metric: metric))"
                                 : "Behind by \(WaterUnits.text(abs(delta), metric: metric))")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(delta >= 0 ? .green : .orange)
+                    .foregroundStyle(Theme.skin(delta >= 0 ? Theme.matcha : Theme.kin, delta >= 0 ? .green : .orange))
                 Spacer()
                 Text("By now: \(WaterUnits.text(idealAtNow, metric: metric))")
                     .font(.caption)
@@ -296,7 +311,7 @@ private struct HydrationDayView: View {
                     x: .value("Now", min(max(currentJSTHour(now), 6), 22)),
                     y: .value("Intake", min(max(intake, 0), yMax))
                 )
-                .foregroundStyle(delta >= 0 ? .green : .orange)
+                .foregroundStyle(Theme.skin(delta >= 0 ? Theme.matcha : Theme.kin, delta >= 0 ? .green : .orange))
                 .symbolSize(120)
             }
             .adaptiveChartHeight(120, aspectRatio: 3)

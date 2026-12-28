@@ -250,12 +250,12 @@ struct OnboardingView: View {
                 }
             }
             Section("Your companion") {
-                HStack {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 82))], spacing: 14) {
                     ForEach(MascotVariant.allCases) { variant in
                         Button { draft.mascotVariant = variant.rawValue } label: {
                             VStack(spacing: 6) {
                                 MascotView(state: .neutral, variant: variant.rawValue)
-                                    .frame(width: 90, height: 90)
+                                    .frame(width: 72, height: 72)
                                 Text(variant.displayName).font(.caption)
                                 Image(systemName: draft.mascotVariant == variant.rawValue
                                       ? "checkmark.circle.fill" : "circle")

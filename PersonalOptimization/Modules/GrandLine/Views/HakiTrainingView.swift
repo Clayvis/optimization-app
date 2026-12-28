@@ -16,17 +16,23 @@ struct HakiTrainingView: View {
 /// One Haki: sprite, name, level and a bar to the next level.
 struct HakiRow: View {
     let level: HakiLevel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: Theme.Space.m) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return HStack(spacing: Theme.Space.m) {
             SpriteAnimationView(slot: level.kind.slot)
-                .frame(width: 44, height: 44)
+                .frame(width: 52, height: 52)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                layout {
                     Text(level.kind.title)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 2) }
                     Text("Lv \(level.level) · \(level.tier)")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(tint)

@@ -46,6 +46,10 @@ enum GrandLineImporter {
         let ext = file.pathExtension.lowercased()
         let base = file.deletingPathExtension().lastPathComponent.lowercased()
         let inMediaFolder = file.pathComponents.dropLast().contains { $0.lowercased() == "media" }
+        // A port guide can describe one still region per local sprite sheet.
+        if inMediaFolder && file.lastPathComponent.lowercased() == "visitors.json" {
+            return GrandLineAssets.mediaFolder
+        }
         let isMediaName = GrandLineMedia.allCases.contains { $0.rawValue == base }
         if mediaExtensions.contains(ext), inMediaFolder || isMediaName {
             return GrandLineAssets.mediaFolder

@@ -1,17 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Ninja / samurai modern design system.
-///
-/// Aesthetic: sumi-e ink grounds, `kurenai` crimson as the blade accent, `kin`
-/// gold reserved for earned moments (streaks, achievement), `ai` indigo for
-/// water, `matcha` jade for "done / active". Adaptive by design: a lacquer-dark
-/// palette in Dark Mode, warm washi-paper in Light Mode, so the app keeps a
-/// cohesive identity without fighting the system appearance.
-///
-/// Tokens live here. Reusable surfaces (cards, rings, headers) live in
-/// `DojoComponents.swift`. No image assets: every motif is drawn in SwiftUI, in
-/// keeping with the zero-dependency / minimal-asset constraint.
+/// Mountain dojo. Warm paper and pine ink by day, deep green lacquer
+/// at night. Jade marks actions, bronze highlights earned progress.
 enum Theme {
 
     // MARK: - Palette (adaptive)
@@ -22,13 +13,13 @@ enum Theme {
     // Read at render time, so the whole app restyles when RootView rebuilds.
 
     /// Deepest ground, behind everything (lacquer black / warm paper).
-    static var inkVoid: Color { skin(dyn(light: hex(0xF3EFE7), dark: hex(0x0A0B0D)), SeaPalette.inkVoid) }
+    static var inkVoid: Color { skin(dyn(light: hex(0xF3F4E9), dark: hex(0x0D1C22)), SeaPalette.inkVoid) }
     /// Primary screen background.
-    static var inkBase: Color { skin(dyn(light: hex(0xEDE7DB), dark: hex(0x111317)), SeaPalette.inkBase) }
+    static var inkBase: Color { skin(dyn(light: hex(0xDFE9DE), dark: hex(0x0C171C)), SeaPalette.inkBase) }
     /// Raised card surface.
-    static var inkRaised: Color { skin(dyn(light: hex(0xFBF8F1), dark: hex(0x1A1D23)), SeaPalette.inkRaised) }
+    static var inkRaised: Color { skin(dyn(light: hex(0xFFFDF6), dark: hex(0x182C32)), SeaPalette.inkRaised) }
     /// A second elevation for nested fills (progress tracks, chips).
-    static var inkSunken: Color { skin(dyn(light: hex(0xE4DCCB), dark: hex(0x24282F)), SeaPalette.inkSunken) }
+    static var inkSunken: Color { skin(dyn(light: hex(0xE2E8DC), dark: hex(0x294249)), SeaPalette.inkSunken) }
 
     /// Hairline stroke (a fine inlay edge on cards and dividers).
     static var hairline: Color {
@@ -36,28 +27,31 @@ enum Theme {
     }
 
     /// Primary text (sumi ink / washi paper).
-    static var textPrimary: Color { skin(dyn(light: hex(0x16130E), dark: hex(0xECEAE3)), SeaPalette.textPrimary) }
+    static var textPrimary: Color { skin(dyn(light: hex(0x152F2A), dark: hex(0xFFF9EA)), SeaPalette.textPrimary) }
     /// Secondary text (faded ink / mist).
     static var textSecondary: Color {
-        skin(dyn(light: hex(0x5A554C), dark: hex(0x9AA0AB)), SeaPalette.textSecondary)
+        skin(dyn(light: hex(0x475E55), dark: hex(0xB3C9C5)), SeaPalette.textSecondary)
     }
     /// Tertiary / disabled.
-    static var textTertiary: Color { skin(dyn(light: hex(0x8A857A), dark: hex(0x646B76)), SeaPalette.textTertiary) }
+    static var textTertiary: Color { skin(dyn(light: hex(0x66766D), dark: hex(0x8DA6A4)), SeaPalette.textTertiary) }
 
-    // MARK: - Pigments (brand accents, stable across appearance)
+    // MARK: - Pigments (brand accents, adaptive)
 
-    /// Kurenai — deep crimson. The blade. Primary accent + brand tint.
-    static var kurenai: Color { skin(hex(0xE6394A), SeaPalette.captainRed) }
-    static var kurenaiDeep: Color { skin(hex(0x9E1B28), SeaPalette.captainRedDeep) }
+    /// Primary accent and action tint. Keep the historical token for callers.
+    static var kurenai: Color { skin(dyn(light: hex(0x096757), dark: hex(0x56D3AF)), SeaPalette.captainRed) }
+    /// White labels on solid controls need a deeper jade than links at night.
+    static var actionFill: Color { skin(hex(0x096757), SeaPalette.captainRed) }
+    static var movement: Color { skin(dyn(light: hex(0xBC4D27), dark: hex(0xFF9864)), SeaPalette.captainRed) }
+    static var kurenaiDeep: Color { skin(hex(0x05433D), SeaPalette.captainRedDeep) }
     /// Kin — gold leaf. Reserved for streaks, achievement, "earned" moments.
-    static var kin: Color { skin(hex(0xD7A23B), SeaPalette.treasureGold) }
-    static var kinDeep: Color { skin(hex(0x9A6E1E), SeaPalette.treasureGoldDeep) }
+    static var kin: Color { skin(dyn(light: hex(0x94520C), dark: hex(0xFFC465)), SeaPalette.treasureGold) }
+    static var kinDeep: Color { skin(dyn(light: hex(0x754513), dark: hex(0xDA9438)), SeaPalette.treasureGoldDeep) }
     /// Ai — Japanese indigo. Water / hydration.
-    static var ai: Color { skin(hex(0x3E78C9), SeaPalette.openWater) }
+    static var ai: Color { skin(dyn(light: hex(0x1D648B), dark: hex(0x77C8F9)), SeaPalette.openWater) }
     /// Matcha — jade. Active / complete / go.
-    static var matcha: Color { skin(hex(0x4Fae7c), SeaPalette.jungle) }
+    static var matcha: Color { skin(dyn(light: hex(0x287249), dark: hex(0x93D9A1)), SeaPalette.jungle) }
     /// Murasaki — muted violet. Learning / focus.
-    static var murasaki: Color { skin(hex(0x8A6FC4), SeaPalette.devilFruit) }
+    static var murasaki: Color { skin(dyn(light: hex(0x775094), dark: hex(0xC6AAED)), SeaPalette.devilFruit) }
 
     /// `standard` normally, `grandLine` while the Grand Line skin is on.
     static func skin(_ standard: Color, _ grandLine: Color) -> Color {
@@ -66,9 +60,9 @@ enum Theme {
 
     // MARK: - Gradients
 
-    /// Crimson blade gradient (primary buttons, key rings).
+    /// Blade gradient (primary buttons, key rings).
     static var bladeGradient: LinearGradient {
-        LinearGradient(colors: [kurenai, kurenaiDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [skin(hex(0x107A64), kurenai), kurenaiDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     /// Gold leaf gradient (streak flame, achievement crest).
     static var goldGradient: LinearGradient {

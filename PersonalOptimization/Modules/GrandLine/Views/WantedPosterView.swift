@@ -1,81 +1,116 @@
 import SwiftUI
 
-/// A wanted poster drawn in SwiftUI: the owner's photo (Media/poster_photo)
-/// or the captain sprite, their name and the bounty from `GrandLineProgress`.
+/// A printed broadside. Personal photos take precedence over the port portrait.
 struct WantedPosterView: View {
     let name: String
     let bounty: Int
     let rank: String
-    var compact: Bool = false
+    var scenery: GrandLineMedia = .harbor
     var captain: SpriteSlot = .captainIdle
     var assets: GrandLineAssets = .shared
 
+    private let ink = SeaPalette.posterInk
+
     var body: some View {
-        VStack(spacing: compact ? 4 : 8) {
+        VStack(spacing: 6) {
             Text("WANTED")
-                .font(.system(size: compact ? 22 : 40, weight: .black, design: .serif))
-                .tracking(compact ? 2 : 4)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            photo
+                .font(.system(size: 49, weight: .black, design: .serif))
+                .tracking(3)
+                .lineLimit(1).minimumScaleFactor(0.5)
+            portrait
                 .frame(maxWidth: .infinity)
-                .frame(height: compact ? 96 : 190)
-                .background(SeaPalette.parchmentEdge.opacity(0.35))
-                .clipShape(Rectangle())
-                .overlay(Rectangle().stroke(SeaPalette.posterInk.opacity(0.7), lineWidth: 2))
-            if !compact {
+                .frame(height: 164)
+                .clipped()
+                .overlay(Rectangle().strokeBorder(ink, lineWidth: 2))
+                .overlay(Rectangle().inset(by: 4).stroke(SeaPalette.parchment.opacity(0.7)))
+            HStack(spacing: 8) {
+                rule
                 Text("DEAD OR ALIVE")
-                    .font(.system(size: 18, weight: .heavy, design: .serif))
+                    .font(.system(size: 16, weight: .black, design: .serif))
                     .tracking(2)
+                    .layoutPriority(1)
+                rule
             }
             Text(name.uppercased())
-                .font(.system(size: compact ? 15 : 26, weight: .black, design: .serif))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .font(.system(size: 28, weight: .black, design: .serif))
+                .lineLimit(2).minimumScaleFactor(0.65)
+                .multilineTextAlignment(.center)
             Text(GrandLineProgress.formatBounty(bounty))
-                .font(.system(size: compact ? 17 : 28, weight: .heavy, design: .serif))
+                .font(.system(size: 29, weight: .heavy, design: .serif))
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .accessibilityIdentifier("grandLine.bounty")
-            if !compact {
+            HStack {
+                Image(systemName: "star.fill")
                 Text(rank.uppercased())
                     .font(.system(size: 12, weight: .bold, design: .serif))
-                    .tracking(1.5)
-                    .opacity(0.75)
+                    .tracking(1.6)
+                Image(systemName: "star.fill")
             }
+            .font(.caption2)
+            .foregroundStyle(Theme.hex(0x7F2E1E))
         }
-        .foregroundStyle(SeaPalette.posterInk)
-        .padding(compact ? 10 : 18)
-        .background(
-            ZStack {
-                SeaPalette.parchment
-                // Burnt edge and a little grain so it reads as paper.
-                RadialGradient(colors: [.clear, SeaPalette.parchmentEdge.opacity(0.55)],
-                               center: .center, startRadius: compact ? 40 : 90, endRadius: compact ? 140 : 300)
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .foregroundStyle(ink)
+        .padding(.horizontal, 19)
+        .padding(.top, 9)
+        .padding(.bottom, 18)
+        .background { parchment }
+        .clipShape(RoundedRectangle(cornerRadius: 3))
         .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Wanted: \(name). Bounty \(GrandLineProgress.formatBounty(bounty)). \(rank).")
     }
 
+    private var rule: some View {
+        HStack(spacing: 5) {
+            Rectangle().frame(height: 1.5)
+            Rectangle().frame(width: 5, height: 5).rotationEffect(.degrees(45))
+            Rectangle().frame(height: 1.5)
+        }
+    }
+
+    private var parchment: some View {
+        ZStack {
+            RadialGradient(colors: [Theme.hex(0xFFF1C9), SeaPalette.parchment, SeaPalette.parchmentEdge],
+                           center: .center, startRadius: 45, endRadius: 270)
+            // Fixed flecks keep the paper still as the portrait changes frames.
+            Canvas { context, size in
+                for i in 0..<540 {
+                    let x = CGFloat(i * 137 % 541) / 541 * size.width
+                    let y = CGFloat((i * i + 71 * i) % 547) / 547 * size.height
+                    let fleck = CGRect(x: x, y: y, width: i.isMultiple(of: 7) ? 3 : 1, height: 1)
+                    context.fill(Path(fleck), with: .color(ink.opacity(0.12)))
+                }
+            }
+            Rectangle().inset(by: 6).stroke(ink.opacity(0.7), lineWidth: 1.6)
+            Rectangle().inset(by: 9).stroke(ink.opacity(0.55), lineWidth: 0.6)
+        }
+    }
+
     @ViewBuilder
-    private var photo: some View {
+    private var portrait: some View {
         if let image = assets.image(.posterPhoto) {
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
+            GeometryReader { proxy in
+                Image(uiImage: image)
+                    .resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+            }
         } else {
-            SpriteAnimationView(slot: captain, assets: assets)
-                .padding(compact ? 8 : 18)
+            PortBackdrop(scenery: scenery, assets: assets)
+                .saturation(0.50)
+                .overlay(SeaPalette.parchment.opacity(0.25))
+                .overlay(alignment: .bottom) {
+                    SpriteAnimationView(slot: captain, assets: assets)
+                        .frame(width: 156, height: 156)
+                        .padding(.bottom, 8)
+                        .shadow(color: SeaPalette.parchment, radius: 3)
+                }
         }
     }
 }
 
 #Preview {
     WantedPosterView(name: "Clay", bounty: 186_500_000, rank: "Supernova")
-        .frame(width: 280)
+        .frame(width: 320)
         .padding()
 }

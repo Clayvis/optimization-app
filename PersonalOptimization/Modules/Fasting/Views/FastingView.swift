@@ -4,6 +4,7 @@ import SwiftData
 struct FastingView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserProfile]
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var service: FastingService?
     @State private var showingBreakSheet = false
     @State private var showingManualEndSheet = false
@@ -196,6 +197,7 @@ struct FastingView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Theme.actionFill)
             .disabled(!canStart)
 
             Button(role: .destructive) {
@@ -220,7 +222,7 @@ struct FastingView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if GrandLineSkin.isActive && (plan.enabled || fasting) {
-                    SpriteAnimationView(slot: fasting ? .captainHungry : .crew(.cook))
+                    SpriteAnimationView(slot: fasting ? .crew(.helmsman) : .crew(.cook))
                         .frame(width: 52, height: 52)
                         .accessibilityHidden(true)
                 }
@@ -325,8 +327,23 @@ struct FastingView: View {
         }()
 
         ZStack {
+            if GrandLineSkin.isActive {
+                Circle().fill(Theme.inkRaised)
+                // A fixed compass scale, independent of the fast's elapsed time.
+                Circle().inset(by: 18)
+                    .stroke(Theme.textSecondary.opacity(0.5), style: StrokeStyle(lineWidth: 6, dash: [2, 8.68]))
+                Circle().inset(by: 18)
+                    .stroke(Theme.kin, style: StrokeStyle(lineWidth: 10, dash: [3, 50.4]))
+            } else {
+                Circle()
+                    .fill(Theme.inkRaised)
+                    .shadow(color: Theme.textPrimary.opacity(0.13), radius: 9, y: 4)
+                Circle().inset(by: 14)
+                    .stroke(Theme.kin.opacity(0.54), style: StrokeStyle(lineWidth: 5, dash: [2, 11.87]))
+                Circle().inset(by: 20).stroke(Theme.kin.opacity(0.26), lineWidth: 1)
+            }
             Circle()
-                .stroke(Theme.inkSunken, lineWidth: 16)
+                .stroke(GrandLineSkin.isActive ? SeaPalette.navy : Theme.kurenai.opacity(0.20), lineWidth: 16)
             Circle()
                 .trim(from: 0, to: progress)
                 .stroke(
@@ -341,6 +358,20 @@ struct FastingView: View {
                 .animation(.linear(duration: 0.5), value: progress)
 
             VStack(spacing: 4) {
+                if GrandLineSkin.isActive && !typeSize.isAccessibilitySize {
+                    SpriteAnimationView(slot: state == .fasting ? .captainHungry : .crew(.helmsman))
+                        .frame(width: 60, height: 60)
+                        .accessibilityHidden(true)
+                } else if !GrandLineSkin.isActive && !typeSize.isAccessibilitySize {
+                    if let profile = profiles.first, profile.mascotEnabled {
+                        MascotView(state: state == .fasting ? .fasting : .recovering,
+                                   variant: profile.dojoCompanion)
+                            .frame(width: 68, height: 68)
+                            .accessibilityHidden(true)
+                    } else {
+                        (state == .fasting ? DojoItem.hourglass : .tea).icon(56)
+                    }
+                }
                 Text(state == .fasting ? "Fasting" : "Eating")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)

@@ -31,7 +31,7 @@ struct IdleHomeWatchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var profile: UserProfile? { profiles.first }
-    private var variant: String { profile?.mascotVariant ?? "ninja_male" }
+    private var variant: String { profile?.dojoCompanion ?? "kohaku" }
     private var motionDisabled: Bool { reduceMotion || profile?.reducedMotion == true }
 
     var body: some View {
@@ -83,10 +83,7 @@ struct IdleHomeWatchView: View {
                         )
                         .rotationEffect(.degrees(-90))
                         .animation(motionDisabled ? nil : .easeOut(duration: 0.5), value: progress)
-                    Image(mascotState.assetName(for: variant))
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
+                    WatchCompanion(asset: mascotState.assetName(for: variant), state: mascotState.rawValue)
                         .frame(width: 78, height: 78)
                         .clipShape(Circle())
                 }

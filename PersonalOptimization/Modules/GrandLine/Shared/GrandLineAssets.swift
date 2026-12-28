@@ -39,6 +39,7 @@ final class GrandLineAssets {
     private let roots: [URL]
     #if canImport(UIKit)
     @ObservationIgnored private var pictureCache: [String: UIImage] = [:]
+    @ObservationIgnored private var missingPictures: Set<GrandLineMedia> = []
     @ObservationIgnored private var frameCache: [String: [UIImage]] = [:]
     #endif
 
@@ -67,6 +68,7 @@ final class GrandLineAssets {
         #if canImport(UIKit)
         frameCache.removeAll()
         pictureCache.removeAll()
+        missingPictures.removeAll()
         #endif
         generation += 1
     }
@@ -123,7 +125,13 @@ final class GrandLineAssets {
     func image(_ media: GrandLineMedia) -> UIImage? {
         _ = generation
         if let cached = pictureCache[media.rawValue] { return cached }
-        guard let url = mediaURL(media), let picture = UIImage(contentsOfFile: url.path) else { return nil }
+        // Older packs have a single banner. Avoid probing every extension
+        // again as the map scrolls through ports without their own artwork.
+        guard !missingPictures.contains(media) else { return nil }
+        guard let url = mediaURL(media), let picture = UIImage(contentsOfFile: url.path) else {
+            missingPictures.insert(media)
+            return nil
+        }
         pictureCache[media.rawValue] = picture
         return picture
     }
@@ -148,8 +156,16 @@ final class GrandLineAssets {
 enum GrandLineMedia: String, CaseIterable, Sendable {
     /// Wanted poster photo (portrait, about 3:4).
     case posterPhoto = "poster_photo"
-    /// Banner across the top of the Grand Line screen (about 3:1).
+    /// Default scenery for packs without individual ports (about 3:1).
     case banner
+    case harbor = "port_harbor"
+    case sunset = "port_sunset"
+    case sky = "port_sky"
+    case moon = "port_moon"
+    case desert = "port_desert"
+    case winter = "port_winter"
+    case lagoon = "port_lagoon"
+    case squall = "port_squall"
     /// Full-screen background behind the Grand Line screen (portrait).
     case background
     /// Plays once the first time the skin is turned on, and from the screen.
@@ -172,7 +188,8 @@ enum GrandLineMedia: String, CaseIterable, Sendable {
 
     var kind: Kind {
         switch self {
-        case .posterPhoto, .banner, .background: return .picture
+        case .posterPhoto, .banner, .background, .harbor, .sunset, .sky, .moon,
+             .desert, .winter, .lagoon, .squall: return .picture
         case .intro, .victory, .bountyUp: return .clip
         }
     }
@@ -181,6 +198,14 @@ enum GrandLineMedia: String, CaseIterable, Sendable {
         switch self {
         case .posterPhoto: return String(localized: "Wanted poster photo")
         case .banner: return String(localized: "Banner")
+        case .harbor: return String(localized: "Sunny harbor")
+        case .sunset: return String(localized: "Sunset deck")
+        case .sky: return String(localized: "Sky islands")
+        case .moon: return String(localized: "Moonlit port")
+        case .desert: return String(localized: "Desert coast")
+        case .winter: return String(localized: "Winter port")
+        case .lagoon: return String(localized: "Night lagoon")
+        case .squall: return String(localized: "Squall")
         case .background: return String(localized: "Background")
         case .intro: return String(localized: "Intro clip")
         case .victory: return String(localized: "Victory clip")

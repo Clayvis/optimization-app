@@ -2,20 +2,43 @@ import Foundation
 import SwiftData
 import os
 
-/// Granular named-win catalog. Sibling to `MilestoneRegistry`: milestones
-/// recognize cross-domain consistency (7/30/100 days, year-of-consistency),
-/// achievements recognize specific behaviors ("First Lift", "Hydration
-/// Honest", "All Eight" mascot states triggered).
-///
-/// Per V1_OPPORTUNITIES audit: 20-30 named achievements drive Yu-kai Chou
-/// Core Drive 2 (Development & Accomplishment). User-direction this round:
-/// skip mascot evolution / alternate art; ship the named-win list + UI.
-struct AchievementDefinition: Sendable {
+/// Requirements drive the unlock and the visible progress bar together.
+struct AchievementDefinition: Sendable, Identifiable {
     let id: String
     let name: String
     let description: String
     let category: AchievementCategory
-    let glyph: String                       // SF Symbol
+    let glyph: String
+    let metric: AchievementMetric
+    let target: Int
+
+    var port: VoyageIsland? {
+        guard metric == .activeDays, GrandLineSkin.isActive else { return nil }
+        return GrandLineProgress.islands.first { $0.daysNeeded == target }
+    }
+
+    var title: String { port?.name ?? name }
+}
+
+enum AchievementMetric: String, Sendable {
+    case lifts, games, swims, custom, waterEntries, fasts, intentions, insights, workouts
+    case volume, meters, waterDays, minutes, dualStreak, tripleStreak, mascot, schedule
+    case activeIntentions, diagnostics, highRun, perfect, activeDays, studyDays, foodDays
+    case japanese, guitar, coursework, music, trainStudy, trainWater, activities, balancedWeeks, multiStudy
+
+    func counter(_ value: Int, target: Int) -> String {
+        let suffix: String
+        switch self {
+        case .volume: suffix = " lb"
+        case .meters: suffix = " m"
+        case .minutes, .japanese, .guitar, .coursework, .music: suffix = " min"
+        case .balancedWeeks: suffix = target == 1 ? " week" : " weeks"
+        case .activeDays, .waterDays, .studyDays, .foodDays, .trainStudy, .trainWater, .highRun,
+             .perfect, .dualStreak, .tripleStreak, .multiStudy: suffix = target == 1 ? " day" : " days"
+        default: suffix = ""
+        }
+        return "\(min(max(0, value), target).formatted()) / \(target.formatted())\(suffix)"
+    }
 }
 
 enum AchievementCategory: String, Codable, CaseIterable, Sendable {
@@ -25,8 +48,12 @@ enum AchievementCategory: String, Codable, CaseIterable, Sendable {
     case mastery         // breadth of usage
     case consistency     // streak-related (also covered by milestones, but smaller-grain)
 
+    case activity, practice
+
     var displayName: String {
         switch self {
+        case .activity:    return GrandLineSkin.isActive ? "Voyage" : "Active days"
+        case .practice:    return "Learning"
         case .firsts:      return "Firsts"
         case .cumulative:  return "Cumulative"
         case .combo:       return "Combos"
@@ -37,89 +64,99 @@ enum AchievementCategory: String, Codable, CaseIterable, Sendable {
 }
 
 enum AchievementRegistry {
-    static let allAchievements: [AchievementDefinition] = [
+    private static let original: [AchievementDefinition] = [
         // MARK: Firsts
         .init(id: "first_lift", name: "First Lift",
               description: "Logged your first lift session.",
-              category: .firsts, glyph: "figure.strengthtraining.traditional"),
+              category: .firsts, glyph: "figure.strengthtraining.traditional", metric: .lifts, target: 1),
         .init(id: "first_basketball", name: "First Game",
               description: "Logged your first basketball session.",
-              category: .firsts, glyph: "basketball.fill"),
+              category: .firsts, glyph: "basketball.fill", metric: .games, target: 1),
         .init(id: "first_swim", name: "First Swim",
               description: "Logged your first swim.",
-              category: .firsts, glyph: "figure.pool.swim"),
+              category: .firsts, glyph: "figure.pool.swim", metric: .swims, target: 1),
         .init(id: "first_custom_activity", name: "On Your Terms",
               description: "Logged your first custom activity.",
-              category: .firsts, glyph: "figure.run"),
+              category: .firsts, glyph: "figure.run", metric: .custom, target: 1),
         .init(id: "first_hydration", name: "First Sip",
               description: "Logged your first ounce.",
-              category: .firsts, glyph: "drop.fill"),
+              category: .firsts, glyph: "drop.fill", metric: .waterEntries, target: 1),
         .init(id: "first_fast_complete", name: "First Fast Closed",
               description: "Closed your first fasting window.",
-              category: .firsts, glyph: "timer"),
+              category: .firsts, glyph: "timer", metric: .fasts, target: 1),
         .init(id: "first_intention", name: "Plan Maker",
               description: "Created your first implementation intention.",
-              category: .firsts, glyph: "arrow.right.circle.fill"),
+              category: .firsts, glyph: "arrow.right.circle.fill", metric: .intentions, target: 1),
         .init(id: "first_coach_insight", name: "Counsel",
               description: "Generated your first Coach insight.",
-              category: .firsts, glyph: "brain.head.profile"),
+              category: .firsts, glyph: "brain.head.profile", metric: .insights, target: 1),
 
         // MARK: Cumulative
         .init(id: "ten_workouts", name: "Ten Sessions",
               description: "Logged 10 total workouts.",
-              category: .cumulative, glyph: "10.circle.fill"),
+              category: .cumulative, glyph: "10.circle.fill", metric: .workouts, target: 10),
         .init(id: "fifty_workouts", name: "Fifty Sessions",
               description: "Logged 50 total workouts.",
-              category: .cumulative, glyph: "50.circle.fill"),
+              category: .cumulative, glyph: "50.circle.fill", metric: .workouts, target: 50),
         .init(id: "tonnage_25k", name: "Tonnage I",
               description: "Moved 25,000 lb total.",
-              category: .cumulative, glyph: "scalemass.fill"),
+              category: .cumulative, glyph: "scalemass.fill", metric: .volume, target: 25000),
         .init(id: "tonnage_100k", name: "Tonnage II",
               description: "Moved 100,000 lb total.",
-              category: .cumulative, glyph: "scalemass"),
+              category: .cumulative, glyph: "scalemass", metric: .volume, target: 100000),
         .init(id: "pool_2000m", name: "Pool Patience",
               description: "2,000 meters of swim distance.",
-              category: .cumulative, glyph: "figure.pool.swim"),
+              category: .cumulative, glyph: "figure.pool.swim", metric: .meters, target: 2000),
         .init(id: "hydration_30days", name: "Hydration Honest",
               description: "Hit your hydration target on 30 days.",
-              category: .cumulative, glyph: "drop.degreesign"),
+              category: .cumulative, glyph: "drop.degreesign", metric: .waterDays, target: 30),
         .init(id: "fasts_30", name: "Kitchen Discipline I",
               description: "Closed 30 fasting windows.",
-              category: .cumulative, glyph: "fork.knife.circle"),
+              category: .cumulative, glyph: "fork.knife.circle", metric: .fasts, target: 30),
         .init(id: "learning_10h", name: "Ten Hours Learning",
               description: "Logged 10 hours of focused learning.",
-              category: .cumulative, glyph: "book.fill"),
+              category: .cumulative, glyph: "book.fill", metric: .minutes, target: 600),
 
         // MARK: Combos
         .init(id: "two_weeks_two_disciplines", name: "Two Weeks, Two Disciplines",
               description: "Workout streak ≥14 and learning streak ≥14 at the same time.",
-              category: .combo, glyph: "rectangle.split.2x1.fill"),
+              category: .combo, glyph: "rectangle.split.2x1.fill", metric: .dualStreak, target: 14),
         .init(id: "three_disciplines_week", name: "Triple Threat",
               description: "Hit workout, hydration, and learning streaks of 7+ at once.",
-              category: .combo, glyph: "circle.grid.3x3.fill"),
+              category: .combo, glyph: "circle.grid.3x3.fill", metric: .tripleStreak, target: 7),
 
         // MARK: Mastery
         .init(id: "all_eight_states", name: "All Eight",
-              description: "Triggered all 8 mascot states at least once.",
-              category: .mastery, glyph: "person.fill.viewfinder"),
+              description: "See eight different companion reactions.",
+              category: .mastery, glyph: "person.fill.viewfinder", metric: .mascot, target: 8),
         .init(id: "schedule_customized", name: "Yours, Not Mine",
               description: "Edited or added at least 3 custom schedule blocks.",
-              category: .mastery, glyph: "calendar.badge.plus"),
+              category: .mastery, glyph: "calendar.badge.plus", metric: .schedule, target: 3),
         .init(id: "five_intentions", name: "Architect",
               description: "Have 5 active implementation intentions.",
-              category: .mastery, glyph: "list.bullet.rectangle.fill"),
+              category: .mastery, glyph: "list.bullet.rectangle.fill", metric: .activeIntentions, target: 5),
         .init(id: "diagnostics_clean", name: "Diagnostician",
               description: "Opened the Diagnostics view (you peek under the hood).",
-              category: .mastery, glyph: "stethoscope"),
+              category: .mastery, glyph: "stethoscope", metric: .diagnostics, target: 1),
 
         // MARK: Consistency (smaller grain than MilestoneRegistry)
         .init(id: "three_in_a_row", name: "Three In A Row",
-              description: "3 consecutive days with master metric ≥ 75%.",
-              category: .consistency, glyph: "3.circle.fill"),
+              description: "Reach 75% of scheduled goals on three consecutive days.",
+              category: .consistency, glyph: "3.circle.fill", metric: .highRun, target: 3),
         .init(id: "perfect_week", name: "Perfect Week",
-              description: "7 days where every scheduled domain was completed.",
-              category: .consistency, glyph: "star.fill")
+              description: "Complete every scheduled goal on seven days.",
+              category: .consistency, glyph: "star.fill", metric: .perfect, target: 7)
     ]
+
+    static let allAchievements = original + progression
+
+    private static let knownIDs = Set(allAchievements.map(\.id))
+
+    /// Duplicated rows after a restore must not announce a win twice.
+    static func pendingIDs(_ rows: [Achievement]) -> Set<String> {
+        let shown = Set(rows.filter(\.celebrationShown).map(\.identifier))
+        return Set(rows.map(\.identifier)).intersection(knownIDs).subtracting(shown)
+    }
 
     static func definition(forID id: String) -> AchievementDefinition? {
         allAchievements.first { $0.id == id }
@@ -143,8 +180,7 @@ enum AchievementRegistry {
     /// that the registry knows, so duplicate rows (or a retired identifier)
     /// never push the count past the total.
     static func earnedCount(_ rows: [Achievement]) -> Int {
-        let known = Set(allAchievements.map(\.id))
-        return Set(rows.map(\.identifier)).intersection(known).count
+        Set(rows.map(\.identifier)).intersection(knownIDs).count
     }
 }
 
@@ -164,24 +200,28 @@ final class AchievementService {
     /// set of achievements unlocked this call.
     @discardableResult
     func evaluate(asOf date: Date = Date()) throws -> [Achievement] {
+        try evaluateProgress(asOf: date).newlyEarned
+    }
+
+    /// A single scan supplies the board and the permanent unlock decisions.
+    func evaluateProgress(asOf date: Date = Date()) throws -> (progress: AchievementProgress, newlyEarned: [Achievement]) {
         let alreadyUnlocked = try modelContext.fetch(FetchDescriptor<Achievement>())
-        let alreadyUnlockedIDs = Set(alreadyUnlocked.map(\.identifier))
-
-        let metrics = computeMetrics(asOf: date)
+        let earned = Set(alreadyUnlocked.map(\.identifier))
+        var calendar = UserCalendar.current(modelContext: modelContext)
+        calendar.timeZone = timezone
+        let progress = try AchievementProgress.read(from: modelContext, asOf: date, calendar: calendar)
         var unlocked: [Achievement] = []
-
-        for definition in AchievementRegistry.allAchievements where !alreadyUnlockedIDs.contains(definition.id) {
-            if isUnlocked(definitionID: definition.id, metrics: metrics) {
-                let row = Achievement(identifier: definition.id, unlockedAt: date)
-                modelContext.insert(row)
-                unlocked.append(row)
-                logger.info("Achievement unlocked: \(definition.id, privacy: .public)")
-            }
+        for definition in AchievementRegistry.allAchievements where !earned.contains(definition.id) {
+            guard progress.value(for: definition) >= definition.target else { continue }
+            let row = Achievement(identifier: definition.id, unlockedAt: date)
+            modelContext.insert(row)
+            unlocked.append(row)
         }
         if !unlocked.isEmpty {
             try modelContext.save()
+            logger.info("Unlocked \(unlocked.count) achievements")
         }
-        return unlocked
+        return (progress, unlocked)
     }
 
     /// Most recent unlock that hasn't fired its toast yet.
@@ -198,137 +238,20 @@ final class AchievementService {
         modelContext.saveOrLog()
     }
 
+    /// One summary when Earned opens, including backfilled wins.
+    @discardableResult
+    func acknowledge(_ rows: [Achievement]) -> Set<String> {
+        let pending = AchievementRegistry.pendingIDs(rows)
+        guard !pending.isEmpty else { return [] }
+        for row in rows where pending.contains(row.identifier) { row.celebrationShown = true }
+        modelContext.saveOrLog()
+        return pending
+    }
+
     /// Returns the unlocked subset for UI rendering (id → unlock date).
     func unlockedByID() -> [String: Date] {
         let rows = modelContext.fetchOrEmpty(FetchDescriptor<Achievement>())
         return AchievementRegistry.unlockDates(rows)
-    }
-
-    // MARK: - Metric harvest
-
-    private struct Metrics {
-        let liftSessionCount: Int
-        let basketballSessionCount: Int
-        let swimSessionCount: Int
-        let customSessionCount: Int
-        let liftTotalVolume: Double
-        let swimTotalMeters: Double
-        let totalWorkouts: Int
-        let hydrationLogCount: Int
-        let hydrationDaysHit: Int
-        let fastingDaysCompleted: Int
-        let learningMinutesTotal: Int
-        let workoutStreak: Int
-        let hydrationStreak: Int
-        let learningStreak: Int
-        let activeIntentionCount: Int
-        let totalIntentionCount: Int
-        let coachInsightCount: Int
-        let customScheduleBlockCount: Int
-        let mascotStatesTriggered: Set<String>
-        let highAdherenceDays: Int
-        let perfectDays: Int
-    }
-
-    private func computeMetrics(asOf date: Date) -> Metrics {
-        let lifts = modelContext.fetchOrEmpty(FetchDescriptor<LiftSession>())
-        let bball = modelContext.fetchOrEmpty(FetchDescriptor<BasketballSession>())
-        let swims = modelContext.fetchOrEmpty(FetchDescriptor<SwimSession>())
-        let customs = modelContext.fetchOrEmpty(FetchDescriptor<CustomActivitySession>())
-        let workouts = modelContext.fetchOrEmpty(FetchDescriptor<WorkoutEvent>())
-        let logs = modelContext.fetchOrEmpty(FetchDescriptor<DailyLog>())
-        let hydrationEntries = modelContext.fetchOrEmpty(FetchDescriptor<HydrationEntry>())
-        let intentions = modelContext.fetchOrEmpty(FetchDescriptor<ImplementationIntention>())
-        let coachInsights = modelContext.fetchOrEmpty(FetchDescriptor<CoachInsight>())
-        let blocks = modelContext.fetchOrEmpty(FetchDescriptor<ScheduleBlock>())
-        let mascotLogs = modelContext.fetchOrEmpty(FetchDescriptor<CharacterStateLog>())
-        let archives = modelContext.fetchOrEmpty(FetchDescriptor<ActivityArchive>())
-        let counters = modelContext.fetchOrEmpty(FetchDescriptor<StreakCounter>())
-
-        let workoutStreak = counters.first { $0.domain == StreakDomain.workout.rawValue }?.currentStreak ?? 0
-        let hydrationStreak = counters.first { $0.domain == StreakDomain.hydration.rawValue }?.currentStreak ?? 0
-        let learningStreak = counters.first { $0.domain == StreakDomain.learning.rawValue }?.currentStreak ?? 0
-
-        let liftTotalVolume = lifts.reduce(0) { $0 + $1.totalVolumeLbs }
-        let swimTotalMeters = swims.reduce(0) { $0 + $1.totalMeters }
-
-        let hydrationDaysHit = logs.filter { $0.waterOz >= 64 }.count
-        let fastingDaysCompleted = logs.filter { $0.fastEnd != nil }.count
-        let learningMinutesTotal = logs.reduce(0) { $0 + ProtocolRules.learningMinutes(log: $1) }
-
-        let mascotStatesTriggered = Set(mascotLogs.map(\.stateRaw))
-
-        // High-adherence runs: count contiguous trailing archives ≥ 0.75.
-        let sortedArchives = archives.sorted { $0.date > $1.date }
-        var trailingHigh = 0
-        for archive in sortedArchives {
-            if archive.masterMetric >= 0.75 { trailingHigh += 1 } else { break }
-        }
-        // Perfect days = archives at 1.0 master metric.
-        let perfectDays = archives.filter { $0.masterMetric >= 0.999 }.count
-
-        return Metrics(
-            liftSessionCount: lifts.count,
-            basketballSessionCount: bball.count,
-            swimSessionCount: swims.count,
-            customSessionCount: customs.count,
-            liftTotalVolume: liftTotalVolume,
-            swimTotalMeters: swimTotalMeters,
-            totalWorkouts: workouts.filter(\.completed).count,
-            hydrationLogCount: hydrationEntries.count,
-            hydrationDaysHit: hydrationDaysHit,
-            fastingDaysCompleted: fastingDaysCompleted,
-            learningMinutesTotal: learningMinutesTotal,
-            workoutStreak: workoutStreak,
-            hydrationStreak: hydrationStreak,
-            learningStreak: learningStreak,
-            activeIntentionCount: intentions.filter(\.active).count,
-            totalIntentionCount: intentions.count,
-            coachInsightCount: coachInsights.count,
-            customScheduleBlockCount: blocks.filter(\.isCustom).count,
-            mascotStatesTriggered: mascotStatesTriggered,
-            highAdherenceDays: trailingHigh,
-            perfectDays: perfectDays
-        )
-    }
-
-    private func isUnlocked(definitionID: String, metrics: Metrics) -> Bool {
-        switch definitionID {
-        case "first_lift":             return metrics.liftSessionCount >= 1
-        case "first_basketball":       return metrics.basketballSessionCount >= 1
-        case "first_swim":             return metrics.swimSessionCount >= 1
-        case "first_custom_activity":  return metrics.customSessionCount >= 1
-        case "first_hydration":        return metrics.hydrationLogCount >= 1
-        case "first_fast_complete":    return metrics.fastingDaysCompleted >= 1
-        case "first_intention":        return metrics.totalIntentionCount >= 1
-        case "first_coach_insight":    return metrics.coachInsightCount >= 1
-
-        case "ten_workouts":           return metrics.totalWorkouts >= 10
-        case "fifty_workouts":         return metrics.totalWorkouts >= 50
-        case "tonnage_25k":            return metrics.liftTotalVolume >= 25_000
-        case "tonnage_100k":           return metrics.liftTotalVolume >= 100_000
-        case "pool_2000m":             return metrics.swimTotalMeters >= 2_000
-        case "hydration_30days":       return metrics.hydrationDaysHit >= 30
-        case "fasts_30":               return metrics.fastingDaysCompleted >= 30
-        case "learning_10h":           return metrics.learningMinutesTotal >= 10 * 60
-
-        case "two_weeks_two_disciplines":
-            return metrics.workoutStreak >= 14 && metrics.learningStreak >= 14
-        case "three_disciplines_week":
-            return metrics.workoutStreak >= 7 && metrics.hydrationStreak >= 7 && metrics.learningStreak >= 7
-
-        case "all_eight_states":
-            // CharacterState has 8 cases; check that we've seen ≥ 8 distinct raws.
-            return metrics.mascotStatesTriggered.count >= 8
-        case "schedule_customized":    return metrics.customScheduleBlockCount >= 3
-        case "five_intentions":        return metrics.activeIntentionCount >= 5
-        case "diagnostics_clean":      return false  // unlocked imperatively when DiagnosticsView appears
-
-        case "three_in_a_row":         return metrics.highAdherenceDays >= 3
-        case "perfect_week":           return metrics.perfectDays >= 7
-
-        default: return false
-        }
     }
 
     /// Imperative unlock used by views that don't fit a metric (e.g. opened

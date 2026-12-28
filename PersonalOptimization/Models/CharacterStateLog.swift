@@ -64,6 +64,7 @@ enum CharacterState: String, Codable, CaseIterable {
     /// Defaults to ninja_male when variant is unknown.
     func assetName(for variant: String) -> String {
         switch variant {
+        case "kohaku":       return KohakuPose.asset
         case "ninja_male":   return "NinjaMale_\(suffix)"
         case "ninja_female": return "NinjaFemale_\(suffix)"
         default:             return "NinjaMale_\(suffix)"

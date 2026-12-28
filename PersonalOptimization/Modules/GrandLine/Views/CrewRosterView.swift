@@ -13,7 +13,7 @@ struct CrewRosterView: View {
 
     private var columns: [GridItem] {
         if typeSize.isAccessibilitySize { return [GridItem(.flexible())] }
-        return [GridItem(.adaptive(minimum: 170), spacing: Theme.Space.m)]
+        return [GridItem(.adaptive(minimum: 136), spacing: Theme.Space.m)]
     }
 
     var body: some View {
@@ -25,45 +25,71 @@ struct CrewRosterView: View {
     }
 
     private func crewCard(_ role: CrewRole) -> some View {
-        HStack(spacing: Theme.Space.s) {
-            SpriteAnimationView(slot: .crew(role))
-                .frame(width: 48, height: 48)
-            VStack(alignment: .leading, spacing: 2) {
+        let duty = scheduledTracks.first { CrewRole.assigned(to: $0) == role }
+        let covered = duty.map { !openTracks.contains($0) } ?? false
+        return VStack(spacing: 0) {
+            DeckSprite(slot: .crew(role), size: 88)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background {
+                    RadialGradient(colors: [SeaPalette.parchment, role.pigment],
+                                   center: .bottom, startRadius: 12, endRadius: 120)
+                }
+                .overlay(alignment: .topLeading) {
+                    Image(systemName: role.symbol)
+                        .font(.caption.bold())
+                        .foregroundStyle(SeaPalette.navy)
+                        .padding(8)
+                        .accessibilityHidden(true)
+                }
+            VStack(spacing: 4) {
                 Text(role.title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(.headline, design: .serif, weight: .bold))
                 Text(role.duty)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let status = status(for: role) {
-                    Label(status.text, systemImage: status.done ? "checkmark.circle.fill" : "circle")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(status.done ? Theme.matcha : Theme.kin)
+                    .frame(minHeight: typeSize.isAccessibilitySize ? 0 : 32, alignment: .top)
+                if let duty {
+                    Label(covered ? "\(duty) covered" : "\(duty) open",
+                          systemImage: covered ? "checkmark.circle.fill" : "circle")
+                        .font(.caption.bold())
+                        .foregroundStyle(covered ? Theme.matcha : Theme.kin)
                 }
             }
-            Spacer(minLength: 0)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Theme.Space.s)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(Theme.Space.s)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .dojoCardSurface(cornerRadius: Theme.Radius.chip)
+        .background(Theme.inkRaised)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.chip))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("grandLine.crew.\(role.rawValue)")
     }
+}
 
-    /// Today's status for the roles tied to a track.
-    private func status(for role: CrewRole) -> (text: String, done: Bool)? {
-        let track: String
-        switch role {
-        case .swordsman: track = "Train"
-        case .navigator: track = "Learn"
-        case .sniper: track = "Water"
-        case .helmsman: track = "Fast"
-        default: return nil
+extension CrewRole {
+    fileprivate var pigment: Color {
+        switch self {
+        case .swordsman, .archaeologist: Theme.hex(0x64AC99)
+        case .navigator, .shipwright, .doctor: Theme.hex(0xE48760)
+        case .cook, .sniper: Theme.hex(0xE6AE4B)
+        case .musician, .helmsman: Theme.hex(0x739FCA)
         }
-        guard scheduledTracks.contains(track) else { return nil }
-        let done = !openTracks.contains(track)
-        return (done ? String(localized: "Done today") : String(localized: "Still to do today"), done)
+    }
+
+    /// One source for the roster, goal shortcuts and daily cue.
+    static func assigned(to track: String) -> CrewRole? {
+        switch DailyGoalRoute.domain(for: track) {
+        case .workout: .swordsman
+        case .learning: .navigator
+        case .hydration: .sniper
+        case .fasting: .helmsman
+        case .protocolAdherence, nil: nil
+        }
     }
 }

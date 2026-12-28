@@ -10,6 +10,8 @@ struct GrandLineView: View {
     @Environment(\.mascotReducedMotion) private var appReduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Query private var profiles: [UserProfile]
+    @Query private var achievements: [Achievement]
+    private let preferences = ProgressPreferences.shared
     @State private var progress = GrandLineProgress(inputs: GrandLineInputs())
     @State private var today = ProtocolGoalSnapshot(streak: 0, completedDomains: 0, totalDomains: 0)
     @State private var scheduledTracks: Set<String> = []
@@ -21,16 +23,6 @@ struct GrandLineView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
-                if let banner = assets.image(.banner) {
-                    Image(uiImage: banner)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 120)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                        .accessibilityHidden(true)
-                }
-
                 // With a bounty clip in place, tapping the poster plays it.
                 if assets.mediaURL(.bountyUp) != nil {
                     Button {
@@ -49,6 +41,8 @@ struct GrandLineView: View {
                         dailyOrders
                     }
                 }
+
+                bountyLink
 
                 section(String(localized: "Haki training")) {
                     HakiTrainingView(levels: progress.allHaki)
@@ -87,6 +81,7 @@ struct GrandLineView: View {
         .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
         .background { background }
         .navigationTitle("Grand Line")
+        .navigationBarTitleDisplayMode(.inline)
         // Completing a goal removes its row. Keep the destination on the
         // screen until the user chooses Back, even during a Watch sync.
         .navigationDestination(item: $selectedGoal) { domain in
@@ -113,6 +108,37 @@ struct GrandLineView: View {
         }
     }
 
+    private var bountyLink: some View {
+        let earned = AchievementRegistry.earnedCount(achievements)
+        let pinned = preferences.pinnedID.flatMap(AchievementRegistry.definition(forID:))
+        return NavigationLink {
+            AchievementsView()
+        } label: {
+            HStack(spacing: 12) {
+                DeckSprite(slot: .chestOpen, size: 56)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bounties · \(earned) of \(AchievementRegistry.allAchievements.count)")
+                        .font(.headline).foregroundStyle(Theme.textPrimary)
+                    if let pinned {
+                        let done = achievements.contains { $0.identifier == pinned.id }
+                        Label(pinned.title, systemImage: done ? "checkmark.seal.fill" : "pin.fill")
+                            .font(.subheadline).foregroundStyle(done ? Theme.matcha : Theme.kin)
+                    } else {
+                        Text("Weekly crew goals and next unlocks")
+                            .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.kurenai)
+            }
+            .multilineTextAlignment(.leading)
+            .padding()
+            .dojoCardSurface()
+        }
+        .buttonStyle(DojoPressStyle())
+        .accessibilityIdentifier("grandLine.bounties")
+    }
+
     private var dailyOrders: some View {
         let complete = today.completedDomains == today.totalDomains
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -123,7 +149,14 @@ struct GrandLineView: View {
                         selectedGoal = domain
                     } label: {
                         HStack {
+                            if let role = CrewRole.assigned(to: track) {
+                                SpriteAnimationView(slot: .crew(role))
+                                    .frame(width: 42, height: 42)
+                                    .accessibilityHidden(true)
+                            }
                             Text(track)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.textPrimary)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .accessibilityHidden(true)
@@ -131,6 +164,7 @@ struct GrandLineView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text(track))
                     .accessibilityIdentifier("grandLine.open.\(domain.rawValue)")
                 }
             }
@@ -159,6 +193,7 @@ struct GrandLineView: View {
 
     private var poster: some View {
         WantedPosterView(name: profiles.first?.name ?? "Captain", bounty: progress.bounty, rank: progress.rank,
+                         scenery: progress.currentIsland.scenery,
                          captain: today.totalDomains > 0 && today.completedDomains == today.totalDomains
                             ? .captainVictory : .captainIdle)
             .frame(maxWidth: 320)
@@ -170,9 +205,14 @@ struct GrandLineView: View {
         if let picture = assets.image(.background) {
             Image(uiImage: picture)
                 .resizable()
+                .interpolation(.none)
                 .aspectRatio(contentMode: .fill)
                 .ignoresSafeArea()
-                .overlay(Theme.inkBase.opacity(0.35).ignoresSafeArea())
+                .overlay {
+                    LinearGradient(colors: [Theme.inkBase, Theme.inkBase.opacity(0.15), .clear],
+                                   startPoint: .top, endPoint: .center)
+                        .ignoresSafeArea()
+                }
                 .accessibilityHidden(true)
         } else {
             DojoBackground()
@@ -183,8 +223,8 @@ struct GrandLineView: View {
     private var devilFruit: some View {
         HStack(spacing: Theme.Space.m) {
             SpriteAnimationView(slot: .devilFruit)
-                .frame(width: 52, height: 52)
-                .opacity(progress.devilFruit == nil ? 0.35 : 1)
+                .frame(width: 58, height: 58)
+                .accessibilityHidden(true)
             if let fruit = progress.devilFruit {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fruit.name)
@@ -196,9 +236,16 @@ struct GrandLineView: View {
                 }
             } else {
                 let left = GrandLineProgress.devilFruitBounty - progress.bounty
-                Text("A Devil Fruit washes ashore at a bounty of \(GrandLineProgress.formatBounty(GrandLineProgress.devilFruitBounty)). \(GrandLineProgress.formatBounty(left)) to go.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Unlocks at \(GrandLineProgress.formatBounty(GrandLineProgress.devilFruitBounty))")
+                        .font(.subheadline.bold())
+                    ProgressView(value: Double(progress.bounty), total: Double(GrandLineProgress.devilFruitBounty))
+                        .tint(Theme.murasaki)
+                        .accessibilityHidden(true)
+                    Text("\(GrandLineProgress.formatBounty(left)) to go")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
         }
         .accessibilityElement(children: .combine)

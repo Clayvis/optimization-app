@@ -1,14 +1,7 @@
 import SwiftUI
 
-/// Reusable ninja/samurai surfaces built on `Theme` tokens. Pure SwiftUI, no
-/// assets. These are the building blocks every screen composes so the revamp
-/// stays consistent and a future restyle is one-file-deep.
-
-// MARK: - Background
-
-/// The layered ink ground with a faint asanoha (hemp-leaf) lattice, the
-/// traditional samurai-armor underlayment motif, drawn at low opacity so it
-/// reads as texture, not decoration. Apply once at the root of a screen.
+/// Full bleed paper with a misty mountain horizon. Use the low-contrast
+/// landscape only at the edges so text on the ground stays legible.
 struct DojoBackground: View {
     var body: some View {
         if GrandLineSkin.isActive {
@@ -16,13 +9,22 @@ struct DojoBackground: View {
             SeaBackground()
         } else {
             ZStack {
-                Theme.groundGradient.ignoresSafeArea()
-                AsanohaPattern()
-                    .stroke(Theme.hairline, lineWidth: 0.6)
-                    .opacity(0.5)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                Theme.groundGradient
+                VStack(spacing: 0) {
+                    DojoLandscape(region: .maple)
+                        .frame(height: 210)
+                        .mask(LinearGradient(colors: [.black, .black.opacity(0.55), .clear],
+                                             startPoint: .top, endPoint: .bottom))
+                    Spacer(minLength: 0)
+                    DojoLandscape(region: .valley)
+                        .frame(height: 185)
+                        .mask(LinearGradient(colors: [.clear, .black],
+                                             startPoint: .top, endPoint: .bottom))
+                }
+                .opacity(0.32)
             }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 }
@@ -34,31 +36,107 @@ extension View {
     }
 }
 
-/// A repeating asanoha (麻の葉) lattice as a vector `Shape`. Cheap to draw;
-/// scales to any size. Used only as a faint background texture.
-struct AsanohaPattern: Shape {
-    var cell: CGFloat = 46
+/// The two panoramas share the same deck line, 84% from the top.
+/// Anchor on the floor when the available aspect ratio is wider than 3:1.
+struct DojoLandscape: View {
+    @Environment(\.colorScheme) private var scheme
 
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let h = cell
-        let w = cell * 0.8660254  // cos(30°): width of a flat-topped hex column
-        var x: CGFloat = 0
-        while x <= rect.width + w {
-            var y: CGFloat = 0
-            while y <= rect.height + h {
-                let cx = x, cy = y
-                // Six spokes from the cell center — the asanoha star.
-                for i in 0..<6 {
-                    let a = CGFloat(i) * .pi / 3
-                    p.move(to: CGPoint(x: cx, y: cy))
-                    p.addLine(to: CGPoint(x: cx + cos(a) * h / 2, y: cy + sin(a) * h / 2))
-                }
-                y += h
+    enum Region {
+        case terrace, maple, valley
+
+        var rect: CGRect {
+            switch self {
+            case .terrace: CGRect(x: 0, y: 0, width: 1536, height: 510)
+            case .maple:   CGRect(x: 776, y: 0, width: 760, height: 325)
+            case .valley:  CGRect(x: 158, y: 202, width: 691, height: 214)
             }
-            x += w
         }
-        return p
+    }
+    var region: Region = .terrace
+
+    private static let sheet = UIImage(named: "DojoLandscape")?.cgImage
+
+    var body: some View {
+        let rect = region.rect.offsetBy(dx: 0, dy: scheme == .dark ? 514 : 0)
+        GeometryReader { proxy in
+            if let scene = Self.sheet?.cropping(to: rect) {
+                let size = proxy.size
+                let scale = max(size.width / rect.width, size.height / rect.height)
+                let anchor: CGFloat = region == .terrace ? 0.84 : 0.5
+                Image(decorative: scene, scale: 1)
+                    .resizable().interpolation(.none)
+                    .frame(width: rect.width * scale, height: rect.height * scale)
+                    .offset(y: (size.height - rect.height * scale) * anchor)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .clipped()
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Left caption and right artwork on the same wooden terrace. The caption
+/// can grow vertically. At accessibility sizes it has the full width.
+struct DojoBanner<Caption: View, Art: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var caption: () -> Caption
+    @ViewBuilder var art: () -> Art
+
+    var body: some View {
+        HStack(spacing: 8) {
+            caption()
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 14)
+                .padding(.leading, Theme.Space.l)
+            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize {
+                art().padding(.trailing, 12)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 116)
+        .background {
+            let shade = Color(red: 0.04, green: 0.16, blue: 0.17)
+            DojoLandscape()
+                .overlay(LinearGradient(stops: [
+                    .init(color: shade.opacity(0.98), location: 0),
+                    .init(color: shade.opacity(0.80), location: 0.57),
+                    .init(color: shade.opacity(typeSize.isAccessibilitySize ? 0.80 : 0), location: 0.77)
+                ], startPoint: .leading, endPoint: .trailing))
+        }
+    }
+}
+
+/// Inventory items are on a four-by-four sheet with transparent gutters.
+enum DojoItem: Int, CaseIterable {
+    case book, weights, rice, map, vial, cup, gear, water
+    case hourglass, tea, uniform, medal, heart, lotus, summit, lantern
+
+    private static let frames: [CGImage?] = {
+        let sheet = UIImage(named: "DojoItems")?.cgImage
+        let cols = [0, 315, 621, 939, 1254]
+        let rows = [0, 324, 634, 938, 1254]
+        return allCases.map { item in
+            let x = item.rawValue % 4
+            let y = item.rawValue / 4
+            return sheet?.cropping(to: CGRect(x: cols[x], y: rows[y],
+                width: cols[x + 1] - cols[x], height: rows[y + 1] - rows[y]))
+        }
+    }()
+
+    var frame: CGImage? { Self.frames[rawValue] }
+
+    func icon(_ size: CGFloat) -> some View {
+        Group {
+            if let frame {
+                Image(decorative: frame, scale: 1).resizable().interpolation(.none).scaledToFit()
+            } else {
+                Image(systemName: "star.fill")
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -81,10 +159,7 @@ struct DojoCard<Content: View>: View {
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Theme.inkRaised)
-            )
+            .dojoCardSurface()
             .overlay(alignment: .leading) {
                 if let accent {
                     accent.frame(width: 3)
@@ -93,11 +168,6 @@ struct DojoCard<Content: View>: View {
                         .padding(.leading, 2)
                 }
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .stroke(Theme.hairline, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
@@ -187,16 +257,16 @@ extension View {
         background(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Theme.inkRaised)
+                .shadow(color: .black.opacity(GrandLineSkin.isActive ? 0.18 : 0.08), radius: 7, y: 3)
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .stroke(Theme.hairline, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
     }
 }
 
-/// Primary CTA styled as a crimson blade.
+/// Primary CTA.
 struct BladeButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

@@ -248,7 +248,7 @@ struct TodayView: View {
         let inputs = CharacterStateService.gatherInputs(modelContext: modelContext, timezone: timezone)
         let resolved = CharacterStateService.resolve(inputs: inputs)
         let protocolGoal = ProtocolGoalSnapshot.make(modelContext: modelContext, asOf: Date())
-        let variant = profile?.mascotVariant ?? "ninja_male"
+        let variant = profile?.dojoCompanion ?? "kohaku"
 
         defaults.set(resolved.state.rawValue, forKey: "mascotWidget.state")
         defaults.set(resolved.state.assetName(for: variant), forKey: "mascotWidget.assetName")
