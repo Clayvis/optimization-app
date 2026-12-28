@@ -12,8 +12,10 @@ struct SpriteAnimationView: View {
     var assets: GrandLineAssets = .shared
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
+    @Environment(\.artworkPaused) private var artworkPaused
     @Environment(\.mascotReducedMotion) private var appReduceMotion
     #else
+    private var artworkPaused: Bool { false }
     private var appReduceMotion: Bool { false }
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +28,7 @@ struct SpriteAnimationView: View {
         } else if frames.count == 1 || reduceMotion || appReduceMotion || scenePhase != .active || !assets.animates {
             pixelImage(frames[0])
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / max(1, slot.fps))) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / max(1, slot.fps), paused: artworkPaused)) { context in
                 let tick = Int(context.date.timeIntervalSinceReferenceDate * slot.fps)
                 pixelImage(frames[tick % frames.count])
             }

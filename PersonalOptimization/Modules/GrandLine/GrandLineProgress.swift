@@ -103,6 +103,7 @@ struct VoyageIsland: Equatable, Sendable, Identifiable {
     let name: String
     let sea: String
     let daysNeeded: Int
+    let scenery: GrandLineMedia
     var id: String { name }
 }
 
@@ -113,6 +114,8 @@ struct GrandLineProgress: Equatable, Sendable {
 
     // MARK: Bounty
 
+    static let berriesPerAchievement = 10_000_000
+
     /// In berries. Grows with every logged day, workout, learning hour,
     /// finished fast, achievement and streak day; never goes down while the
     /// history it reads stays.
@@ -122,7 +125,7 @@ struct GrandLineProgress: Equatable, Sendable {
             + 2_500_000 * i.workoutsCompleted
             + 1_000_000 * (i.learningMinutes / 60)
             + 1_500_000 * i.fastsCompleted
-            + 10_000_000 * i.achievementsEarned
+            + Self.berriesPerAchievement * i.achievementsEarned
             + 5_000_000 * i.longestStreak
     }
 
@@ -149,30 +152,30 @@ struct GrandLineProgress: Equatable, Sendable {
     // MARK: Voyage
 
     static let islands: [VoyageIsland] = [
-        VoyageIsland(name: "Dawn Island", sea: "East Blue", daysNeeded: 0),
-        VoyageIsland(name: "Shells Town", sea: "East Blue", daysNeeded: 3),
-        VoyageIsland(name: "Baratie", sea: "East Blue", daysNeeded: 7),
-        VoyageIsland(name: "Loguetown", sea: "East Blue", daysNeeded: 10),
-        VoyageIsland(name: "Reverse Mountain", sea: "Grand Line", daysNeeded: 14),
-        VoyageIsland(name: "Whisky Peak", sea: "Grand Line", daysNeeded: 18),
-        VoyageIsland(name: "Little Garden", sea: "Grand Line", daysNeeded: 22),
-        VoyageIsland(name: "Drum Island", sea: "Grand Line", daysNeeded: 26),
-        VoyageIsland(name: "Alabasta", sea: "Grand Line", daysNeeded: 30),
-        VoyageIsland(name: "Jaya", sea: "Grand Line", daysNeeded: 40),
-        VoyageIsland(name: "Skypiea", sea: "Grand Line", daysNeeded: 50),
-        VoyageIsland(name: "Water 7", sea: "Grand Line", daysNeeded: 65),
-        VoyageIsland(name: "Enies Lobby", sea: "Grand Line", daysNeeded: 80),
-        VoyageIsland(name: "Thriller Bark", sea: "Grand Line", daysNeeded: 100),
-        VoyageIsland(name: "Sabaody Archipelago", sea: "Grand Line", daysNeeded: 120),
-        VoyageIsland(name: "Fish-Man Island", sea: "New World", daysNeeded: 140),
-        VoyageIsland(name: "Punk Hazard", sea: "New World", daysNeeded: 160),
-        VoyageIsland(name: "Dressrosa", sea: "New World", daysNeeded: 180),
-        VoyageIsland(name: "Zou", sea: "New World", daysNeeded: 210),
-        VoyageIsland(name: "Whole Cake Island", sea: "New World", daysNeeded: 240),
-        VoyageIsland(name: "Wano", sea: "New World", daysNeeded: 270),
-        VoyageIsland(name: "Egghead", sea: "New World", daysNeeded: 300),
-        VoyageIsland(name: "Elbaph", sea: "New World", daysNeeded: 330),
-        VoyageIsland(name: "Laugh Tale", sea: "New World", daysNeeded: 365)
+        VoyageIsland(name: "Dawn Island", sea: "East Blue", daysNeeded: 0, scenery: .harbor),
+        VoyageIsland(name: "Shells Town", sea: "East Blue", daysNeeded: 3, scenery: .sunset),
+        VoyageIsland(name: "Baratie", sea: "East Blue", daysNeeded: 7, scenery: .harbor),
+        VoyageIsland(name: "Loguetown", sea: "East Blue", daysNeeded: 10, scenery: .moon),
+        VoyageIsland(name: "Reverse Mountain", sea: "Grand Line", daysNeeded: 14, scenery: .squall),
+        VoyageIsland(name: "Whisky Peak", sea: "Grand Line", daysNeeded: 18, scenery: .desert),
+        VoyageIsland(name: "Little Garden", sea: "Grand Line", daysNeeded: 22, scenery: .lagoon),
+        VoyageIsland(name: "Drum Island", sea: "Grand Line", daysNeeded: 26, scenery: .winter),
+        VoyageIsland(name: "Alabasta", sea: "Grand Line", daysNeeded: 30, scenery: .desert),
+        VoyageIsland(name: "Jaya", sea: "Grand Line", daysNeeded: 40, scenery: .harbor),
+        VoyageIsland(name: "Skypiea", sea: "Grand Line", daysNeeded: 50, scenery: .sky),
+        VoyageIsland(name: "Water 7", sea: "Grand Line", daysNeeded: 65, scenery: .harbor),
+        VoyageIsland(name: "Enies Lobby", sea: "Grand Line", daysNeeded: 80, scenery: .squall),
+        VoyageIsland(name: "Thriller Bark", sea: "Grand Line", daysNeeded: 100, scenery: .moon),
+        VoyageIsland(name: "Sabaody Archipelago", sea: "Grand Line", daysNeeded: 120, scenery: .sky),
+        VoyageIsland(name: "Fish-Man Island", sea: "New World", daysNeeded: 140, scenery: .lagoon),
+        VoyageIsland(name: "Punk Hazard", sea: "New World", daysNeeded: 160, scenery: .winter),
+        VoyageIsland(name: "Dressrosa", sea: "New World", daysNeeded: 180, scenery: .sunset),
+        VoyageIsland(name: "Zou", sea: "New World", daysNeeded: 210, scenery: .sky),
+        VoyageIsland(name: "Whole Cake Island", sea: "New World", daysNeeded: 240, scenery: .sunset),
+        VoyageIsland(name: "Wano", sea: "New World", daysNeeded: 270, scenery: .moon),
+        VoyageIsland(name: "Egghead", sea: "New World", daysNeeded: 300, scenery: .sky),
+        VoyageIsland(name: "Elbaph", sea: "New World", daysNeeded: 330, scenery: .winter),
+        VoyageIsland(name: "Laugh Tale", sea: "New World", daysNeeded: 365, scenery: .harbor)
     ]
 
     /// Index into `islands` of the last island reached.
@@ -186,6 +189,13 @@ struct GrandLineProgress: Equatable, Sendable {
         islandIndex + 1 < Self.islands.count ? Self.islands[islandIndex + 1] : nil
     }
 
+    var nextPortLabel: String {
+        guard let next = nextIsland else { return String(localized: "Final island reached") }
+        let days = next.daysNeeded - inputs.daysAtSea
+        return days == 1 ? String(localized: "1 day to \(next.name)")
+                         : String(localized: "\(days) days to \(next.name)")
+    }
+
     /// 0...1 along the leg to the next island.
     var legProgress: Double {
         guard let next = nextIsland else { return 1 }
@@ -195,17 +205,25 @@ struct GrandLineProgress: Equatable, Sendable {
 
     // MARK: Crew rank
 
-    /// Rises with the bounty.
+    private static let ranks: [(minimum: Int, title: String)] = [
+        (0, String(localized: "Cabin Boy")),
+        (10_000_000, String(localized: "Rookie Pirate")),
+        (50_000_000, String(localized: "Pirate Captain")),
+        (100_000_000, String(localized: "Supernova")),
+        (300_000_000, String(localized: "Worst Generation")),
+        (1_000_000_000, String(localized: "Emperor of the Sea")),
+        (3_000_000_000, String(localized: "King of the Pirates"))
+    ]
+
     var rank: String {
-        switch bounty {
-        case ..<10_000_000: return String(localized: "Cabin Boy")
-        case ..<50_000_000: return String(localized: "Rookie Pirate")
-        case ..<100_000_000: return String(localized: "Pirate Captain")
-        case ..<300_000_000: return String(localized: "Supernova")
-        case ..<1_000_000_000: return String(localized: "Worst Generation")
-        case ..<3_000_000_000: return String(localized: "Emperor of the Sea")
-        default: return String(localized: "King of the Pirates")
-        }
+        Self.ranks.last { bounty >= $0.minimum }?.title ?? Self.ranks[0].title
+    }
+
+    var nextRank: (title: String, remaining: Int, fraction: Double)? {
+        guard let index = Self.ranks.firstIndex(where: { $0.minimum > bounty }), index > 0 else { return nil }
+        let previous = Self.ranks[index - 1].minimum
+        let next = Self.ranks[index]
+        return (next.title, next.minimum - bounty, Double(bounty - previous) / Double(next.minimum - previous))
     }
 
     // MARK: Devil Fruit

@@ -3,6 +3,7 @@ import SwiftData
 import WidgetKit
 import HealthKit
 import UIKit
+import os
 
 struct TodayView: View {
     @Environment(\.modelContext) var modelContext
@@ -141,9 +142,7 @@ struct TodayView: View {
             .navigationTitle(weekdayTitle)
             .navigationDestination(item: $openedSuggestion) { SuggestedWorkoutDestination(prescription: $0) }
             .navigationDestination(isPresented: $showingPersonaQuestionnaire) { PersonaQuestionnaireView() }
-            // Dojo ground: layered ink gradient + faint asanoha lattice behind
-            // the card stack.
-            .background(DojoBackground())
+            .dojoBackground()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -163,6 +162,15 @@ struct TodayView: View {
                 // Update an already-running daily-goal Live Activity, but do not
                 // spawn one just for opening the app (startIfNeeded: false).
                 Task { await refreshDailyGoalActivity(startIfNeeded: false) }
+            }
+            .task(id: logFeedback.token) {
+                do {
+                    _ = try await AchievementService(modelContext: modelContext).refreshForDisplay()
+                } catch is CancellationError {
+                    return
+                } catch {
+                    Logger.app.error("Achievement refresh failed: \(error.localizedDescription, privacy: .public)")
+                }
             }
             .onChange(of: logFeedback.token) { _, _ in
                 now = Date()
@@ -248,7 +256,7 @@ struct TodayView: View {
         let inputs = CharacterStateService.gatherInputs(modelContext: modelContext, timezone: timezone)
         let resolved = CharacterStateService.resolve(inputs: inputs)
         let protocolGoal = ProtocolGoalSnapshot.make(modelContext: modelContext, asOf: Date())
-        let variant = profile?.mascotVariant ?? "ninja_male"
+        let variant = profile?.dojoCompanion ?? "kohaku"
 
         defaults.set(resolved.state.rawValue, forKey: "mascotWidget.state")
         defaults.set(resolved.state.assetName(for: variant), forKey: "mascotWidget.assetName")
@@ -293,7 +301,6 @@ struct TodayView: View {
         if let next = milestones.nextPendingCelebration() {
             presentCelebration(next)
         }
-        _ = try? AchievementService(modelContext: modelContext).evaluate()  // MARK: try? justified - best-effort; failure logged inside the called function.
     }
 
     /// Shows `unlock` now, or defers it while another sheet is up (a second

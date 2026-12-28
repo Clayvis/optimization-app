@@ -93,11 +93,54 @@ All media files go in `Media/`. None ship by default; each is optional.
 | File | Kind | Size | Where it shows |
 |---|---|---|---|
 | `poster_photo.png` (or .jpg, .jpeg, .heic) | Picture | Portrait about 3:4, 600 x 800 px | Photo on your wanted poster (replaces the captain sprite there) |
-| `banner.png` (or .jpg, .jpeg, .heic) | Picture | About 3:1, 1200 x 400 px | Across the top of the Grand Line screen |
+| `banner.png` (or .jpg, .jpeg, .heic) | Picture | About 3:1, 1200 x 400 px | Default deck behind the captain, poster and port guide |
 | `background.png` (or .jpg, .jpeg, .heic) | Picture | Portrait, 1290 x 2796 px | Behind the Grand Line screen |
 | `intro.mp4` (or .mov, .m4v) | Clip | H.264 or HEVC, vertical 1080 x 1920 or horizontal 1920 x 1080 | Plays once the first time the Grand Line screen opens, then from its Clips list |
 | `victory.mp4` (or .mov, .m4v) | Clip | Same | Plays once a day when every goal is done (from the Grand Line card on Today) |
 | `bounty_up.mp4` (or .mov, .m4v) | Clip | Same | Tap the wanted poster |
+
+## Optional ports
+
+Your existing banner still works. To change scenery along the route, add
+wide pictures to `Media/` with these stems and the same formats as the banner.
+Keep the deck near the bottom edge. A personal poster photo still wins.
+
+| Picture | Example stop |
+|---|---|
+| `port_harbor` | Dawn Island |
+| `port_sunset` | Shells Town and the Ship tab |
+| `port_moon` | Loguetown |
+| `port_squall` | Reverse Mountain |
+| `port_desert` | Alabasta |
+| `port_lagoon` | Little Garden |
+| `port_winter` | Drum Island |
+| `port_sky` | Skypiea |
+
+Tap a stop on the Grand Line map to preview it. The location button returns
+to the ship. Only recorded days at sea move the ship.
+
+### Optional visitors
+
+The port guide accepts a single still from a sprite sheet for each stop.
+Keep `visitors.json` and the sheets in the same `Media/` folder. The keys
+are the days needed for each island in `GrandLineProgress.islands`. For
+example, this entry reads `Media/visitor_3.png` at Shells Town.
+
+```json
+{
+  "3": { "name": "First mate", "x": 10, "y": 20, "width": 80, "height": 96 }
+}
+```
+
+Coordinates are pixels from the upper left. Leave a margin of the flat
+background color at the top left of the chosen frame. That color becomes
+transparent on screen. The guide supports frames up to 512 by 512, sheets
+up to 4096 by 4096, names up to 48 characters and a guide up to 32 KiB.
+Keep the complete index in each update because a new index replaces the
+previous one. Missing artwork uses the captain or flag. No file is needed
+for the final island.
+
+## Clips
 
 Clips play full screen with sound and close when they end. Keep each clip
 under about 50 MB: in a Debug build it sits inside the app, and an import

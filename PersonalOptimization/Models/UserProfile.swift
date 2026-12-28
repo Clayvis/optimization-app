@@ -34,7 +34,7 @@ final class UserProfile {
     var hydrationQuickPicksOzCSV: String = "4,8,12,16,20,24,32"
 
     // M3.7 additions (Block 3 + Block 4) — additive with defaults.
-    var mascotVariant: String = "ninja_male"          // "ninja_male" | "ninja_female" | "custom"
+    var mascotVariant: String = "ninja_male"          // Stored legacy default. See dojoCompanion.
     var primaryGoal: String?                          // free-text user-stated goal
     var secondaryGoalsCSV: String = ""                // comma-separated secondary goals
     var equipmentAccess: String = "bodyweight"        // "gym" | "home_full" | "home_minimal" | "bodyweight" | "outdoor"
@@ -177,6 +177,22 @@ final class UserProfile {
 }
 
 extension UserProfile {
+    /// Older profiles used the same value for the default and the male ninja.
+    /// Give that default the new art without rewriting stored profiles. A
+    /// deliberate selection in the picker or setup always wins from then on.
+    var dojoCompanion: String {
+        get {
+            if mascotVariant == "ninja_male", metadata("mascot.explicitNinja", as: Bool.self) != true {
+                return "kohaku"
+            }
+            return mascotVariant
+        }
+        set {
+            mascotVariant = newValue
+            if newValue == "ninja_male" { setMetadata("mascot.explicitNinja", value: true) }
+        }
+    }
+
     static let measurementSystemKey = "profile.measurementSystem"
 
     /// True when the person chose centimetres, kilograms and millilitres.

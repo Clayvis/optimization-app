@@ -167,10 +167,11 @@ private struct DojoHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    dojoHeader
-
                     if GrandLineSkin.isActive {
-                        GrandLineHubCard()
+                        shipHeader
+                        GrandLineHubCard(aboard: true)
+                    } else {
+                        dojoHeader
                     }
 
                     SectionEyebrow(title: SkinWord.hubSectionTitle.text, tint: Theme.kin)
@@ -231,66 +232,123 @@ private struct DojoHubView: View {
             }
             .readableWidth(AdaptiveLayoutMetrics.wideReadableWidth)
             .navigationTitle(SkinWord.hubTitle.text)
-            .background(DojoBackground())
+            .dojoBackground()
         }
     }
 
-    /// Mascot hero. The Dojo is the character's home: the live state view
-    /// (breathing, tap feedback, trigger reason) plus the earned-numbers
-    /// strip. Falls back to the torii mark when the mascot is disabled.
-    private var dojoHeader: some View {
-        DojoCard(accent: Theme.kurenai) {
-            VStack(spacing: Theme.Space.m) {
-                if profiles.first?.mascotEnabled ?? true {
-                    CharacterView(size: 150)
-                        .frame(maxWidth: .infinity)
-                    NavigationLink("Meet your companion") {
-                        MascotReactionsGallery(variant: profiles.first?.mascotVariant ?? "ninja_male")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .accessibilityIdentifier("mascot.reactionsGallery")
-                } else {
-                    ZStack {
-                        Circle()
-                            .fill(Theme.kurenai.opacity(0.14))
-                        Image("ToriiGate")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 32, height: 32)
-                            .foregroundStyle(Theme.kurenai)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(width: 64, height: 64)
+    private var shipHeader: some View {
+        VStack(spacing: 10) {
+            if profiles.first?.mascotEnabled ?? true {
+                CharacterView(size: 124)
+                NavigationLink("Captain’s reactions") {
+                    MascotReactionsGallery(variant: profiles.first?.dojoCompanion ?? "kohaku")
                 }
-
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("mascot.reactionsGallery")
+            } else {
                 Text(SkinWord.hubTagline.text)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Theme.textPrimary)
-
-                // One row when it fits; stacked at large accessibility text
-                // sizes instead of running off the card.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Space.s) { statChips }
-                    VStack(spacing: Theme.Space.s) { statChips }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Workout streak \(workoutStreak) days, longest \(longestStreak) days, \(AchievementRegistry.earnedCount(achievements)) achievements earned")
+                    .font(.headline)
+                    .padding(.top)
             }
-            .frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.s) { statChips }
+                VStack(spacing: Theme.Space.s) { statChips }
+            }
+            .padding(.bottom, Theme.Space.m)
         }
+        .frame(maxWidth: .infinity)
+        .background(Theme.inkRaised)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .shadow(color: SeaPalette.navy.opacity(0.15), radius: 6, y: 3)
+    }
+
+    private var dojoHeader: some View {
+        VStack(spacing: 10) {
+            let enabled = profiles.first?.mascotEnabled ?? true
+            if enabled {
+                CharacterView(size: 134)
+            } else {
+                DojoBanner {
+                    Text(SkinWord.hubTagline.text).font(.system(.title2, design: .serif, weight: .bold))
+                } art: {
+                    DojoItem.lantern.icon(74)
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { dojoLinks(enabled) }
+                VStack(spacing: 6) { dojoLinks(enabled) }
+            }
+            .padding(.horizontal, 12)
+            if workoutStreak > 0 || longestStreak > 0 {
+                ViewThatFits(in: .horizontal) {
+                    HStack { streakChips }
+                    VStack { streakChips }
+                }
+            }
+        }
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .dojoCardSurface()
     }
 
     @ViewBuilder
-    private var statChips: some View {
+    private func dojoLinks(_ enabled: Bool) -> some View {
+        if enabled {
+            NavigationLink {
+                MascotReactionsGallery(variant: profiles.first?.dojoCompanion ?? "kohaku")
+            } label: {
+                Label("Reactions", systemImage: "sparkles")
+                    .font(.subheadline.bold()).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("mascot.reactionsGallery")
+        }
+        let count = AchievementRegistry.earnedCount(achievements)
+        NavigationLink {
+            AchievementsView()
+        } label: {
+            HStack(spacing: 6) {
+                DojoItem.cup.icon(26)
+                Text("\(count) earned")
+                Image(systemName: "chevron.right").font(.caption.bold())
+            }
+            .font(.subheadline.bold())
+            .foregroundStyle(Theme.kin)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Theme.kin.opacity(0.10), in: Capsule())
+        }
+        .accessibilityLabel("Achievements, \(count) earned. Open goals.")
+        .accessibilityIdentifier("dojo.goals")
+    }
+
+    @ViewBuilder
+    private var streakChips: some View {
         if workoutStreak > 0 {
             StatChip(systemImage: "flame.fill", text: "\(workoutStreak)d streak", tint: Theme.kin)
         }
         if longestStreak > 0 {
             StatChip(systemImage: "crown.fill", text: "best \(longestStreak)d", tint: Theme.textSecondary)
         }
-        StatChip(systemImage: "trophy.fill",
-                 text: "\(AchievementRegistry.earnedCount(achievements)) earned",
-                 tint: achievements.isEmpty ? Theme.textSecondary : Theme.kin)
+    }
+
+    @ViewBuilder
+    private var statChips: some View {
+        streakChips
+        let count = AchievementRegistry.earnedCount(achievements)
+        if GrandLineSkin.isActive {
+            let fresh = AchievementRegistry.pendingIDs(achievements).count
+            NavigationLink {
+                AchievementsView()
+            } label: {
+                StatChip(systemImage: "trophy.fill", text: fresh > 0 ? "\(fresh) new  ›" : "\(count) earned  ›", tint: Theme.kin)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Bounties, \(count) earned, \(fresh) new. Open goals.")
+            .accessibilityIdentifier("ship.bounties")
+        }
     }
 
     private var workoutStreak: Int {
@@ -299,6 +357,32 @@ private struct DojoHubView: View {
 
     private var longestStreak: Int {
         streaks.map(\.longestStreak).max() ?? 0
+    }
+
+    private func dojoTileArt(_ word: SkinWord) -> DojoItem? {
+        switch word {
+        case .tileLearning: .book
+        case .tileBody: .heart
+        case .tileNutrition: .rice
+        case .tileJourney: .map
+        case .tileBiomarkers: .vial
+        case .tileAchievements: .cup
+        case .tileSettings: .gear
+        default: nil
+        }
+    }
+
+    private func shipTileArt(_ word: SkinWord) -> SpriteSlot? {
+        switch word {
+        case .tileLearning: .crew(.navigator)
+        case .tileBody: .crew(.doctor)
+        case .tileNutrition: .crew(.cook)
+        case .tileJourney: .crew(.archaeologist)
+        case .tileBiomarkers: .crew(.doctor)
+        case .tileAchievements: .chestOpen
+        case .tileSettings: .crew(.shipwright)
+        default: nil
+        }
     }
 
     private func dojoTile<Destination: View>(
@@ -313,14 +397,28 @@ private struct DojoHubView: View {
             destination
         } label: {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Image(systemName: systemImage)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 44, height: 44)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
-                            .fill(tint.opacity(0.14))
-                    )
+                if GrandLineSkin.isActive, let slot = shipTileArt(word) {
+                    HStack {
+                        DeckSprite(slot: slot, size: 64)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(tint)
+                    }
+                } else if let item = dojoTileArt(word) {
+                    HStack(alignment: .top) {
+                        item.icon(56)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(tint)
+                    }
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous)
+                                .fill(tint.opacity(0.14))
+                        )
+                }
 
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(title)
@@ -330,14 +428,11 @@ private struct DojoHubView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(2)
+                        .lineLimit(GrandLineSkin.isActive ? nil : 2)
                 }
 
                 Spacer(minLength: 0)
 
-                Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(tint)
             }
             .padding()
             .frame(maxWidth: .infinity, minHeight: 172, alignment: .leading)

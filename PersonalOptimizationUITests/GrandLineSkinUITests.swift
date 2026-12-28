@@ -50,23 +50,36 @@ final class GrandLineSkinUITests: XCTestCase {
         // The in-memory fixture has no logged water. Use its remaining goal
         // and return through the same stack without modifying the fixture.
         let water = app.buttons["grandLine.open.hydration"]
-        XCTAssertTrue(reveal(water, in: app),
-                      "The Grand Line screen lists Water as an open goal. On screen: \(screen(app))")
-        water.tap()
-        // The tap can be lost: one sent while the list still glides after a
-        // swipe only stops the scroll (on the iPhone Duo the Water screen
-        // never opened). While Water can still take a tap, record the screen
-        // and tap again, once the row is still.
         let hydration = app.descendants(matching: .any)["hydration.dayType"]
-        for attempt in 1...2 where !hydration.waitForExistence(timeout: 8) && water.isHittableOnScreen(in: app) {
-            snapshot("05a-water-tap-\(attempt)-did-not-open", app)
-            _ = water.waitUntilStill(timeout: 5)
+        for attempt in 1...3 {
+            guard app.navigationBars["Grand Line"].exists else { break }
+            XCTAssertTrue(revealGoal(water, in: app),
+                          "Water is visible and still on Grand Line. On screen: \(screen(app))")
             water.tap()
+            if hydration.waitForExistence(timeout: 8) { break }
+            snapshot("05a-water-tap-\(attempt)-did-not-open", app)
         }
         XCTAssertTrue(hydration.waitForExistence(timeout: 15),
                       "Water opens from the Grand Line screen. On screen: \(screen(app))")
         snapshot("05b-water-from-grand-line", app)
         goBack(to: app.navigationBars["Grand Line"], in: app)
+
+        // Browsing ahead changes only the port guide. The ship stays put.
+        let next = app.buttons["grandLine.port.3"]
+        XCTAssertTrue(reveal(next, in: app), "Shells Town is available to preview")
+        snapshot("05c-port-guide", app)
+        next.tap()
+        let guide = app.descendants(matching: .any)["grandLine.portGuide"]
+        let showingNext = NSPredicate(format: "label CONTAINS %@", "Shells Town")
+        let preview = XCTNSPredicateExpectation(predicate: showingNext, object: guide)
+        XCTAssertEqual(XCTWaiter.wait(for: [preview], timeout: 5), .completed)
+        snapshot("05d-next-port", app)
+        let center = app.buttons["grandLine.voyage.center"]
+        XCTAssertTrue(reveal(center, in: app))
+        center.tap()
+        let home = NSPredicate(format: "label CONTAINS %@", "Dawn Island")
+        let backAtShip = XCTNSPredicateExpectation(predicate: home, object: guide)
+        XCTAssertEqual(XCTWaiter.wait(for: [backAtShip], timeout: 5), .completed)
 
         let crew = app.descendants(matching: .any)["grandLine.crew.swordsman"]
         for _ in 0..<6 where !crew.exists || !crew.isHittableOnScreen(in: app) { app.swipeUp() }
@@ -117,6 +130,76 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func test_bountiesShowGoalsAndLetYouPinAndEdit() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-grand-line", "--ui-testing-mascot", "--ui-testing-goals"]
+        app.launch()
+        XCTAssertTrue(waitForTab("Ship", symbol: "sailboat.fill", in: app, timeout: 20))
+        tapTab("Ship", symbol: "sailboat.fill", in: app)
+        let link = app.buttons["ship.bounties"]
+        XCTAssertTrue(waitUntilHittable(link))
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Bounties"].waitForExistence(timeout: 10))
+        let edit = app.buttons["achievements.edit"]
+        XCTAssertTrue(waitUntilHittable(edit))
+        snapshot("09-goals", app)
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Weekly goals"].waitForExistence(timeout: 8))
+        let meals = app.switches["achievements.toggle.nutrition"]
+        XCTAssertTrue(waitUntilHittable(meals))
+        meals.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: meals)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        snapshot("10-week", app)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["achievements.week.nutrition"].waitForExistence(timeout: 8))
+
+        let tabs = app.segmentedControls["achievements.tabs"]
+        let all = tabs.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All'")).firstMatch
+        XCTAssertTrue(waitUntilHittable(all))
+        all.tap()
+        let search = app.textFields["achievements.search"]
+        XCTAssertTrue(waitUntilHittable(search))
+        search.tap()
+        search.typeText("Iron Grip")
+        let pin = app.buttons["achievements.pin.lifts_35"]
+        XCTAssertTrue(waitUntilHittable(pin))
+        pin.tap()
+        tabs.buttons["Goals"].tap()
+        XCTAssertTrue(pin.waitForExistence(timeout: 8))
+        XCTAssertTrue(pin.label.contains("Unpin"))
+        snapshot("11-pinned", app)
+        tabs.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earned'")).firstMatch.tap()
+        XCTAssertTrue(waitUntilHittable(search))
+        XCTAssertTrue(app.descendants(matching: .any)["achievements.new"].waitForExistence(timeout: 5))
+        snapshot("12-earned", app)
+        search.tap()
+        search.typeText("Body and Mind")
+        let earned = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Body and Mind' AND label CONTAINS 'workout'")).firstMatch
+        XCTAssertTrue(earned.waitForExistence(timeout: 8))
+    }
+
+    func test_standardGoalsOpenWaterAndReturnToAchievements() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-goals"]
+        app.launch()
+        tapTab("Dojo", symbol: nil, in: app)
+        let tile = app.buttons["dojo.tile.achievements"]
+        XCTAssertTrue(reveal(tile, in: app))
+        tile.tap()
+        let board = app.navigationBars["Achievements"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        let water = app.buttons["achievements.week.water"]
+        XCTAssertTrue(waitUntilHittable(water))
+        snapshot("13-standard-goals", app)
+        water.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["hydration.dayType"].waitForExistence(timeout: 12))
+        goBack(to: board, in: app)
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+    }
+
     // MARK: - Helpers
 
     private func snapshot(_ name: String, _ app: XCUIApplication) {
@@ -163,17 +246,31 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(parent.waitForExistence(timeout: 10), "Back returns. On screen: \(screen(app))")
     }
 
+    /// Grand Line keeps its goal rows laid out offscreen. Use their frames
+    /// to drag in short steps, clear of both bars, and hold to stop momentum.
+    /// A missed tap can leave Water outside the window on the Duo.
+    private func revealGoal(_ goal: XCUIElement, in app: XCUIApplication) -> Bool {
+        let window = app.windows.firstMatch
+        let frame = window.frame
+        let target = frame.insetBy(dx: 0, dy: frame.height * 0.22)
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        for _ in 0..<5 {
+            guard goal.waitUntilStill(timeout: 5) else { return false }
+            let row = goal.frame
+            if target.contains(row) { return goal.isHittableOnScreen(in: app) }
+
+            let (start, end) = row.midY > frame.midY ? (lower, upper) : (upper, lower)
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        return false
+    }
+
     /// Swipes until `element` can take a tap: up first (a form creates rows
     /// only near the viewport), then back down, since one gliding swipe can
     /// carry a short section past the screen (seen on the iPhone Duo).
     ///
-    /// Then waits for the element to hold still. The rows around it can
-    /// still be moving when it first reads as hittable: a swipe glides on,
-    /// and the Grand Line screen rebuilds its open goals whenever the day
-    /// refreshes. A tap aimed at a frame read before that lands beside the
-    /// element or on a neighbour. On the iPhone Duo in CI on 2026-12-27 the
-    /// Water screen did not open; this is the likely cause, not a proven
-    /// one. If the glide carried the element away, it is revealed once more.
+    /// Wait for the row to settle, then check that it is still on screen.
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         for _ in 0..<2 {
             for _ in 0..<14 where !element.isHittableOnScreen(in: app) { app.swipeUp() }

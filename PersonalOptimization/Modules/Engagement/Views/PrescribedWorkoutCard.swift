@@ -102,11 +102,18 @@ struct PrescribedWorkoutCard: View {
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "figure.run.circle.fill")
-                    .foregroundStyle(.tint)
-                Text("TODAY'S PRESCRIPTION FOR YOU")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                if GrandLineSkin.isActive {
+                    Image(systemName: "figure.run.circle.fill")
+                        .foregroundStyle(.tint)
+                    Text("TODAY'S PRESCRIPTION FOR YOU")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                } else {
+                    DojoItem.weights.icon(32)
+                    Text("TODAY’S WORKOUT")
+                        .font(Theme.eyebrow).tracking(1.4)
+                        .foregroundStyle(Theme.textSecondary)
+                }
                 Spacer()
                 if loading {
                     ProgressView().controlSize(.small)
@@ -163,7 +170,7 @@ struct PrescribedWorkoutCard: View {
                     Label("Generate", systemImage: "wand.and.stars")
                         .font(.subheadline.weight(.semibold))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).tint(Theme.actionFill)
                 .disabled(loading)
             }
         }
@@ -216,7 +223,7 @@ struct PrescribedWorkoutCard: View {
                 Spacer()
                 if prescription.status == .accepted, prescription.sessionUUID != nil {
                     Button("Resume") { accept(prescription: prescription) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).tint(Theme.actionFill)
                         .accessibilityIdentifier("training.resumeSuggestion")
                 } else {
                 Button {
@@ -255,7 +262,7 @@ struct PrescribedWorkoutCard: View {
         .accessibilityLabel(label)
 
         if prominent {
-            button.buttonStyle(.borderedProminent)
+            button.buttonStyle(.borderedProminent).tint(Theme.actionFill)
         } else {
             button.buttonStyle(.bordered)
         }

@@ -18,17 +18,14 @@ struct MilestoneCelebrationSheet: View {
     }
 
     private var variant: String {
-        profiles.first?.mascotVariant ?? "ninja_male"
+        profiles.first?.dojoCompanion ?? "kohaku"
     }
 
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
             if let m = milestone {
-                Image(m.mascotState.assetName(for: variant))
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
+                MascotView(state: m.mascotState, variant: variant)
                     .frame(width: 200, height: 200)
                     .accessibilityLabel(m.mascotState.rawValue.capitalized)
                 Text(m.unlockTitle)

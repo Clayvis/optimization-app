@@ -11,22 +11,27 @@ enum SeaPalette {
 
     static let textPrimary = Theme.dyn(light: Theme.hex(0x2B1A0C), dark: Theme.hex(0xF3EAD7))
     static let textSecondary = Theme.dyn(light: Theme.hex(0x6B5133), dark: Theme.hex(0xA9BCD0))
-    static let textTertiary = Theme.dyn(light: Theme.hex(0x9C8563), dark: Theme.hex(0x6E8399))
+    static let textTertiary = Theme.dyn(light: Theme.hex(0x796346), dark: Theme.hex(0x92A9BF))
 
-    static let captainRed = Theme.hex(0xE23B2E)
+    // Text and symbols on parchment need darker pigments than those on navy.
+    static let captainRed = Theme.dyn(light: Theme.hex(0xB52D20), dark: Theme.hex(0xFF8071))
     static let captainRedDeep = Theme.hex(0x9C1F17)
-    static let treasureGold = Theme.hex(0xF2B531)
+    static let treasureGold = Theme.dyn(light: Theme.hex(0x83510B), dark: Theme.hex(0xFFCB58))
     static let treasureGoldDeep = Theme.hex(0xA8741A)
     static let treasureGoldLight = Theme.hex(0xFFE08A)
-    static let openWater = Theme.hex(0x2391D6)
-    static let jungle = Theme.hex(0x3FB86B)
-    static let devilFruit = Theme.hex(0x9B5CD6)
+    static let openWater = Theme.dyn(light: Theme.hex(0x096294), dark: Theme.hex(0x6ACBFF))
+    static let jungle = Theme.dyn(light: Theme.hex(0x176844), dark: Theme.hex(0x6AE0AC))
+    static let devilFruit = Theme.dyn(light: Theme.hex(0x71409A), dark: Theme.hex(0xC4A3FF))
+
+    /// Fixed dark ground behind type on top of imported art, in either appearance.
+    static let navy = Theme.hex(0x0C2239)
+    static let brass = Theme.hex(0xF7C461)
 
     /// Sky and sea for `SeaBackground`.
-    static let skyTop = Theme.dyn(light: Theme.hex(0x8FD3F4), dark: Theme.hex(0x081526))
+    static let skyTop = Theme.dyn(light: Theme.hex(0xC0E6F0), dark: Theme.hex(0x081526))
     static let skyHorizon = Theme.dyn(light: Theme.hex(0xFDE7B5), dark: Theme.hex(0x1B3354))
-    static let seaNear = Theme.dyn(light: Theme.hex(0x1B78B8), dark: Theme.hex(0x0A2A47))
-    static let seaFar = Theme.dyn(light: Theme.hex(0x4FB3E3), dark: Theme.hex(0x123B5E))
+    static let seaNear = Theme.dyn(light: Theme.hex(0x86C9D4), dark: Theme.hex(0x0A2A47))
+    static let seaFar = Theme.dyn(light: Theme.hex(0xA8DFDF), dark: Theme.hex(0x123B5E))
     static let foam = Theme.dyn(light: Color.white.opacity(0.55), dark: Color.white.opacity(0.16))
 
     /// Wanted poster paper and ink.

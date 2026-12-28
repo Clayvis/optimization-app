@@ -178,6 +178,57 @@ final class GrandLineSkinTests: XCTestCase {
         }
     }
 
+    func test_portArtworkAndRemainingDaysFollowTheRoute() {
+        for port in GrandLineProgress.islands {
+            let progress = GrandLineProgress(inputs: GrandLineInputs(daysAtSea: port.daysNeeded))
+            XCTAssertEqual(progress.currentIsland, port)
+            XCTAssertTrue(port.scenery.rawValue.hasPrefix("port_"))
+            XCTAssertEqual(port.scenery.kind, .picture)
+        }
+        XCTAssertEqual(GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 2)).nextPortLabel, "1 day to Shells Town")
+        XCTAssertEqual(GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 26)).currentIsland.scenery, .winter)
+        XCTAssertEqual(GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 50)).currentIsland.scenery, .sky)
+        XCTAssertEqual(GrandLineProgress(inputs: GrandLineInputs(daysAtSea: 400)).nextPortLabel, "Final island reached")
+    }
+
+    func test_crewAssignmentsMatchTheOpenGoalActions() {
+        XCTAssertEqual(CrewRole.assigned(to: "Train"), .swordsman)
+        XCTAssertEqual(CrewRole.assigned(to: "Learn"), .navigator)
+        XCTAssertEqual(CrewRole.assigned(to: "Water"), .sniper)
+        XCTAssertEqual(CrewRole.assigned(to: "Fast"), .helmsman)
+        XCTAssertNil(CrewRole.assigned(to: "Unknown"))
+    }
+
+    func test_importPortGuideCropsOnlyValidFramesAndReloadsScenery() async throws {
+        let source = tempRoot.appendingPathComponent("Source")
+        let destination = tempRoot.appendingPathComponent("Installed")
+        let assets = GrandLineAssets(roots: [destination], animates: false)
+        XCTAssertNil(assets.image(.harbor))
+        let bundled = GrandLineAssets(roots: [GrandLineAssets.bundledRoot].compactMap { $0 })
+        let png = try Data(contentsOf: XCTUnwrap(bundled.frameURLs(for: .captainIdle).first))
+        try touch("Media/visitor_0.png", in: source, bytes: Array(png))
+        try touch("Media/PORT_HARBOR.PNG", in: source, bytes: Array(png))
+        let record = #"{"0":{"name":"First mate","x":1,"y":2,"width":12,"height":14}}"#
+        try touch("Media/visitors.json", in: source, bytes: Array(record.utf8))
+        try touch("Media/unknown.json", in: source)
+        let result = try GrandLineImporter.importFolder(source, into: destination)
+        XCTAssertEqual(result.media, 3)
+        assets.reload()
+        XCTAssertNotNil(assets.image(.harbor))
+        let guide = try XCTUnwrap(assets.fileURL("visitors.json", in: "Media"))
+        let visitor = await PortVisitor.load(day: 0, guide: guide)
+        XCTAssertEqual(visitor?.name, "First mate")
+        XCTAssertEqual(visitor?.portrait.size, CGSize(width: 12, height: 14))
+        let absent = await PortVisitor.load(day: 3, guide: guide)
+        XCTAssertNil(absent)
+        try Data(record.replacingOccurrences(of: "12", with: "99999").utf8).write(to: guide)
+        let oversized = await PortVisitor.load(day: 0, guide: guide)
+        XCTAssertNil(oversized)
+        try Data("{}".utf8).write(to: guide)
+        let empty = await PortVisitor.load(day: 0, guide: guide)
+        XCTAssertNil(empty)
+    }
+
     func test_progress_bountyAddsUpEverySource() {
         let inputs = GrandLineInputs(daysAtSea: 10, currentStreak: 3, longestStreak: 4, workoutsCompleted: 6,
                                      learningMinutes: 150, fastsCompleted: 2, achievementsEarned: 1)
@@ -259,7 +310,7 @@ final class GrandLineSkinTests: XCTestCase {
         context.insert(streak)
         try context.save()
 
-        let inputs = GrandLineSnapshot.inputs(modelContext: context, calendar: calendar)
+        let inputs = GrandLineSnapshot.inputs(modelContext: context, calendar: calendar, asOf: day3)
         XCTAssertEqual(inputs.daysAtSea, 3, "Water day, fast day and the workout day")
         XCTAssertEqual(inputs.workoutsCompleted, 1)
         XCTAssertEqual(inputs.fastsCompleted, 1)

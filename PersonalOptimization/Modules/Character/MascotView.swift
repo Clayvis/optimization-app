@@ -30,6 +30,8 @@ struct MascotView: View {
             // One Piece skin: the captain sprite for this state (the owner's
             // PNG frames, or a placeholder until they're added).
             SpriteAnimationView(slot: GrandLineCaptain.slot(for: state))
+        } else if assetName == KohakuPose.asset {
+            KohakuSprite(pose: KohakuPose(rawValue: state.rawValue) ?? .neutral)
         } else if Self.assetExists(named: assetName) {
             Image(assetName)
                 .resizable()
@@ -57,8 +59,10 @@ struct MascotView: View {
 struct AnimatedMascotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mascotReducedMotion) private var appReduceMotion
+    @Environment(\.artworkPaused) private var artworkPaused
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var greeting = false
     @State private var sequenceStart = Date()
     @AppStorage("mascot.articulated") private var articulated = true
 
@@ -80,16 +84,35 @@ struct AnimatedMascotView: View {
         ZStack {
             if GrandLineSkin.isActive {
                 // One Piece skin: the captain's frames carry their own motion.
-                SpriteAnimationView(slot: GrandLineCaptain.slot(for: state))
+                SpriteAnimationView(slot: greeting ? .captainWave : GrandLineCaptain.slot(for: state))
+                    .frame(width: size, height: size)
+                    .task(id: interactionCount) {
+                        greeting = false
+                        let assets = GrandLineAssets.shared
+                        guard interactionCount > 0, !reduceMotion, !appReduceMotion,
+                              scenePhase == .active, assets.animates else { return }
+                        let count = assets.frames(for: .captainWave).count
+                        guard count > 0 else { return }
+                        greeting = true
+                        defer { greeting = false }
+                        do {
+                            try await Task.sleep(for: .seconds(min(2, Double(count) / SpriteSlot.captainWave.fps)))
+                        } catch { return }
+                    }
+            } else if variant == "kohaku" {
+                DojoFox(state: state, interactionCount: interactionCount,
+                        moving: isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion && !artworkPaused)
                     .frame(width: size, height: size)
             } else if isVisible && scenePhase == .active && !reduceMotion && !appReduceMotion {
                 if articulated {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: artworkPaused)) { tick in
                         MascotIllustration(stateName: state.rawValue, palette: .forVariant(variant),
                             motion: .sample(state: state.rawValue,
                                             elapsed: max(0, tick.date.timeIntervalSince(sequenceStart))))
                             .frame(width: size, height: size)
                     }
+                } else if artworkPaused {
+                    art
                 } else {
                     art
                         .phaseAnimator([false, true]) { content, raised in
@@ -117,7 +140,7 @@ struct AnimatedMascotView: View {
             } else {
                 art
             }
-            if let symbol = state.reactionSymbol {
+            if let symbol = state.reactionSymbol, GrandLineSkin.isActive || variant != "kohaku" {
                 Image(systemName: symbol)
                     .font(.system(size: max(12, min(22, size * 0.16)), weight: .semibold))
                     .foregroundStyle(state == .celebrating ? Theme.kin : Theme.matcha)
@@ -185,4 +208,51 @@ struct AnimatedMascotView: View {
             .frame(width: 160, height: 160)
     }
     .padding()
+}
+
+/// Frame swaps only. Idle takes two updates per blink. Leaving the screen,
+/// changing state or turning on Reduce Motion cancels the current sequence.
+private struct DojoFox: View {
+    let state: CharacterState
+    let interactionCount: Int
+    let moving: Bool
+    @State private var frame: KohakuPose?
+    @State private var greeted = 0
+
+    private struct Playback: Equatable {
+        let state: CharacterState
+        let taps: Int
+        let moving: Bool
+    }
+
+    var body: some View {
+        let idle = KohakuPose(rawValue: state.rawValue) ?? .neutral
+        KohakuSprite(pose: moving ? frame ?? idle : idle)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .background(alignment: .bottom) {
+                Ellipse().fill(.black.opacity(0.24)).frame(height: 8)
+                    .padding(.horizontal, 12)
+            }
+            .task(id: Playback(state: state, taps: interactionCount, moving: moving)) {
+                frame = nil
+                let wave = greeted != interactionCount
+                greeted = interactionCount
+                guard moving, !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
+                do {
+                    if wave {
+                        for pose in [KohakuPose.hello, .wave, .hello, .wave, .blink] {
+                            frame = pose
+                            try await Task.sleep(for: .milliseconds(190))
+                        }
+                        frame = nil
+                    }
+                    while state == .neutral && !Task.isCancelled {
+                        try await Task.sleep(for: .seconds(4))
+                        frame = .blink
+                        try await Task.sleep(for: .milliseconds(160))
+                        frame = nil
+                    }
+                } catch { return }
+            }
+    }
 }

@@ -95,6 +95,20 @@ struct PersonalOptimizationApp: App {
                     do { try ScheduleSeed.seedIfNeeded(modelContext: container.mainContext) }
                     catch { Logger.app.error("Schedule UI fixture failed: \(error.localizedDescription)") }
                 }
+                if ProcessInfo.processInfo.arguments.contains("--ui-testing-goals") {
+                    let store = DailyLogStore(modelContext: container.mainContext, calendar: fixtureCalendar)
+                    let today = fixtureCalendar.startOfDay(for: Date())
+                    for offset in [0, 2, 4, 6, 9, 11, 15, 16] {
+                        guard let date = fixtureCalendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+                        let log = store.upsert(for: date)
+                        log.guitarMinutes = 15
+                        log.courseworkMinutes = 10
+                        if offset < 5 {
+                            log.waterOz = 160
+                            container.mainContext.insert(WorkoutEvent(date: date, completed: true, source: .lift))
+                        }
+                    }
+                }
                 if ProcessInfo.processInfo.arguments.contains("--ui-testing-suggested-lift") {
                     let plan = #"{"exercises":[{"name":"Goblet squat","sets":3,"reps":10,"weightLbs":40,"restSec":90,"rir":2},{"name":"Seated calf raise","sets":3,"reps":12}]}"#
                     let suggestion = PrescribedWorkout(generatedAt: Date(), forDate: fixtureCalendar.startOfDay(for: Date()),

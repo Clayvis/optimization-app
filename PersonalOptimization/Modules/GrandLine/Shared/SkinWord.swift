@@ -97,7 +97,7 @@ enum SkinWord: String, CaseIterable, Sendable {
         case .tileBiomarkers: return String(localized: "Doctor's Lab")
         case .tileBiomarkersSubtitle: return String(localized: "Labs and health signals")
         case .tileAchievements: return String(localized: "Bounties")
-        case .tileAchievementsSubtitle: return String(localized: "Wanted posters you've earned")
+        case .tileAchievementsSubtitle: return String(localized: "Weekly crew goals and achievements")
         case .tileSettings: return String(localized: "Captain's Quarters")
         case .tileSettingsSubtitle: return String(localized: "Settings, profile, devices")
         case .todayProtocol: return String(localized: "Today's Voyage")

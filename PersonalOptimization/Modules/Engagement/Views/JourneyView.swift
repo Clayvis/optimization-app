@@ -50,7 +50,7 @@ struct JourneyView: View {
         .readableWidth()
         .navigationTitle(SkinWord.screenJourney.text)
         .scrollContentBackground(.hidden)
-        .background(DojoBackground())
+        .dojoBackground()
     }
 
     // MARK: - Year heatmap
