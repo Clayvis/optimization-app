@@ -182,9 +182,28 @@ final class NotificationService {
             options: []
         )
 
+        // "Still working out?" for a workout left open on this iPhone. Finish
+        // it opens Train (the In progress banner); Keep going asks later.
+        let keepGoing = UNNotificationAction(
+            identifier: ForgottenWorkoutReminder.keepAction,
+            title: String(localized: "Keep going"),
+            options: []
+        )
+        let finishIt = UNNotificationAction(
+            identifier: ForgottenWorkoutReminder.finishAction,
+            title: String(localized: "Finish it"),
+            options: [.foreground]
+        )
+        let forgottenWorkout = UNNotificationCategory(
+            identifier: ForgottenWorkoutReminder.category,
+            actions: [finishIt, keepGoing],
+            intentIdentifiers: [],
+            options: []
+        )
+
         center.setNotificationCategories([hydration, fastStart, fastEnd, learning,
                                           reminderFastStart, reminderFastEnd, reminderWorkout,
-                                          reminderWater, reminderPractice])
+                                          reminderWater, reminderPractice, forgottenWorkout])
     }
 
     // MARK: - Request helpers
@@ -294,6 +313,36 @@ final class NotificationService {
         content.sound = .default
         content.userInfo = [NotificationIdentifier.routeKey: route]
         return UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    }
+
+    // MARK: - Still working out?
+
+    /// Replaces the pending "Still working out?" questions (`identifiers`)
+    /// with `questions`, for a workout left open on this iPhone.
+    func replaceForgottenWorkoutQuestions(_ questions: [ForgottenWorkoutReminder.Question],
+                                          removing identifiers: [String]) async {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        let timezone = UserCalendar.deviceCalendar().timeZone
+        for question in questions {
+            let request = Self.makeRequest(
+                id: question.identifier,
+                title: question.title,
+                body: question.body,
+                category: ForgottenWorkoutReminder.category,
+                fireDate: question.fireDate,
+                timezone: timezone,
+                route: ForgottenWorkoutReminder.route
+            )
+            do {
+                try await center.add(request)
+            } catch {
+                logger.warning("Still-working-out question add failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    func cancelForgottenWorkoutQuestions(identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
     /// Remove previously scheduled habit reminders after upgrading to status.

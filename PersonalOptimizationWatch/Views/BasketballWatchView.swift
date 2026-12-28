@@ -95,6 +95,7 @@ struct BasketballWatchView: View {
             refreshWater()
             return
         }
+        guard await flow.countdown() else { return }
         await begin(withHealth: true)
         refreshWater()
     }

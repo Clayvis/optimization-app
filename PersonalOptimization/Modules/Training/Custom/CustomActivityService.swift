@@ -155,6 +155,9 @@ final class CustomActivityService {
         modelContext.delete(session)
         try modelContext.save()
         logger.info("Discarded an unfinished \(name, privacy: .public) session at the user's request")
+        #if os(iOS)
+        WorkoutLiveActivityController.dismissAllSync()
+        #endif
     }
 
     /// True when there's a session for `template` today with durationMinutes==0.
@@ -239,6 +242,9 @@ final class CustomActivityService {
             healthKit: healthKit,
             modelContainer: modelContext.container
         )
+        #if os(iOS)
+        WorkoutLiveActivityController.dismissAllSync()
+        #endif
         guard let effort else { return nil }
         return recorder.enrichLater(window, input: effort) { heartRate in
             if let average = heartRate.averageBPM { session.avgHR = average }

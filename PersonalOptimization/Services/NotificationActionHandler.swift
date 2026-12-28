@@ -79,6 +79,22 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
             // Default tap opens the app. No quick actions defined for
             // these categories yet.
             break
+        case ForgottenWorkoutReminder.category:
+            handleForgottenWorkoutAction(actionId)
+        default:
+            break
+        }
+    }
+
+    /// "Still working out?": Keep going asks again later; Finish it opens
+    /// Train, where the In progress banner finishes the workout.
+    private func handleForgottenWorkoutAction(_ actionId: String) {
+        switch actionId {
+        case ForgottenWorkoutReminder.keepAction:
+            ForgottenWorkoutReminder.keepGoing()
+        case ForgottenWorkoutReminder.finishAction:
+            pendingRoute = ForgottenWorkoutReminder.route
+            NotificationCenter.default.post(name: .openAppRoute, object: ForgottenWorkoutReminder.route)
         default:
             break
         }
