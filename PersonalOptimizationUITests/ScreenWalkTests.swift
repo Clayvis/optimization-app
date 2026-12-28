@@ -368,7 +368,7 @@ final class ScreenWalkTests: XCTestCase {
         guard element.exists else { return false }
         let frame = element.frame
         guard !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite,
-              app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+              app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
     }
 }

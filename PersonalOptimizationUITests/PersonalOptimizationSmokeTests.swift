@@ -137,13 +137,22 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         // neighbour (Quick add meal sits right under the card). Tap only
         // once the card has stopped moving.
         _ = card.waitUntilStill()
+        // Settling can also carry the card below the window; scroll it back.
+        if !canTap(card, in: app) {
+            for _ in 0..<4 where !canTap(card, in: app) { app.swipeUp() }
+            _ = card.waitUntilStill(timeout: 5)
+        }
         card.tap()
 
         let addBreakfast = app.buttons["nutrition.add.breakfast"]
-        // A tap can also be lost outright, leaving the card on screen. While
-        // the card can still take a tap, send it again, as openScheduleRow
-        // does.
-        for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && canTap(card, in: app) {
+        // A tap can also be lost outright, or Today can relayout as it lands
+        // and carry the card off screen (seen on the Duo once Today grew).
+        // While Today still shows the card, bring it back into view and send
+        // the tap again, as openScheduleRow does.
+        for _ in 0..<2 where !addBreakfast.waitForExistence(timeout: 8) && card.exists {
+            for _ in 0..<4 where !canTap(card, in: app) { app.swipeUp() }
+            for _ in 0..<6 where !canTap(card, in: app) { app.swipeDown() }
+            guard canTap(card, in: app) else { break }
             _ = card.waitUntilStill(timeout: 5)
             card.tap()
         }
@@ -976,9 +985,12 @@ final class PersonalOptimizationSmokeTests: XCTestCase {
         let frame = element.frame
         // The center must be on screen, not just a sliver of the frame: a
         // row clipped to a sliver has no activation point, and isHittable
-        // then records a failure instead of returning false.
+        // then records a failure instead of returning false. "On screen" is
+        // the app's window, not app.frame: on the iPhone Duo the window can
+        // be shorter than the app's frame, and a row whose center sat below
+        // the window passed this check and took a tap that landed nowhere.
         guard !frame.isEmpty, frame.minX.isFinite, frame.minY.isFinite,
-              app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+              app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
     }
 
