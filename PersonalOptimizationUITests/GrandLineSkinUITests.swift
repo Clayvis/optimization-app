@@ -50,18 +50,14 @@ final class GrandLineSkinUITests: XCTestCase {
         // The in-memory fixture has no logged water. Use its remaining goal
         // and return through the same stack without modifying the fixture.
         let water = app.buttons["grandLine.open.hydration"]
-        XCTAssertTrue(reveal(water, in: app),
-                      "The Grand Line screen lists Water as an open goal. On screen: \(screen(app))")
-        water.tap()
-        // The tap can be lost: one sent while the list still glides after a
-        // swipe only stops the scroll (on the iPhone Duo the Water screen
-        // never opened). While Water can still take a tap, record the screen
-        // and tap again, once the row is still.
         let hydration = app.descendants(matching: .any)["hydration.dayType"]
-        for attempt in 1...2 where !hydration.waitForExistence(timeout: 8) && water.isHittableOnScreen(in: app) {
-            snapshot("05a-water-tap-\(attempt)-did-not-open", app)
-            _ = water.waitUntilStill(timeout: 5)
+        for attempt in 1...3 {
+            guard app.navigationBars["Grand Line"].exists else { break }
+            XCTAssertTrue(revealGoal(water, in: app),
+                          "Water is visible and still on Grand Line. On screen: \(screen(app))")
             water.tap()
+            if hydration.waitForExistence(timeout: 8) { break }
+            snapshot("05a-water-tap-\(attempt)-did-not-open", app)
         }
         XCTAssertTrue(hydration.waitForExistence(timeout: 15),
                       "Water opens from the Grand Line screen. On screen: \(screen(app))")
@@ -250,17 +246,31 @@ final class GrandLineSkinUITests: XCTestCase {
         XCTAssertTrue(parent.waitForExistence(timeout: 10), "Back returns. On screen: \(screen(app))")
     }
 
+    /// Grand Line keeps its goal rows laid out offscreen. Use their frames
+    /// to drag in short steps, clear of both bars, and hold to stop momentum.
+    /// A missed tap can leave Water outside the window on the Duo.
+    private func revealGoal(_ goal: XCUIElement, in app: XCUIApplication) -> Bool {
+        let window = app.windows.firstMatch
+        let frame = window.frame
+        let target = frame.insetBy(dx: 0, dy: frame.height * 0.22)
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        for _ in 0..<5 {
+            guard goal.waitUntilStill(timeout: 5) else { return false }
+            let row = goal.frame
+            if target.contains(row) { return goal.isHittableOnScreen(in: app) }
+
+            let (start, end) = row.midY > frame.midY ? (lower, upper) : (upper, lower)
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        return false
+    }
+
     /// Swipes until `element` can take a tap: up first (a form creates rows
     /// only near the viewport), then back down, since one gliding swipe can
     /// carry a short section past the screen (seen on the iPhone Duo).
     ///
-    /// Then waits for the element to hold still. The rows around it can
-    /// still be moving when it first reads as hittable: a swipe glides on,
-    /// and the Grand Line screen rebuilds its open goals whenever the day
-    /// refreshes. A tap aimed at a frame read before that lands beside the
-    /// element or on a neighbour. On the iPhone Duo in CI on 2026-12-27 the
-    /// Water screen did not open; this is the likely cause, not a proven
-    /// one. If the glide carried the element away, it is revealed once more.
+    /// Wait for the row to settle, then check that it is still on screen.
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         for _ in 0..<2 {
             for _ in 0..<14 where !element.isHittableOnScreen(in: app) { app.swipeUp() }
