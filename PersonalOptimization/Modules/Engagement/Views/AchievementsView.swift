@@ -315,7 +315,7 @@ struct AchievementsView: View {
             (category == nil || category == item.category)
             && (tab != .earned || dates[item.id] != nil)
             && (query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
-                || item.description.localizedCaseInsensitiveContains(query))
+                || item.detail.localizedCaseInsensitiveContains(query))
         }
         if tab == .earned {
             return matches.sorted { (dates[$0.id] ?? .distantPast) > (dates[$1.id] ?? .distantPast) }
@@ -355,7 +355,7 @@ struct AchievementsView: View {
                     Text("\(port.sea) · Day \(port.daysNeeded)")
                         .font(.subheadline).foregroundStyle(Theme.textSecondary)
                 } else {
-                    Text(item.description).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    Text(item.detail).font(.subheadline).foregroundStyle(Theme.textSecondary)
                 }
                 if let earned {
                     Label(earned.formatted(date: .abbreviated, time: .omitted), systemImage: "checkmark.seal.fill")

@@ -179,7 +179,7 @@ final class AchievementServiceTests: XCTestCase {
 
     func test_progressionCatalogCoversTheFullVoyageAndKeepsDistinctTargets() {
         let items = AchievementRegistry.allAchievements
-        XCTAssertEqual(items.count, 140)
+        XCTAssertEqual(items.count, 191)
         XCTAssertEqual(Set(items.map { "\($0.metric.rawValue):\($0.target)" }).count, items.count)
         XCTAssertTrue(items.allSatisfy { $0.target > 0 && !$0.description.isEmpty && !$0.title.isEmpty })
         let targets = Set(items.filter { $0.metric == .activeDays }.map(\.target))

@@ -59,6 +59,7 @@
 		0A3B2BE2821874C02AE2CB97 /* HealthKitWriteFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E2F176E45BD213279FBE22 /* HealthKitWriteFailure.swift */; };
 		0A44E9D67E3B460AEFB44FE4 /* biomarker_aliases.json in Resources */ = {isa = PBXBuildFile; fileRef = B5CFD3E1EBBF79659B1304D3 /* biomarker_aliases.json */; };
 		0A6998F783C4E9E5B8CAAFF8 /* AchievementServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767C441A50BCAE7B2F4A48BE /* AchievementServiceTests.swift */; };
+		50E2CE69F459B93D5227A7C0 /* AchievementHealthHabitsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7323CEDEF5C357453BB983 /* AchievementHealthHabitsTests.swift */; };
 		0A91AFC5597AA8D089350555 /* PhenoAgeCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544D51C289F88D3C72AFE477 /* PhenoAgeCalculator.swift */; };
 		0AF1C06D93656C69564276F6 /* WorkoutEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CADA8B9C2AAA96402E53588 /* WorkoutEvent.swift */; };
 		0B059D830B30765E0B8DA2BF /* SchemaV12.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5794A714DE8E2A26E6C9AF /* SchemaV12.swift */; };
@@ -603,6 +604,8 @@
 		C236712325E54E3B720576D1 /* UserPersona.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88DC731AC11F3634CB612185 /* UserPersona.swift */; };
 		B466B9784AEB538A1B080EA9 /* AchievementProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9CCF96F6B089ECE7E185C10 /* AchievementProgress.swift */; };
 		15EB4C825AF3A0D26DF73B29 /* AchievementCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C18872DC3DF780B3977F86A /* AchievementCatalog.swift */; };
+		21A00D5173932D6277963AC3 /* AchievementPirateCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2BE59F6D44803B71B0D133 /* AchievementPirateCopy.swift */; };
+		20875F4F822E2DDEDF3BF49B /* AchievementCatalog+Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = 398B5E43B29B5355AFA0D5F9 /* AchievementCatalog+Health.swift */; };
 		C27AB0E1EFC5D0E494B2DCB6 /* AchievementRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8D93A5E5FE30970CCC17B9A /* AchievementRegistry.swift */; };
 		C2A16CC968C31009FDB5CF48 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F095AE1CB9BE0D92DEE423F /* WorkoutLiveActivity.swift */; };
 		C2AF6BC9BEB297D75F8B4223 /* ArchiveBackgroundScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 256B1B8FB28C96B3F972B502 /* ArchiveBackgroundScheduler.swift */; };
@@ -1121,6 +1124,7 @@
 		762E8062DD220041FD8394B9 /* HydrationRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HydrationRulesTests.swift; sourceTree = "<group>"; };
 		3BBCAE8E1312922E70696B41 /* ForgottenWorkoutCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgottenWorkoutCheckTests.swift; sourceTree = "<group>"; };
 		767C441A50BCAE7B2F4A48BE /* AchievementServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementServiceTests.swift; sourceTree = "<group>"; };
+		BE7323CEDEF5C357453BB983 /* AchievementHealthHabitsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementHealthHabitsTests.swift; sourceTree = "<group>"; };
 		768FF38C73B55D4B98A7A1AD /* AchievementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementsView.swift; sourceTree = "<group>"; };
 		7838EE32258FECAA2335A612 /* KeychainServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainServiceTests.swift; sourceTree = "<group>"; };
 		78B6CBBB02D87C77CA3EF209 /* PimsleurDeepLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PimsleurDeepLinkTests.swift; sourceTree = "<group>"; };
@@ -1232,6 +1236,8 @@
 		B7FE88D2664433A27E8CDBC4 /* DailyWorkoutProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWorkoutProgress.swift; sourceTree = "<group>"; };
 		E9CCF96F6B089ECE7E185C10 /* AchievementProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementProgress.swift; sourceTree = "<group>"; };
 		0C18872DC3DF780B3977F86A /* AchievementCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementCatalog.swift; sourceTree = "<group>"; };
+		0F2BE59F6D44803B71B0D133 /* AchievementPirateCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementPirateCopy.swift; sourceTree = "<group>"; };
+		398B5E43B29B5355AFA0D5F9 /* AchievementCatalog+Health.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AchievementCatalog+Health.swift"; sourceTree = "<group>"; };
 		B8D93A5E5FE30970CCC17B9A /* AchievementRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementRegistry.swift; sourceTree = "<group>"; };
 		B8DE71D468B74D040F0520D0 /* LearningService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningService.swift; sourceTree = "<group>"; };
 		BA5FFEBC9F3F6FF8A281F5CB /* WorkoutImportServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutImportServiceTests.swift; sourceTree = "<group>"; };
@@ -1604,6 +1610,7 @@
 			children = (
 				9ECD6AA3DC5EA3D087A29048 /* Schedule */,
 				767C441A50BCAE7B2F4A48BE /* AchievementServiceTests.swift */,
+				BE7323CEDEF5C357453BB983 /* AchievementHealthHabitsTests.swift */,
 				F664DC7F05B40A501D406F30 /* PartnerTests.swift */,
 				F8DEDB3FB184903112B33139 /* AdaptiveLayoutTests.swift */,
 				ADD6AE4177CF18D51EC8EA5E /* AdaptiveNotificationTimingTests.swift */,
@@ -1978,6 +1985,8 @@
 				40D5759232D6CA3A22C0DE7B /* Views */,
 				E9CCF96F6B089ECE7E185C10 /* AchievementProgress.swift */,
 				0C18872DC3DF780B3977F86A /* AchievementCatalog.swift */,
+				0F2BE59F6D44803B71B0D133 /* AchievementPirateCopy.swift */,
+				398B5E43B29B5355AFA0D5F9 /* AchievementCatalog+Health.swift */,
 				B8D93A5E5FE30970CCC17B9A /* AchievementRegistry.swift */,
 				1062CC2459C7A93D354C83F2 /* ActivityArchiveService.swift */,
 				0A0F4DD826875BB4569DF6A3 /* AdaptiveNotificationTiming.swift */,
@@ -2742,6 +2751,7 @@
 				2259003ED0ADCE44A10942BA /* PrivacyPolicyTests.swift in Sources */,
 				2BEDE81F3BD04AF276C453C6 /* AppFeedbackTests.swift in Sources */,
 				0A6998F783C4E9E5B8CAAFF8 /* AchievementServiceTests.swift in Sources */,
+				50E2CE69F459B93D5227A7C0 /* AchievementHealthHabitsTests.swift in Sources */,
 				B42E9BC91C2C56E2DAEC7628 /* PartnerTests.swift in Sources */,
 				D6F7B356DE3F4BE27C099AF8 /* ActiveStatusServiceTests.swift in Sources */,
 				486AEA43F8F038099A271298 /* AdaptiveLayoutTests.swift in Sources */,
@@ -2886,6 +2896,8 @@
 				BD32108E478C210DBF8C4C33 /* Achievement.swift in Sources */,
 				B466B9784AEB538A1B080EA9 /* AchievementProgress.swift in Sources */,
 				15EB4C825AF3A0D26DF73B29 /* AchievementCatalog.swift in Sources */,
+				21A00D5173932D6277963AC3 /* AchievementPirateCopy.swift in Sources */,
+				20875F4F822E2DDEDF3BF49B /* AchievementCatalog+Health.swift in Sources */,
 				C27AB0E1EFC5D0E494B2DCB6 /* AchievementRegistry.swift in Sources */,
 				7EAB9338C524A5B99BBAD545 /* AchievementsView.swift in Sources */,
 				E4CB1930DFF633B10328D1E3 /* ActiveStatusService.swift in Sources */,

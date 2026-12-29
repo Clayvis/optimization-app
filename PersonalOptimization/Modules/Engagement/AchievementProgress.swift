@@ -173,11 +173,101 @@ struct AchievementProgress: Sendable {
         let high = Set(archives.filter { $0.masterMetric >= 0.75 }.map { calendar.startOfDay(for: $0.date) })
         values[.perfect] = perfect.count
         values[.highRun] = Self.longestRun(high, calendar: calendar)
+
+        try Task.checkCancellation()
+        try addHealthAndHabits(to: &values, context: context, request: request, logs: logs,
+                               counters: counters, days: (water: water, study: study, training: training,
+                                                          meals: mealDays))
         result.totals = values
         return result
     }
 
-    private static func longestRun(_ days: Set<Date>, calendar: Calendar) -> Int {
+    /// Best runs of days in a row, Health signals already synced into the
+    /// daily log, fast lengths and comebacks (Dec 2026 expansion).
+    private static func addHealthAndHabits(
+        to values: inout [AchievementMetric: Int], context: ModelContext, request: Request,
+        logs: [DailyLog], counters: [StreakCounter],
+        days: (water: Set<Date>, study: Set<Date>, training: Set<Date>, meals: Set<Date>)
+    ) throws {
+        let calendar = request.calendar
+        let date = request.date
+        func counter(_ domain: StreakDomain) -> StreakCounter? {
+            counters.first { $0.domain == domain.rawValue }
+        }
+        func best(_ domain: StreakDomain) -> Int {
+            max(counter(domain)?.currentStreak ?? 0, counter(domain)?.longestStreak ?? 0)
+        }
+        func current(_ domain: StreakDomain) -> Int { counter(domain)?.currentStreak ?? 0 }
+        func logDays(_ include: (DailyLog) -> Bool) -> Set<Date> {
+            Set(logs.filter(include).map { calendar.startOfDay(for: $0.date) })
+        }
+
+        values[.waterRun] = longestRun(days.water, calendar: calendar)
+        values[.studyRun] = longestRun(days.study, calendar: calendar)
+        values[.foodRun] = longestRun(days.meals, calendar: calendar)
+        // The streak engine bridges scheduled rest days, so training and
+        // fasting runs read its best rather than raw days in a row.
+        values[.workoutRun] = best(.workout)
+        values[.fastingRun] = best(.fasting)
+        values[.fourStreaks] = min(current(.workout), current(.fasting), current(.hydration), current(.learning))
+        values[.waterWorkoutStreak] = min(current(.workout), current(.hydration))
+
+        // Same days the Voyage counts: water, learning or a closed fast, or a credited workout.
+        var active = logDays { log in
+            log.waterOz > 0 || ProtocolRules.learningMinutes(log: log) > 0 || log.fastEnd.map { $0 <= date } == true
+        }
+        active.formUnion(days.training)
+        values[.activeRun] = longestRun(active, calendar: calendar)
+
+        let drinks = try context.fetch(FetchDescriptor<HydrationEntry>(
+            predicate: #Predicate { $0.date <= date && $0.amountOz > 0 }))
+        values[.morningWater] = Set(drinks
+            .filter { calendar.component(.hour, from: $0.date) < morningCutoffHour }
+            .map { calendar.startOfDay(for: $0.date) }).count
+
+        let rested = logDays { ($0.sleepHours ?? 0) >= 7 }
+        values[.sleepNights] = logDays { ($0.sleepHours ?? 0) > 0 }.count
+        values[.restedNights] = rested.count
+        values[.restedRun] = longestRun(rested, calendar: calendar)
+        values[.restedWaterDays] = rested.intersection(days.water).count
+        values[.mindful] = logs.reduce(0) { $0 + max(0, $1.mindfulMinutes ?? 0) }
+        values[.daylightDays] = logDays { ($0.timeInDaylightMinutes ?? 0) >= 30 }.count
+        values[.standDays] = logDays { ($0.appleStandHours ?? 0) >= 12 }.count
+        let stepDays = logDays { ($0.stepCount ?? 0) >= 10_000 }
+        values[.stepDays] = stepDays.count
+        values[.stepRun] = longestRun(stepDays, calendar: calendar)
+        values[.steps] = logs.reduce(0) { $0 + max(0, $1.stepCount ?? 0) }
+        values[.exerciseRun] = longestRun(logDays { ($0.appleExerciseMinutes ?? 0) >= 30 }, calendar: calendar)
+        values[.comebacks] = comebackCount(days.training, minimumGapDays: 7, calendar: calendar)
+        values[.weekendDays] = days.training.filter { ProtocolRules.isoWeekday(for: $0, calendar: calendar) >= 6 }.count
+
+        let fastHours = logs.compactMap { log -> Double? in
+            guard let start = log.fastStart, let end = log.fastEnd, end > start, end <= date else { return nil }
+            return end.timeIntervalSince(start) / 3600
+        }
+        values[.longFasts] = fastHours.filter { $0 >= 16 }.count
+        values[.extraLongFasts] = fastHours.filter { $0 >= 18 }.count
+        values[.weighIns] = logDays { $0.weightLbs != nil }.count
+        values[.scans] = try context.fetchCount(FetchDescriptor<InBodyScan>(predicate: #Predicate { $0.date <= date }))
+        values[.labs] = try context.fetchCount(FetchDescriptor<LabDraw>(predicate: #Predicate { $0.date <= date }))
+    }
+
+    /// Local hour before which a drink counts toward the morning water achievements.
+    static let morningCutoffHour = 10
+
+    /// Times the user came back: a day in `days` reached after at least
+    /// `minimumGapDays` days with none. A first day is no comeback.
+    static func comebackCount(_ days: Set<Date>, minimumGapDays: Int, calendar: Calendar) -> Int {
+        let sorted = Set(days.map { calendar.startOfDay(for: $0) }).sorted()
+        var count = 0
+        for (earlier, later) in zip(sorted, sorted.dropFirst()) {
+            let gap = calendar.dateComponents([.day], from: earlier, to: later).day ?? 0
+            if gap - 1 >= minimumGapDays { count += 1 }
+        }
+        return count
+    }
+
+    static func longestRun(_ days: Set<Date>, calendar: Calendar) -> Int {
         var best = 0
         var current = 0
         for day in days.sorted() {

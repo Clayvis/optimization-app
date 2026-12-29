@@ -17,7 +17,18 @@ struct AchievementDefinition: Sendable, Identifiable {
         return GrandLineProgress.islands.first { $0.daysNeeded == target }
     }
 
-    var title: String { port?.name ?? name }
+    var title: String {
+        if let port { return port.name }
+        guard GrandLineSkin.isActive, let line = AchievementPirateCopy.line(for: id) else { return name }
+        return line.name
+    }
+
+    /// Description to show: pirate wording while the Grand Line skin is on
+    /// (where one is written), the standard description otherwise.
+    var detail: String {
+        guard GrandLineSkin.isActive, let line = AchievementPirateCopy.line(for: id) else { return description }
+        return line.description
+    }
 }
 
 enum AchievementMetric: String, Sendable {
@@ -25,16 +36,27 @@ enum AchievementMetric: String, Sendable {
     case volume, meters, waterDays, minutes, dualStreak, tripleStreak, mascot, schedule
     case activeIntentions, diagnostics, highRun, perfect, activeDays, studyDays, foodDays
     case japanese, guitar, coursework, music, trainStudy, trainWater, activities, balancedWeeks, multiStudy
+    // Health and habit expansion (Dec 2026): best runs of days in a row and Health totals.
+    case waterRun, morningWater, workoutRun, studyRun, fastingRun, foodRun, activeRun
+    case fourStreaks, waterWorkoutStreak, restedWaterDays
+    case sleepNights, restedRun, restedNights, mindful, daylightDays, standDays
+    case stepDays, stepRun, steps, exerciseRun, comebacks, weekendDays
+    case longFasts, extraLongFasts, weighIns, scans, labs
 
     func counter(_ value: Int, target: Int) -> String {
         let suffix: String
         switch self {
         case .volume: suffix = " lb"
         case .meters: suffix = " m"
-        case .minutes, .japanese, .guitar, .coursework, .music: suffix = " min"
         case .balancedWeeks: suffix = target == 1 ? " week" : " weeks"
+        case .minutes, .japanese, .guitar, .coursework, .music, .mindful: suffix = " min"
+        case .steps: suffix = " steps"
+        case .sleepNights, .restedRun, .restedNights: suffix = target == 1 ? " night" : " nights"
         case .activeDays, .waterDays, .studyDays, .foodDays, .trainStudy, .trainWater, .highRun,
-             .perfect, .dualStreak, .tripleStreak, .multiStudy: suffix = target == 1 ? " day" : " days"
+             .perfect, .dualStreak, .tripleStreak, .multiStudy, .waterRun, .morningWater, .workoutRun,
+             .studyRun, .fastingRun, .foodRun, .activeRun, .fourStreaks, .waterWorkoutStreak,
+             .restedWaterDays, .daylightDays, .standDays, .stepDays, .stepRun, .exerciseRun,
+             .weekendDays, .weighIns: suffix = target == 1 ? " day" : " days"
         default: suffix = ""
         }
         return "\(min(max(0, value), target).formatted()) / \(target.formatted())\(suffix)"
@@ -49,16 +71,22 @@ enum AchievementCategory: String, Codable, CaseIterable, Sendable {
     case consistency     // streak-related (also covered by milestones, but smaller-grain)
 
     case activity, practice
+    case recovery        // sleep, steps and other Health signals
+    case body            // fasting length, weigh-ins, scans and labs
 
-    var displayName: String {
+    var displayName: String { title(pirate: GrandLineSkin.isActive) }
+
+    func title(pirate: Bool) -> String {
         switch self {
-        case .activity:    return GrandLineSkin.isActive ? "Voyage" : "Active days"
-        case .practice:    return "Learning"
-        case .firsts:      return "Firsts"
-        case .cumulative:  return "Cumulative"
-        case .combo:       return "Combos"
-        case .mastery:     return "Mastery"
-        case .consistency: return "Consistency"
+        case .activity:    return pirate ? "Voyage" : "Active days"
+        case .practice:    return pirate ? "Observation Haki" : "Learning"
+        case .firsts:      return pirate ? "First Voyages" : "Firsts"
+        case .cumulative:  return pirate ? "Treasure Hoard" : "Cumulative"
+        case .combo:       return pirate ? "Combination Attacks" : "Combos"
+        case .mastery:     return pirate ? "Awakening" : "Mastery"
+        case .consistency: return pirate ? "Conqueror's Haki" : "Consistency"
+        case .recovery:    return pirate ? "Below Deck" : "Sleep and Movement"
+        case .body:        return pirate ? "Galley and Sick Bay" : "Fasting and Body"
         }
     }
 }
@@ -148,7 +176,12 @@ enum AchievementRegistry {
               category: .consistency, glyph: "star.fill", metric: .perfect, target: 7)
     ]
 
-    static let allAchievements = original + progression
+    /// The first catalog, the Dec 28 progression series and the health and
+    /// habit expansion (`AchievementCatalog+Health.swift`).
+    static let allAchievements = original + progression + healthAndHabits
+
+    /// The first catalog, for tests that pin its wording.
+    static var originalAchievements: [AchievementDefinition] { original }
 
     private static let knownIDs = Set(allAchievements.map(\.id))
 
